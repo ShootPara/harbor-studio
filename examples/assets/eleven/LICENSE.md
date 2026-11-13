@@ -28,3 +28,10 @@ of this repository, so you can reuse them in your own OpenBone projects.
 | `rocket-ship.png`, `rocket-pad.png` | `rocket.obone`, `crash.obone` | Rocket and launch pad with gantry |
 | `*-bg-far.jpg`, `*-bg-mid.png`, `*-bg-ground.png`, `*-bg-near.png` | knight, walker, tail, rocket | Parallax background layers; scrolling ones are stored as the art plus a mirrored copy so they wrap seamlessly |
 | `crash-bg-sky.jpg`, `crash-bg-clouds.png` | `crash.obone` | Night sky and cloud layer |
+| `starcaller-{head,body,arm,scarf,lantern}.png` | `starcaller.obone` | The star-keeper girl cut from a parts sheet; the arm is one piece with the hand gripping the staff, so the grip stays right as she aims it |
+| `starcaller-eyes-closed.png` | `starcaller.obone` | Blink overlay painted from `starcaller-head.png` (eyes filled in, lids drawn) |
+| `starcaller-bg.jpg` | `starcaller.obone` | Moonlit hillside above a sleeping village |
+| `starcaller-{comet,sparkle,aurora,glow}.png` | `starcaller.obone` | Shooting star, sparkle particle, aurora ribbon and crystal glow, keyed off black |
+| `audio/starcaller-wish.mp3` | `starcaller.obone` | "Look up… make a wish!" (voice: Emmaline) |
+| `audio/starcaller-cast.mp3`, `audio/starcaller-chime.mp3` | `starcaller.obone` | Spell cast with shooting-star whoosh, and the crystal's hover chime |
+| `audio/starcaller-night.mp3` | `starcaller.obone` | Seamless night ambience loop (crickets, breeze, a distant owl) |

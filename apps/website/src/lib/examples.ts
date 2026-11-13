@@ -51,6 +51,13 @@ const COPY: Record<string, Copy> = {
     hint: "Click the buttons on the left of the artwork",
     hide: ["hoverTalk", "hoverGull", "hoverGust"],
   },
+  starcaller: {
+    title: "Starcaller",
+    blurb: "A staff that follows your pointer through IK and a script, a shooting star on a path, physics scarf, aurora, lanterns and sparkles, a spoken wish and a title in an embedded font.",
+    tags: ["Pointer IK", "Path", "Physics", "Particles"],
+    hint: "Move over the sky to aim the staff, click to make a wish",
+    hide: ["follow", "lookAngle", "casting"],
+  },
   walker: {
     title: "Walker",
     blurb: "IK legs, a scarf mesh, an idle/walk blend eased by a script, a jump and a forest scrolling in parallax.",
@@ -86,7 +93,7 @@ const COPY: Record<string, Copy> = {
 };
 
 /** Gallery order. */
-export const EXAMPLE_IDS = ["windswept", "knight", "walker", "crash", "rocket", "tail", "fox", "robot", "button", "campfire"];
+export const EXAMPLE_IDS = ["windswept", "starcaller", "knight", "walker", "crash", "rocket", "tail", "fox", "robot", "button", "campfire"];
 
 interface Doc {
   width: number;
