@@ -30,6 +30,7 @@ of this repository, so you can reuse them in your own OpenBone projects.
 | `crash-bg-sky.jpg`, `crash-bg-clouds.png` | `crash.obone` | Night sky and cloud layer |
 | `starcaller-{head,body,arm,scarf,lantern}.png` | `starcaller.obone` | The star-keeper girl cut from a parts sheet; the arm is one piece with the hand gripping the staff, so the grip stays right as she aims it |
 | `starcaller-eyes-closed.png` | `starcaller.obone` | Blink overlay painted from `starcaller-head.png` (eyes filled in, lids drawn) |
+| `starcaller-hand.png` | `starcaller.obone` | Her resting hand: the sleeve and fist cut from `starcaller-arm.png` with the staff removed |
 | `starcaller-bg.jpg` | `starcaller.obone` | Moonlit hillside above a sleeping village |
 | `starcaller-{comet,sparkle,aurora,glow}.png` | `starcaller.obone` | Shooting star, sparkle particle, aurora ribbon and crystal glow, keyed off black |
 | `audio/starcaller-wish.mp3` | `starcaller.obone` | "Look up… make a wish!" (voice: Emmaline) |

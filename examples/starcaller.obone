@@ -8,85 +8,6 @@
   "originY": 690,
   "background": "#0b1033",
   "fps": 30,
-  "images": [
-    {
-      "id": "img_ei9zd04",
-      "name": "head",
-      "src": "assets/eleven/starcaller-head.png",
-      "width": 249,
-      "height": 231
-    },
-    {
-      "id": "img_77qck05",
-      "name": "body",
-      "src": "assets/eleven/starcaller-body.png",
-      "width": 488,
-      "height": 386
-    },
-    {
-      "id": "img_rsxz706",
-      "name": "arm",
-      "src": "assets/eleven/starcaller-arm.png",
-      "width": 446,
-      "height": 688
-    },
-    {
-      "id": "img_ijxrx08",
-      "name": "scarf",
-      "src": "assets/eleven/starcaller-scarf.png",
-      "width": 997,
-      "height": 137
-    },
-    {
-      "id": "img_pyq7809",
-      "name": "lantern",
-      "src": "assets/eleven/starcaller-lantern.png",
-      "width": 96,
-      "height": 127
-    },
-    {
-      "id": "img_65iel0a",
-      "name": "comet",
-      "src": "assets/eleven/starcaller-comet.png",
-      "width": 475,
-      "height": 67
-    },
-    {
-      "id": "img_vsm600b",
-      "name": "sparkle",
-      "src": "assets/eleven/starcaller-sparkle.png",
-      "width": 64,
-      "height": 73
-    },
-    {
-      "id": "img_mvvfk0c",
-      "name": "aurora",
-      "src": "assets/eleven/starcaller-aurora.png",
-      "width": 933,
-      "height": 283
-    },
-    {
-      "id": "img_har2x0d",
-      "name": "glow",
-      "src": "assets/eleven/starcaller-glow.png",
-      "width": 128,
-      "height": 122
-    },
-    {
-      "id": "img_xt7eu0e",
-      "name": "bg",
-      "src": "assets/eleven/starcaller-bg.jpg",
-      "width": 1280,
-      "height": 720
-    },
-    {
-      "id": "img_i1ftl1f",
-      "name": "eyes-closed",
-      "src": "assets/eleven/starcaller-eyes-closed.png",
-      "width": 249,
-      "height": 231
-    }
-  ],
   "skeleton": {
     "bones": [
       {
@@ -391,6 +312,20 @@
         "shearX": 0,
         "shearY": 0,
         "inherit": "normal"
+      },
+      {
+        "id": "bone_nqkdu2y",
+        "name": "hand",
+        "parent": "bone_ig1u00s",
+        "length": 260,
+        "x": -150,
+        "y": 70,
+        "rotation": -35,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
       }
     ],
     "slots": [
@@ -435,11 +370,27 @@
         "blend": "normal"
       },
       {
+        "id": "slot_j6rfs1b",
+        "name": "arm",
+        "bone": "bone_cbj5q1h",
+        "color": "#ffffff",
+        "attachment": "arm",
+        "blend": "normal"
+      },
+      {
         "id": "slot_6my5u18",
         "name": "body",
         "bone": "bone_ig1u00s",
         "color": "#ffffff",
         "attachment": "body",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_ksoz92z",
+        "name": "hand",
+        "bone": "bone_nqkdu2y",
+        "color": "#ffffff",
+        "attachment": "hand",
         "blend": "normal"
       },
       {
@@ -456,14 +407,6 @@
         "bone": "bone_osboj0t",
         "color": "#ffffff",
         "attachment": null,
-        "blend": "normal"
-      },
-      {
-        "id": "slot_j6rfs1b",
-        "name": "arm",
-        "bone": "bone_cbj5q1h",
-        "color": "#ffffff",
-        "attachment": "arm",
         "blend": "normal"
       },
       {
@@ -1868,8 +1811,8 @@
               "type": "region",
               "name": "arm",
               "image": "img_rsxz706",
-              "x": 136.4,
-              "y": -56.9,
+              "x": 175.78,
+              "y": -39.56,
               "rotation": -46.6,
               "scaleX": 0.7,
               "scaleY": 0.7,
@@ -2439,6 +2382,21 @@
                 75
               ]
             }
+          },
+          "slot_ksoz92z": {
+            "hand": {
+              "type": "region",
+              "name": "hand",
+              "image": "img_f5rpz2x",
+              "x": 140,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 0.7,
+              "scaleY": 0.7,
+              "width": 402,
+              "height": 254,
+              "color": "#ffffff"
+            }
           }
         }
       }
@@ -2525,7 +2483,7 @@
           "keys": [
             {
               "time": 0,
-              "value": 191,
+              "value": 190.97,
               "curve": "linear"
             },
             {
@@ -5251,6 +5209,92 @@
       "code": "// The staff and her gaze follow the pointer while it moves over the scene,\n// then ease back to the idle pose. Casting (a click) hands control back to the animation.\nvar follow = 0, look = 0, last = -100, px = 0, py = 0, sentFollow = 0, sentLook = 0;\nvar SCALE = 0.74;          // the float bone's scale: skeleton units -> rig units\nvar PIVOT_X = 60, PIVOT_Y = 40, REACH = 360;\n\nfunction onPointer(p) {\n  px = p.x; py = p.y; last = ob.time();\n}\n\nfunction onUpdate(dt) {\n  var casting = ob.input(\"casting\");\n  var want = !casting && ob.time() - last < 2.5 ? 1 : 0;\n  follow += (want - follow) * Math.min(1, dt * (want ? 5 : 1.6));\n  if (follow < 0.002) follow = 0;\n\n  if (follow > 0) {\n    var f = ob.bone(\"float\");\n    if (f) {\n      var lx = (px - f.worldX) / SCALE, ly = (py - f.worldY) / SCALE;\n      // Point the crystal at the pointer, kept within a comfortable arc in front of her.\n      var a = Math.atan2(ly - PIVOT_Y, lx - PIVOT_X);\n      a = Math.max(0.55, Math.min(1.5, a));\n      ob.setBone(\"aim-ptr\", { x: PIVOT_X + Math.cos(a) * REACH, y: PIVOT_Y + Math.sin(a) * REACH });\n      // Tilt the head toward the pointer a little.\n      var la = Math.atan2(ly - 230, Math.abs(lx) + 40) * 57.3 * 0.35;\n      look += (Math.max(-12, Math.min(16, la)) - look) * Math.min(1, dt * 4);\n    }\n  }\n  // Only write inputs when they change noticeably.\n  var lookOut = look * follow;\n  if (Math.abs(follow - sentFollow) > 0.004) { sentFollow = follow; ob.setInput(\"follow\", follow); }\n  if (Math.abs(lookOut - sentLook) > 0.05) { sentLook = lookOut; ob.setInput(\"lookAngle\", lookOut); }\n}\n"
     }
   ],
+  "images": [
+    {
+      "id": "img_ei9zd04",
+      "name": "head",
+      "src": "assets/eleven/starcaller-head.png",
+      "width": 249,
+      "height": 231
+    },
+    {
+      "id": "img_77qck05",
+      "name": "body",
+      "src": "assets/eleven/starcaller-body.png",
+      "width": 488,
+      "height": 386
+    },
+    {
+      "id": "img_rsxz706",
+      "name": "arm",
+      "src": "assets/eleven/starcaller-arm.png",
+      "width": 446,
+      "height": 688
+    },
+    {
+      "id": "img_ijxrx08",
+      "name": "scarf",
+      "src": "assets/eleven/starcaller-scarf.png",
+      "width": 997,
+      "height": 137
+    },
+    {
+      "id": "img_pyq7809",
+      "name": "lantern",
+      "src": "assets/eleven/starcaller-lantern.png",
+      "width": 96,
+      "height": 127
+    },
+    {
+      "id": "img_65iel0a",
+      "name": "comet",
+      "src": "assets/eleven/starcaller-comet.png",
+      "width": 475,
+      "height": 67
+    },
+    {
+      "id": "img_vsm600b",
+      "name": "sparkle",
+      "src": "assets/eleven/starcaller-sparkle.png",
+      "width": 64,
+      "height": 73
+    },
+    {
+      "id": "img_mvvfk0c",
+      "name": "aurora",
+      "src": "assets/eleven/starcaller-aurora.png",
+      "width": 933,
+      "height": 283
+    },
+    {
+      "id": "img_har2x0d",
+      "name": "glow",
+      "src": "assets/eleven/starcaller-glow.png",
+      "width": 128,
+      "height": 122
+    },
+    {
+      "id": "img_xt7eu0e",
+      "name": "bg",
+      "src": "assets/eleven/starcaller-bg.jpg",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "id": "img_i1ftl1f",
+      "name": "eyes-closed",
+      "src": "assets/eleven/starcaller-eyes-closed.png",
+      "width": 249,
+      "height": 231
+    },
+    {
+      "id": "img_f5rpz2x",
+      "name": "hand",
+      "src": "assets/eleven/starcaller-hand.png",
+      "width": 402,
+      "height": 254
+    }
+  ],
   "fonts": [
     {
       "id": "fnt_afemw0f",
@@ -5264,32 +5308,6 @@
   "audio": {
     "master": 1,
     "muted": false,
-    "assets": [
-      {
-        "id": "aud_rc1m60h",
-        "name": "wish",
-        "src": "assets/eleven/audio/starcaller-wish.mp3",
-        "duration": 2.586
-      },
-      {
-        "id": "aud_yu2em0j",
-        "name": "cast",
-        "src": "assets/eleven/audio/starcaller-cast.mp3",
-        "duration": 2.038
-      },
-      {
-        "id": "aud_9vik10l",
-        "name": "night",
-        "src": "assets/eleven/audio/starcaller-night.mp3",
-        "duration": 12.042
-      },
-      {
-        "id": "aud_hk60l0n",
-        "name": "chime",
-        "src": "assets/eleven/audio/starcaller-chime.mp3",
-        "duration": 1.228
-      }
-    ],
     "buses": [
       {
         "id": "bus_sfx",
@@ -5360,6 +5378,32 @@
         "loop": false,
         "fadeIn": 0,
         "fadeOut": 0
+      }
+    ],
+    "assets": [
+      {
+        "id": "aud_rc1m60h",
+        "name": "wish",
+        "src": "assets/eleven/audio/starcaller-wish.mp3",
+        "duration": 2.586
+      },
+      {
+        "id": "aud_yu2em0j",
+        "name": "cast",
+        "src": "assets/eleven/audio/starcaller-cast.mp3",
+        "duration": 2.038
+      },
+      {
+        "id": "aud_9vik10l",
+        "name": "night",
+        "src": "assets/eleven/audio/starcaller-night.mp3",
+        "duration": 12.042
+      },
+      {
+        "id": "aud_hk60l0n",
+        "name": "chime",
+        "src": "assets/eleven/audio/starcaller-chime.mp3",
+        "duration": 1.228
       }
     ]
   }
