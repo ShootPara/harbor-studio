@@ -318,9 +318,9 @@
         "name": "hand",
         "parent": "bone_ig1u00s",
         "length": 260,
-        "x": -150,
-        "y": 70,
-        "rotation": -35,
+        "x": -140,
+        "y": 115,
+        "rotation": 0,
         "scaleX": 1,
         "scaleY": 1,
         "shearX": 0,
@@ -2388,13 +2388,13 @@
               "type": "region",
               "name": "hand",
               "image": "img_f5rpz2x",
-              "x": 140,
-              "y": 0,
+              "x": 62,
+              "y": -146,
               "rotation": 0,
-              "scaleX": 0.7,
-              "scaleY": 0.7,
-              "width": 402,
-              "height": 254,
+              "scaleX": 0.45,
+              "scaleY": 0.45,
+              "width": 474,
+              "height": 649,
               "color": "#ffffff"
             }
           }
@@ -5291,8 +5291,8 @@
       "id": "img_f5rpz2x",
       "name": "hand",
       "src": "assets/eleven/starcaller-hand.png",
-      "width": 402,
-      "height": 254
+      "width": 474,
+      "height": 649
     }
   ],
   "fonts": [
