@@ -34,6 +34,10 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          # Save the Gradle cache from pull requests too (by default only main writes it), so dependency updates are
+          # downloaded from Maven Central once instead of on every run.
+          cache-read-only: false
       # The runner's ANDROID_HOME makes settings.gradle.kts include :openbone-android, so `build` covers it too.
       - run: ./gradlew build --no-daemon
       # Keeps the Maven Central publishing setup (POMs, sources/javadoc jars, the AAR) working; see publish-maven.yml.

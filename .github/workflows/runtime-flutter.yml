@@ -47,6 +47,10 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          # Save the Gradle cache from pull requests too (by default only main writes it), so new Kotlin/AGP versions
+          # are downloaded from Maven Central once instead of on every run.
+          cache-read-only: false
       # Plain apt (not a cached install): a failed download fails the job instead of caching an empty set.
       - name: Linux packages
         run: |
@@ -64,7 +68,13 @@ jobs:
         run: |
           flutter build linux
           # One ABI is enough to check the Android build (each ABI compiles the C++ runtime with the NDK).
-          flutter build apk --debug --target-platform android-arm64
+          # Maven Central sometimes answers 429 Too Many Requests; wait and try again before failing.
+          for attempt in 1 2 3; do
+            flutter build apk --debug --target-platform android-arm64 && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Android build failed (attempt $attempt), retrying in $((attempt * 60))s"
+            sleep $((attempt * 60))
+          done
 
   macos:
     runs-on: macos-26
