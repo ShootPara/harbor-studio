@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(openbone_glfw LANGUAGES C CXX)
 
-# GLFW + OpenGL 3.3 sample renderer. Uses an installed GLFW 3.3+ (find_package) or builds GLFW 3.4 from source
+# GLFW + OpenGL 3.3 sample renderer. Uses an installed GLFW 3.3+ (find_package) or builds GLFW 3.5.1 from source
 # (-DOPENBONE_FETCH_GLFW=ON, the default when none is found). OpenGL functions are loaded through glfwGetProcAddress,
 # so no GL loader library is needed. stb_image decodes PNG/JPEG textures; stb_image_write saves --out screenshots.
 
@@ -18,7 +18,7 @@ if(NOT glfw3_FOUND AND OPENBONE_FETCH_GLFW)
   if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
   endif()
-  FetchContent_Declare(glfw URL https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip)
+  FetchContent_Declare(glfw URL https://github.com/glfw/glfw/releases/download/3.5.1/glfw-3.5.1.zip)
   FetchContent_MakeAvailable(glfw)
 endif()
 

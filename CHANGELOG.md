@@ -2,6 +2,16 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
+## Unreleased
+
+### C++ runtime
+- The **SFML** sample is ported to **SFML 3** (C++17, the new event API and renamed types) and builds SFML 3.1.0 with `-DOPENBONE_FETCH_SFML=ON` (CMake 3.28+). SFML 3 plays sound through miniaudio, so the sample no longer pulls in OpenAL Soft (LGPL), and when SFML is built from source its audio dependencies come with it: the sample always has sound.
+- New **SDL3** sample (`runtimes/cpp/engines/sdl3`), ported from the SDL2 one: same drawing, mouse input and WAV sound (through an `SDL_AudioStream`); builds SDL 3.4.22 when SDL3 isn't installed.
+- The **SDL2** sample builds SDL 2.32.10 (was 2.30.9). It stays for projects still on SDL2.
+- The **GLFW** sample builds GLFW 3.5.1 (was 3.4).
+- **Cocos2d-x** is marked legacy: Cocos2d-x 4.0 is no longer maintained; Axmol (MIT fork) has a near-identical API.
+- The **Unreal** plugin is now described everywhere as what it is: source only, never compiled or tested.
+
 ## 0.4.20 (2026-12-09)
 
 ### Editor

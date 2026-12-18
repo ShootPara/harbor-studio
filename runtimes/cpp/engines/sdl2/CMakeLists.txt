@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(openbone_sdl2 LANGUAGES C CXX)
 
-# SDL2 sample renderer. Uses an installed SDL2 (find_package) or builds SDL 2.30 from source
+# SDL2 sample renderer. Uses an installed SDL2 (find_package) or builds SDL 2.32 from source
 # (-DOPENBONE_FETCH_SDL2=ON, the default when none is found). stb_image decodes PNG/JPEG textures.
 
 option(OPENBONE_FETCH_SDL2 "Download and build SDL2 when it is not installed" ON)
@@ -12,7 +12,7 @@ if(NOT SDL2_FOUND AND OPENBONE_FETCH_SDL2)
   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
   set(SDL_TEST OFF CACHE BOOL "" FORCE)
-  FetchContent_Declare(sdl2 URL https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  FetchContent_Declare(sdl2 URL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(sdl2)
 endif()
 
