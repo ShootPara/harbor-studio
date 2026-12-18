@@ -2,6 +2,11 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
+## Unreleased
+
+### Packages
+- `@openbone/phaser` supports Phaser 3.60+ and Phaser 4 (peer range `>=3.60.0 <5`), from the same import. On Phaser 4 it draws through `OpenBoneBatchHandler`, a render node with the two-colour tint, and sets blend modes and clipping stencils on Phaser's DrawingContext. Phaser 3 keeps its MultiPipeline path. The Phaser demo now runs on Phaser 4 (`OPENBONE_PHASER=3` runs it on Phaser 3.90).
+
 ## 0.4.20 (2026-12-09)
 
 ### Editor

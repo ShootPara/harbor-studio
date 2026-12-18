@@ -25,9 +25,16 @@ function exampleFiles() {
   };
 }
 
+/**
+ * The Phaser demo runs on Phaser 4 by default; `OPENBONE_PHASER=3` serves it on Phaser 3.90 instead. Every import of
+ * "phaser" (the page's and @openbone/phaser's) resolves to that one copy.
+ */
+const phaser = path.resolve(examples, "node_modules", process.env.OPENBONE_PHASER === "3" ? "phaser3" : "phaser");
+
 export default defineConfig({
   root: here,
   plugins: [exampleFiles()],
+  resolve: { alias: [{ find: /^phaser$/, replacement: phaser }] },
   server: { port: 5190 },
   // QuickJS (the script sandbox) finds its .wasm next to its own module; pre-bundling would move it.
   optimizeDeps: { exclude: ["quickjs-emscripten"] },

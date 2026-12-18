@@ -11,7 +11,8 @@
     "@openbone/three": "workspace:*",
     "@openbone/canvaskit": "workspace:*",
     "pixi.js": "^8.22.0",
-    "phaser": "3.90.0",
+    "phaser": "4.3.0",
+    "phaser3": "npm:phaser@3.90.0",
     "three": "^0.187.0",
     "canvaskit-wasm": "^0.40.0"
   },

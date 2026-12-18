@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [],
+    "paths": { "phaser": ["./node_modules/phaser4/types/phaser.d.ts"] }
+  },
+  "include": ["src"]
+}

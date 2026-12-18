@@ -1,4 +1,6 @@
 /** The few parts of Phaser 3 the OpenBone plugin touches, enough to run it in Node (vi.mock("phaser")). */
+export const VERSION = "3.90.0";
+
 class File {
   state = 0;
   data: unknown;
