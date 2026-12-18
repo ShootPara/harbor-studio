@@ -2,6 +2,11 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
+## Unreleased
+
+### Native runtimes
+- QuickJS-ng 0.18.0 (from 0.10.1) in the C++, Swift and Flutter runtimes. Script limits (time per call, memory) work as before.
+
 ## 0.4.20 (2026-12-09)
 
 ### Editor

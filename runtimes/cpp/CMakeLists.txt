@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(openbone_runtime VERSION 0.4.20 LANGUAGES C CXX)
 
-# OpenBone C++ runtime: C++17, no engine dependencies. nlohmann/json and QuickJS (quickjs-ng v0.10.1, MIT) are
+# OpenBone C++ runtime: C++17, no engine dependencies. nlohmann/json and QuickJS (quickjs-ng v0.18.0, MIT) are
 # vendored in third_party/; OPENBONE_QUICKJS_DIR can point at another quickjs-ng source tree.
 
 option(OPENBONE_WITH_SCRIPTS "Run document scripts in embedded QuickJS" ON)
@@ -10,7 +10,7 @@ option(OPENBONE_BUILD_STATIC "Build the static library (needed by the tests)" ON
 option(OPENBONE_INSTALL "Generate install rules (off when embedded, e.g. by the Flutter plugin)" ON)
 option(OPENBONE_BUILD_TESTS "Build the conformance runner (CTest)" ${PROJECT_IS_TOP_LEVEL})
 option(OPENBONE_BUILD_EXAMPLES "Build the C example" ${PROJECT_IS_TOP_LEVEL})
-set(OPENBONE_QUICKJS_DIR "" CACHE PATH "quickjs-ng source tree (empty = the vendored third_party/quickjs, or download v0.10.1)")
+set(OPENBONE_QUICKJS_DIR "" CACHE PATH "quickjs-ng source tree (empty = the vendored third_party/quickjs, or download v0.18.0)")
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(GNUInstallDirs)
@@ -27,18 +27,17 @@ if(OPENBONE_WITH_SCRIPTS)
       cmake_policy(SET CMP0135 NEW)
     endif()
     FetchContent_Declare(quickjs_ng
-      URL https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.10.1.tar.gz
-      URL_HASH SHA256=4e917eea3bb6051a0551fdd3aac45199ff705fa08920c15b824a08c5fbb032e4
+      URL https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz
+      URL_HASH SHA256=28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
       SOURCE_SUBDIR do-not-add)  # only download: the sources are compiled below with this project's flags
     FetchContent_MakeAvailable(quickjs_ng)
     set(OPENBONE_QUICKJS_DIR ${quickjs_ng_SOURCE_DIR})
   endif()
   add_library(openbone_quickjs STATIC
-    ${OPENBONE_QUICKJS_DIR}/cutils.c
+    ${OPENBONE_QUICKJS_DIR}/dtoa.c
     ${OPENBONE_QUICKJS_DIR}/libregexp.c
     ${OPENBONE_QUICKJS_DIR}/libunicode.c
-    ${OPENBONE_QUICKJS_DIR}/quickjs.c
-    ${OPENBONE_QUICKJS_DIR}/xsum.c)
+    ${OPENBONE_QUICKJS_DIR}/quickjs.c)
   # SYSTEM: warnings inside quickjs.h are QuickJS's, not ours (GCC/Clang -isystem, MSVC /external:I).
   target_include_directories(openbone_quickjs SYSTEM PUBLIC ${OPENBONE_QUICKJS_DIR})
   target_compile_definitions(openbone_quickjs PRIVATE _GNU_SOURCE)

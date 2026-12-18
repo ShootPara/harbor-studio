@@ -124,7 +124,7 @@ class QuickJsHandle final : public ScriptHandle {
     rt = nullptr;
   }
 
-  static int interrupt(JSRuntime*, void* opaque) {
+  static int interrupt(JSContext*, void* opaque) {
     auto* self = static_cast<QuickJsHandle*>(opaque);
     return Clock::now() > self->deadline ? 1 : 0;
   }
@@ -136,7 +136,7 @@ class QuickJsHandle final : public ScriptHandle {
 
   std::string describe(JSValue exc) {
     std::string msg;
-    if (JS_IsError(ctx, exc)) {
+    if (JS_IsError(exc)) {
       JSValue n = JS_GetPropertyStr(ctx, exc, "name");
       JSValue m = JS_GetPropertyStr(ctx, exc, "message");
       const char* ns = JS_ToCString(ctx, n);
