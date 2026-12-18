@@ -32,7 +32,7 @@ let targets: [Target] = [
     .target(
         name: "openbone_quickjs",
         path: "Sources/openbone_quickjs",
-        sources: ["vendor/cutils.c", "vendor/libregexp.c", "vendor/libunicode.c", "vendor/quickjs.c", "vendor/xsum.c"],
+        sources: ["vendor/dtoa.c", "vendor/libregexp.c", "vendor/libunicode.c", "vendor/quickjs.c"],
         publicHeadersPath: "include",
         cSettings: [
             .define("_GNU_SOURCE"),

@@ -11,7 +11,7 @@ over the [C++ runtime](../cpp) — SwiftPM compiles the C++ sources directly and
 | Platforms | iOS 15+, macOS 12+ (tvOS 15+ for the runtime and views; untested); the runtime part also builds on Linux |
 | Swift | 5.9+ (swift-tools-version 5.9; checked with Swift 6.0.3) |
 | Products | `OpenBone` (one library: runtime API + Metal views + SwiftUI wrapper) |
-| Targets | `COpenBone` (C++17 runtime, C API), `CQuickJS` (quickjs-ng 0.10.1), `OpenBone` (Swift), `OpenBoneTests` |
+| Targets | `COpenBone` (C++17 runtime, C API), `CQuickJS` (quickjs-ng 0.18.0), `OpenBone` (Swift), `OpenBoneTests` |
 | Dependencies | none at build time beyond the C++ runtime's own: nlohmann/json (MIT, vendored in `runtimes/cpp`), [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT, vendored in `runtimes/cpp/third_party/quickjs`) |
 | Licence | MIT |
 
@@ -32,7 +32,7 @@ Releases are the repository's `v0.2.0`-style tags (SwiftPM reads a leading `v` a
 SwiftPM clones the whole repository, but builds only the Swift package's targets.
 
 SwiftPM compiles `runtimes/cpp` from source through the symlinks in `Sources/COpenBone` (`src`, `cpp-include`,
-`third_party`, `include/openbone.h`) and QuickJS ([quickjs-ng](https://github.com/quickjs-ng/quickjs) 0.10.1, MIT,
+`third_party`, `include/openbone.h`) and QuickJS ([quickjs-ng](https://github.com/quickjs-ng/quickjs) 0.18.0, MIT,
 vendored in `runtimes/cpp/third_party/quickjs`) through `Sources/CQuickJS/vendor`, so document scripts are always on.
 The manifest uses no *unsafe flags* (which SwiftPM refuses in packages used by version): bit-exact results without
 fused multiply-add come from `#pragma STDC FP_CONTRACT OFF` in `runtimes/cpp/src/exact_math.h` (included first by every

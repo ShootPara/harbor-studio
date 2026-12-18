@@ -15,7 +15,7 @@ It follows [docs/runtime-spec.md](../../docs/runtime-spec.md) and passes the who
 | | |
 | --- | --- |
 | Language | C++17 (GCC, Clang, MSVC); the C API is plain C99 |
-| Dependencies | [nlohmann/json](https://github.com/nlohmann/json) 3.11.3 (MIT, vendored), [QuickJS-ng](https://github.com/quickjs-ng/quickjs) 0.10.1 (MIT, downloaded by CMake; optional) |
+| Dependencies | [nlohmann/json](https://github.com/nlohmann/json) 3.11.3 (MIT, vendored), [QuickJS-ng](https://github.com/quickjs-ng/quickjs) 0.18.0 (MIT, downloaded by CMake; optional) |
 | Ported for exactness | earcut 3.2.4 (ISC; shape and clip triangulation), mulberry32 / FNV-1a (particles), JS number formatting (`String(n)`, `toFixed`, `toPrecision`) |
 | Targets | `openbone` (static, C++ and C API), `openbone_shared` → `libopenbone` (C API only), `openbone_conformance`, `openbone_unit`, `openbone_c_example` |
 | Licence | MIT |

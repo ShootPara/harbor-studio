@@ -42,6 +42,9 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - Install snippets on every page (Maven, Swift Package Manager, Unity git URL) now follow the release version.
 - Building from source needs Node.js 22 or newer (TypeScript 6, vitest 5).
 
+### Native runtimes
+- QuickJS-ng 0.18.0 (from 0.10.1) in the C++, Swift and Flutter runtimes. Script limits (time per call, memory) work as before.
+
 ## 0.4.20 (2026-12-09)
 
 ### Editor
