@@ -6,8 +6,11 @@
 #   does, built from the chosen branch: for a fix to the addon build after the tag.
 # - When a GitHub Release is published (release-desktop.yml creates it as a draft; publishing it is a manual step), also
 #   attaches openbone-godot-<version>.zip to that release and updates the orphan branch `godot-addon`, whose root holds
-#   only addons/openbone (+ README, LICENSE, icon). The Godot Asset Library downloads GitHub's archive of a commit on
-#   that branch; the job summary prints the commit hash and icon URL to enter there. Safe to re-run.
+#   only addons/openbone (+ README, LICENSE, icon). The Godot Asset Library (Godot 4.4–4.6) downloads GitHub's archive of
+#   a commit on that branch; the job summary prints the commit hash and icon URL to enter there. The zip is what to
+#   upload to the Godot Asset Store (store.godotengine.org, built into the editor from Godot 4.7). Safe to re-run.
+# - The assembled addon is tested in headless Godot 4.4.1 (the oldest version it supports) and 4.8 before anything is
+#   published.
 # - On pushes to main that touch the C++ runtime, and weekly: build and test only. Besides catching a broken addon
 #   build before a release, these keep the compiler caches warm: a release runs on its new tag, which can only read
 #   caches made on that tag or on main (and GitHub drops caches unused for 7 days), so without them every release
@@ -37,43 +40,47 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  GODOT_VERSION: 4.4.1
-
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Ubuntu 22.04 links against an older glibc (2.35), so the .so loads on more distributions.
+          # Linux: built on Ubuntu 24.04 runners inside manylinux_2_28 (AlmaLinux 8, GCC 14), so the .so needs only
+          # glibc 2.28 and loads on more distributions (the "Check (Linux)" step enforces it).
           - name: linux-x86_64
-            os: ubuntu-22.04
+            os: ubuntu-24.04
+            container: quay.io/pypa/manylinux_2_28_x86_64
             cmake: ""
           - name: linux-arm64
-            os: ubuntu-22.04-arm
+            os: ubuntu-24.04-arm
+            container: quay.io/pypa/manylinux_2_28_aarch64
             cmake: ""
           - name: windows-x86_64
             os: windows-2022
             cmake: ""
           # One universal dylib (Apple Silicon + Intel).
           - name: macos-universal
-            os: macos-15
+            os: macos-26
             cmake: '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15'
-          # Cross-compiled with the runner's Android NDK; API 21 is godot-cpp's minimum.
+          # Cross-compiled with the runner's Android NDK. CMakeLists.txt links Android with 16 KB pages (Google Play
+          # requires it from 2027-02-01); "Check (Android)" verifies it.
           - name: android-arm64
-            os: ubuntu-22.04
+            os: ubuntu-24.04
             cmake: '-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-21'
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # Empty (no container) except for the Linux builds.
+    container: ${{ matrix.container }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - name: Build tools (Linux arm64 image)
-        if: matrix.name == 'linux-arm64'
-        run: command -v cmake >/dev/null && command -v g++ >/dev/null || { sudo apt-get update && sudo apt-get install -y cmake g++; }
+      # manylinux has CMake, GCC and Python; ccache comes from EPEL (installed here, so ccache-action doesn't try).
+      - name: Build tools (Linux container)
+        if: matrix.container
+        run: dnf install -y epel-release && dnf install -y ccache
       # godot-cpp (built twice: template_debug and template_release) is most of the compile time; a compiler cache
       # keeps it between runs: ccache, or sccache for MSVC on Windows (which needs the Ninja generator, since Visual
       # Studio projects ignore compiler launchers, and so the MSVC developer environment).
@@ -85,14 +92,36 @@ jobs:
           key: godot-addon-${{ matrix.name }}
           variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
           max-size: 1G
-      - name: Configure
-        run: >-
-          cmake -S runtimes/cpp/engines/godot -B build-godot -DCMAKE_BUILD_TYPE=Release
-          -DOPENBONE_GODOT_ADDON=ON -DOPENBONE_GODOT_OUT="$GITHUB_WORKSPACE/godot-bin"
-          ${{ runner.os == 'Windows' && '-G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache' }}
-          ${{ matrix.cmake }}
+      # godot-cpp 10 builds one Godot target per configure: one build tree each for template_debug and template_release.
       - name: Build
-        run: cmake --build build-godot --config Release --parallel 4
+        run: |
+          for target in template_debug template_release; do
+            cmake -S runtimes/cpp/engines/godot -B "build-godot-$target" -DCMAKE_BUILD_TYPE=Release \
+              -DGODOTCPP_TARGET=$target -DOPENBONE_GODOT_ADDON=ON -DOPENBONE_GODOT_OUT="$GITHUB_WORKSPACE/godot-bin" \
+              ${{ runner.os == 'Windows' && '-G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache' }} \
+              ${{ matrix.cmake }}
+            cmake --build "build-godot-$target" --config Release --parallel 4
+          done
+      - name: Check (Linux)
+        if: matrix.container
+        run: |
+          # No glibc symbol newer than the container's 2.28.
+          for f in godot-bin/*.so; do
+            v="$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -u -V | tail -1)"
+            echo "$f: newest glibc symbol $v"
+            [ "$(printf '%s\n' "$v" GLIBC_2.28 | sort -V | tail -1)" = GLIBC_2.28 ] || { echo "::error::$f needs $v (newer than glibc 2.28)"; exit 1; }
+          done
+      - name: Check (Android)
+        if: matrix.name == 'android-arm64'
+        run: |
+          # Every LOAD segment aligned to 16 KB (0x4000) or more.
+          readelf="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for f in godot-bin/*.so; do
+            aligns="$("$readelf" -lW "$f" | awk '$1 == "LOAD" { print $NF }')"
+            echo "$f: LOAD align" $aligns
+            [ -n "$aligns" ] || { echo "::error::no LOAD segments in $f"; exit 1; }
+            for a in $aligns; do [ $((a)) -ge 16384 ] || { echo "::error::$f is not 16 KB aligned (LOAD align $a)"; exit 1; }; done
+          done
       - name: Check (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -113,8 +142,8 @@ jobs:
   addon:
     needs: build
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write # release asset + godot-addon branch (release events and runs with a release tag only)
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -130,7 +159,29 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Assemble
         run: runtimes/cpp/engines/godot/package.sh --strict --zip "dist/openbone-godot-${{ steps.version.outputs.version }}.zip" dist/addon godot-bin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openbone-godot-${{ steps.version.outputs.version }}
+          path: dist/addon
+          if-no-files-found: error
 
+  # The assembled addon in headless Godot: the oldest supported version (the API the extension targets) and the newest.
+  test:
+    needs: addon
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: ["4.4.1", "4.8"]
+    name: test (Godot ${{ matrix.godot }})
+    runs-on: ubuntu-24.04
+    env:
+      GODOT_VERSION: ${{ matrix.godot }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: openbone-godot-${{ needs.addon.outputs.version }}
+          path: dist/addon
       - uses: actions/cache@v6
         with:
           path: godot
@@ -143,23 +194,30 @@ jobs:
           fi
           runtimes/cpp/engines/godot/test_addon.sh dist/addon "$(ls "$PWD"/godot/Godot_v*)" examples/knight.obone torso "$RUNNER_TEMP/addon-test"
 
-      - uses: actions/upload-artifact@v7
+  publish:
+    needs: [addon, test]
+    if: github.event_name == 'release' || inputs.release != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # release asset + godot-addon branch
+    env:
+      VERSION: ${{ needs.addon.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          name: openbone-godot-${{ steps.version.outputs.version }}
-          path: dist/addon
-          if-no-files-found: error
+          pattern: godot-bin-*
+          path: godot-bin
+      - name: Assemble
+        run: runtimes/cpp/engines/godot/package.sh --strict --zip "dist/openbone-godot-$VERSION.zip" dist/addon godot-bin
 
       - name: Attach to the release
-        if: github.event_name == 'release' || inputs.release != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release }}
-        run: gh release upload "$TAG" "dist/openbone-godot-${{ steps.version.outputs.version }}.zip" --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "dist/openbone-godot-$VERSION.zip" --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Update the godot-addon branch
-        if: github.event_name == 'release' || inputs.release != ''
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -184,7 +242,11 @@ jobs:
           git -C "$wt" push origin HEAD:refs/heads/godot-addon
           commit="$(git -C "$wt" rev-parse HEAD)"
           {
-            echo "### Godot Asset Library"
+            echo "### Godot Asset Store (Godot 4.7+)"
+            echo ""
+            echo "Upload \`openbone-godot-$VERSION.zip\` from the release as a new version of the asset at https://store.godotengine.org."
+            echo ""
+            echo "### Godot Asset Library (Godot 4.4–4.6)"
             echo ""
             echo "| Field | Value |"
             echo "| --- | --- |"
