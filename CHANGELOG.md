@@ -2,6 +2,11 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
+## Unreleased
+
+### CanvasKit
+- `@openbone/canvaskit` works with canvaskit-wasm 0.41 and 0.42, where `Path` is immutable: clipping masks are built with `PathBuilder` there, and with `Path.addPoly` on 0.39 and 0.40. The peer range is now `>=0.39.0 <0.43.0`.
+
 ## 0.4.20 (2026-12-09)
 
 ### Editor

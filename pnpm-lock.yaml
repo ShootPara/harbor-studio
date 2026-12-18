@@ -202,8 +202,11 @@ importers:
         specifier: workspace:*
         version: link:../render-webgl
       canvaskit-wasm:
-        specifier: ^0.40.0
-        version: 0.40.0
+        specifier: ^0.42.0
+        version: 0.42.0
+      canvaskit-wasm-040:
+        specifier: npm:canvaskit-wasm@0.40.0
+        version: canvaskit-wasm@0.40.0
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -2067,6 +2070,9 @@ packages:
 
   canvaskit-wasm@0.40.0:
     resolution: {integrity: sha512-Od2o+ZmoEw9PBdN/yCGvzfu0WVqlufBPEWNG452wY7E9aT8RBE+ChpZF526doOlg7zumO4iCS+RAeht4P0Gbpw==}
+
+  canvaskit-wasm@0.42.0:
+    resolution: {integrity: sha512-N3ikotmzYwDVAcpQKDMptBT2P5pIEWS9ywdmrQA2awwaMF9cxKEFuxZZHv9ay1Em9kDjxDsPtwUzDm1uNj136g==}
 
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
@@ -5819,6 +5825,10 @@ snapshots:
   caniuse-lite@1.0.30001823: {}
 
   canvaskit-wasm@0.40.0:
+    dependencies:
+      '@webgpu/types': 0.1.21
+
+  canvaskit-wasm@0.42.0:
     dependencies:
       '@webgpu/types': 0.1.21
 

@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { OpenBoneInstance } from "@openbone/runtime";
-import CanvasKitInit from "canvaskit-wasm";
+import { DocumentStore, createDocument } from "@openbone/core";
+import CanvasKitInit, { type CanvasKit } from "canvaskit-wasm";
+import CanvasKitInit040 from "canvaskit-wasm-040";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildBatches, tintRuns } from "@openbone/engine-kit";
 import { DARK_TINT_EXPECTED, GEOMETRY_CASES, type RefDraw, blackWhitePixels, caseDoc, darkTintDoc, example, examplesDir, flatten, installFakeOffscreenCanvas, posed, webglReference } from "../../engine-kit/test/reference.ts";
@@ -154,9 +156,62 @@ describe("CanvasKit text", () => {
   });
 });
 
-describe("CanvasKit (real Skia, Node)", () => {
+/**
+ * Real Skia in Node, on the newest canvaskit-wasm (0.42: immutable `Path`, clip paths from `PathBuilder`) and on 0.40
+ * (mutable `Path` with `addPoly`), so both clip path code paths run.
+ */
+const CANVASKITS: [string, () => Promise<CanvasKit>][] = [
+  ["0.42", () => CanvasKitInit()],
+  ["0.40", () => CanvasKitInit040() as unknown as Promise<CanvasKit>],
+];
+
+/** A 40×20 artboard (origin at its centre) filled by a 40×20 white image, clipped to a 20×20 rect at its centre. */
+function clippedDoc() {
+  const s = new DocumentStore(createDocument("clipped"));
+  s.apply("setDocument", { width: 40, height: 20, originX: 20, originY: 10 });
+  s.apply("addImage", { id: "white", name: "white", src: "white.png", width: 40, height: 20 });
+  s.apply("addSlot", { bone: "root", name: "mask" });
+  s.apply("addClipping", { slot: "mask", shape: "rect", width: 20, height: 20 });
+  s.apply("addSlot", { bone: "root", name: "fill" });
+  s.apply("addRegion", { slot: "fill", image: "white" });
+  return s.doc;
+}
+
+describe.each(CANVASKITS)("CanvasKit %s (real Skia, Node)", (version, init) => {
+  it("builds paths the way this version expects", async () => {
+    const ck = await init();
+    const hasBuilder = typeof (ck as Partial<CanvasKit>).PathBuilder === "function";
+    expect(hasBuilder).toBe(version !== "0.40");
+    const p = new ck.Path() as unknown as { addPoly?: unknown; delete(): void };
+    expect(typeof p.addPoly).toBe(hasBuilder ? "undefined" : "function");
+    p.delete();
+  }, 20000);
+
+  it("clips to a clipping mask", async () => {
+    const ck = await init();
+    const doc = clippedDoc();
+    const info = { width: 40, height: 20, alphaType: ck.AlphaType.Unpremul, colorType: ck.ColorType.RGBA_8888, colorSpace: ck.ColorSpace.SRGB };
+    const img = ck.MakeImage(info, new Uint8Array(40 * 20 * 4).fill(255), 40 * 4)!;
+    const surface = ck.MakeSurface(doc.width, doc.height)!;
+    const canvas = surface.getCanvas();
+    canvas.clear(ck.TRANSPARENT);
+    const r = new CanvasKitRenderer(ck, () => img);
+    r.render(canvas, posed(doc, 0, 0));
+    const px = canvas.readPixels(0, 0, info)!;
+    const alpha = (x: number, y: number) => px[(y * doc.width + x) * 4 + 3];
+    for (const y of [2, 10, 17]) {
+      expect(alpha(5, y), `outside left, row ${y}`).toBe(0);
+      expect(alpha(20, y), `inside, row ${y}`).toBe(255);
+      expect(alpha(34, y), `outside right, row ${y}`).toBe(0);
+    }
+    expect(r.drawCalls).toBe(1);
+    r.dispose();
+    img.delete();
+    surface.delete();
+  }, 20000);
+
   it("decodes the knight's images and draws it", async () => {
-    const ck = await CanvasKitInit();
+    const ck = await init();
     const bytes = readFileSync(path.join(examplesDir, "knight.obone"));
     const fileFetch = (async (url: string) => new Response(readFileSync(path.join(examplesDir, url)))) as unknown as typeof fetch;
     const asset = await loadOpenBone(ck, bytes, { fetch: fileFetch });
@@ -188,7 +243,7 @@ describe("CanvasKit (real Skia, Node)", () => {
   }, 20000);
 
   it("draws the two-colour tint: black → dark colour, white → light colour", async () => {
-    const ck = await CanvasKitInit();
+    const ck = await init();
     const doc = darkTintDoc();
     const img = ck.MakeImage(
       { width: 20, height: 10, alphaType: ck.AlphaType.Unpremul, colorType: ck.ColorType.RGBA_8888, colorSpace: ck.ColorSpace.SRGB },
