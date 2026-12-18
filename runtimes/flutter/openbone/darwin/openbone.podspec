@@ -21,8 +21,8 @@ Pod::Spec.new do |s|
   s.source_files     = 'Classes/**/*'
   s.ios.dependency 'Flutter'
   s.osx.dependency 'FlutterMacOS'
-  s.ios.deployment_target = '13.0'
-  s.osx.deployment_target = '10.15'
+  s.ios.deployment_target = '15.0'
+  s.osx.deployment_target = '12.0'
   s.library = 'c++'
 
   # Flutter.framework does not contain an i386 slice.

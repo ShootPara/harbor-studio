@@ -6,6 +6,8 @@
 import 'dart:async';
 import 'dart:io';
 
+// material_ui needs Flutter 3.50+; the plugin supports 3.41+.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:openbone/openbone.dart';
 
