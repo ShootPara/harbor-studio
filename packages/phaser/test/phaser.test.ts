@@ -1,33 +1,14 @@
-import { OpenBoneDriver } from "@openbone/engine-kit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { GEOMETRY_CASES, type GeometryCase, type RefDraw, caseDoc, flatten, installFakeOffscreenCanvas, webglReference } from "../../engine-kit/test/reference.ts";
+import { GEOMETRY_CASES, type GeometryCase, type RefDraw, flatten, installFakeOffscreenCanvas, webglReference } from "../../engine-kit/test/reference.ts";
+import { makeObject, pointerEvents, unpack } from "./helpers.ts";
 
 vi.mock("phaser", () => import("./phaser-stub.ts"));
-const { DARK_PIPELINE, OpenBoneGameObject, textureKey } = await import("../src/index.ts");
-type Entry = import("../src/index.ts").OpenBoneCacheEntry;
+const mod = await import("../src/index.ts");
+const { DARK_PIPELINE, PHASER_MAJOR } = mod;
 
 let restore = () => {};
 beforeAll(() => void (restore = installFakeOffscreenCanvas()));
 afterAll(() => restore());
-
-/** A scene whose texture manager has every texture of the entry (and canvases added at render time). */
-function fakeScene(entry: Entry) {
-  const keys = new Set(entry.textureKeys.values());
-  const tex = (key: string) => ({ source: [{ glTexture: { key } }], getSourceImage: () => ({}) });
-  const textures = { exists: (k: string) => keys.has(k), get: tex, addCanvas: (k: string) => keys.add(k), remove: (k: string) => keys.delete(k) };
-  const handlers = new Map<string, (p: unknown) => void>();
-  return {
-    sys: { textures, updateList: { add() {}, remove() {} } },
-    textures,
-    sound: {},
-    input: { on: (n: string, f: (p: unknown) => void) => handlers.set(n, f), off: (n: string) => handlers.delete(n) },
-    cameras: { main: { getWorldPoint: (x: number, y: number) => ({ x, y }) } },
-    handlers,
-  };
-}
-
-/** Phaser's packed 0xAARRGGBB colour as straight 0..1 r, g, b, a. */
-const unpack = (c: number) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255, (c >>> 24) / 255];
 
 /**
  * A WebGL renderer + MultiPipeline that record every vertex batched (decoding Phaser's packed tint), and the
@@ -88,25 +69,21 @@ function fakeRenderer() {
     game: {},
     whiteTexture: { key: "white" },
     pipelines,
-    addBlendMode: () => 4,
+    blendModes: [0, 1, 2, 3],
+    addBlendMode(this: { blendModes: number[] }) {
+      return this.blendModes.push(this.blendModes.length) - 1;
+    },
     setBlendMode: (m: number) => void blends.push(m),
   };
   return { renderer, verts, blends, switches };
 }
 const camera = { alpha: 1, roundPixels: false, addToRenderList() {} };
 
-function make(c: Pick<GeometryCase, "file" | "doc" | "atlas" | "setup">) {
-  const doc = caseDoc(c);
-  const textureKeys = new Map([...(doc.atlas?.pages ?? []), ...doc.images].map((t) => [t.id, textureKey("k", t.id)] as const));
-  const entry: Entry = { doc, baseUrl: "", textureKeys };
-  const scene = fakeScene(entry);
-  const obj = new OpenBoneGameObject(scene as never, 0, 0, entry, { audio: false });
-  c.setup?.(obj.instance);
-  for (let i = 0; i < 12; i++) obj.preUpdate(0, 50);
-  return { obj, scene };
-}
+const make = (c: Pick<GeometryCase, "file" | "doc" | "atlas" | "setup">) => makeObject(mod, c);
 
-describe("Phaser geometry matches render-webgl", () => {
+it("detects Phaser 3", () => expect(PHASER_MAJOR).toBe(3));
+
+describe("Phaser 3 geometry matches render-webgl", () => {
   for (const c of GEOMETRY_CASES)
     it(c.name, () => {
       const { obj } = make(c);
@@ -124,7 +101,7 @@ describe("Phaser geometry matches render-webgl", () => {
     });
 });
 
-describe("Phaser object", () => {
+describe("Phaser 3 object", () => {
   it("binds each batch's texture and blend mode", () => {
     const { obj } = make({ file: "campfire.obone" });
     const { renderer, verts, blends } = fakeRenderer();
@@ -149,13 +126,7 @@ describe("Phaser object", () => {
   });
 
   it("maps scene pointer events into skeleton space", () => {
-    const { obj, scene } = make({ file: "knight.obone" });
-    obj.setPosition(400, 530);
-    const seen: [string, number, number][] = [];
-    obj.stateMachine!.pointer = (t, x, y) => void seen.push([t, x, y]);
-    scene.handlers.get("pointerdown")!({ x: 410, y: 500 });
-    scene.handlers.get("pointermove")!({ x: 5000, y: 500 }); // outside the artboard: leave
-    expect(seen).toEqual([
+    expect(pointerEvents(mod)).toEqual([
       ["down", 10, 30],
       ["move", -1e9, -1e9],
     ]);

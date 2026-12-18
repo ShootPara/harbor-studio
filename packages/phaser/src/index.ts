@@ -12,8 +12,11 @@ import {
   textureRequests,
 } from "@openbone/engine-kit";
 import { CanvasRenderer, straightAlphaCopy } from "@openbone/render-canvas";
-import { type ClipRegion, PARTICLE_DOT_TEXTURE, type ScriptHost, loadDocumentFonts } from "@openbone/runtime";
+import { PARTICLE_DOT_TEXTURE, type ScriptHost, loadDocumentFonts } from "@openbone/runtime";
 import * as Phaser from "phaser";
+import { PHASER_MAJOR, type RenderSource } from "./common.ts";
+import { renderWebGL3 } from "./v3.ts";
+import { type DrawingContextLike, renderWebGL4 } from "./v4.ts";
 
 export type { DriverOptions, InputValue } from "@openbone/engine-kit";
 
@@ -98,117 +101,9 @@ export interface OpenBoneObjectOptions extends DriverOptions {
   interactive?: boolean;
 }
 
-/** Phaser blend mode index for each OpenBone blend mode (additive is registered as ONE, ONE like render-webgl). */
-function blendModes(renderer: Phaser.Renderer.WebGL.WebGLRenderer): Record<string, number> {
-  const r = renderer as Phaser.Renderer.WebGL.WebGLRenderer & { __openboneAdd?: number };
-  if (r.__openboneAdd === undefined) r.__openboneAdd = r.addBlendMode([r.gl.ONE, r.gl.ONE], r.gl.FUNC_ADD);
-  return { normal: Phaser.BlendModes.NORMAL, additive: r.__openboneAdd, multiply: Phaser.BlendModes.MULTIPLY, screen: Phaser.BlendModes.SCREEN };
-}
-
-/** Pipeline key of the two-colour tint pipeline (registered on the renderer the first time a dark batch is drawn). */
-export const DARK_PIPELINE = "OpenBoneTwoColorPipeline";
-
-const DARK_VERT = `
-#define SHADER_NAME OPENBONE_TWO_COLOR_VS
-precision mediump float;
-uniform mat4 uProjectionMatrix;
-uniform vec2 uResolution;
-attribute vec2 inPosition;
-attribute vec2 inTexCoord;
-attribute float inTexId;
-attribute float inTintEffect;
-attribute vec4 inTint;
-attribute vec4 inDark;
-varying vec2 outTexCoord;
-varying float outTexId;
-varying float outTintEffect;
-varying vec4 outTint;
-varying vec4 outDark;
-void main() {
-  gl_Position = uProjectionMatrix * vec4(inPosition, 1.0, 1.0);
-  outTexCoord = inTexCoord;
-  outTexId = inTexId;
-  outTint = inTint;
-  outTintEffect = inTintEffect;
-  outDark = inDark;
-}`;
-
-// Same texture selection as Phaser's MultiPipeline (%count% / %forloop%), then render-webgl's two-colour tint on the
-// premultiplied texel: rgb = dark × (a - rgb) + light × rgb, all × light alpha. Colours are packed like Phaser's
-// tint (0xRRGGBB little-endian), hence .bgr.
-const DARK_FRAG = `
-#define SHADER_NAME OPENBONE_TWO_COLOR_FS
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
-precision mediump float;
-#endif
-uniform sampler2D uMainSampler[%count%];
-varying vec2 outTexCoord;
-varying float outTexId;
-varying float outTintEffect;
-varying vec4 outTint;
-varying vec4 outDark;
-void main() {
-  vec4 texture;
-  %forloop%
-  float a = outTint.a;
-  gl_FragColor = vec4((outDark.bgr * (texture.a - texture.rgb) + outTint.bgr * texture.rgb) * a, texture.a * a);
-}`;
-
-/** Phaser's MultiPipeline with a second packed colour per vertex (the dark colour). */
-export interface TwoColorPipeline extends Phaser.Renderer.WebGL.Pipelines.MultiPipeline {
-  /** Like batchVert (tint effect 0), plus the dark colour packed as 0xRRGGBB. */
-  batchDarkVert(x: number, y: number, u: number, v: number, unit: number, tint: number, dark: number): void;
-}
-
-let TwoColorPipelineClass: (new (game: Phaser.Game) => TwoColorPipeline) | null = null;
-
-/** The pipeline class, defined on first use (so importing this module does not need Phaser's WebGL renderer). */
-function twoColorPipelineClass() {
-  const WebGL = Phaser.Renderer.WebGL;
-  return (TwoColorPipelineClass ??= class extends WebGL.Pipelines.MultiPipeline implements TwoColorPipeline {
-    constructor(game: Phaser.Game) {
-      super({
-        game,
-        name: DARK_PIPELINE,
-        vertShader: DARK_VERT,
-        fragShader: DARK_FRAG,
-        attributes: [
-          { name: "inPosition", size: 2 },
-          { name: "inTexCoord", size: 2 },
-          { name: "inTexId" },
-          { name: "inTintEffect" },
-          { name: "inTint", size: 4, type: WebGL.UNSIGNED_BYTE, normalized: true },
-          { name: "inDark", size: 4, type: WebGL.UNSIGNED_BYTE, normalized: true },
-        ],
-      } as Phaser.Types.Renderer.WebGL.WebGLPipelineConfig);
-    }
-    batchDarkVert(x: number, y: number, u: number, v: number, unit: number, tint: number, dark: number) {
-      const f32 = this.vertexViewF32;
-      const u32 = this.vertexViewU32;
-      let o = this.vertexCount * this.currentShader.vertexComponentCount - 1;
-      f32[++o] = x;
-      f32[++o] = y;
-      f32[++o] = u;
-      f32[++o] = v;
-      f32[++o] = unit;
-      f32[++o] = 0;
-      u32[++o] = tint;
-      u32[++o] = dark;
-      this.vertexCount++;
-      const batch = this.currentBatch!; // set by setTexture2D before any vertex
-      batch.count = this.vertexCount - batch.start;
-    }
-  });
-}
-
-/** The renderer's two-colour pipeline, added the first time it is needed. */
-export function twoColorPipeline(renderer: Phaser.Renderer.WebGL.WebGLRenderer): TwoColorPipeline {
-  const pm = renderer.pipelines;
-  if (pm.has(DARK_PIPELINE)) return pm.get(DARK_PIPELINE) as TwoColorPipeline;
-  return pm.add(DARK_PIPELINE, new (twoColorPipelineClass())(renderer.game)) as TwoColorPipeline;
-}
+export { DARK_PIPELINE, type MultiPipelineLike, type TwoColorPipeline, twoColorPipeline } from "./v3.ts";
+export { type DrawingContextLike, type OpenBoneBatchHandler, RENDER_NODE, openBoneBatchHandler, openBoneBatchHandlerClass } from "./v4.ts";
+export { PHASER_MAJOR };
 
 /** Phaser's component mixins (runtime objects; the typings only describe them as interfaces). */
 const Components = Phaser.GameObjects.Components as unknown as Record<string, Record<string, unknown>>;
@@ -228,11 +123,12 @@ function mixin(ctor: { prototype: object }, mixins: Record<string, unknown>[]) {
 }
 
 /**
- * An OpenBone document as a Phaser 3 GameObject. The skeleton origin sits at the object's x/y; skeleton units are
- * pixels at scale 1 (y down, like Phaser). WebGL: geometry goes through Phaser's MultiPipeline in render-webgl's
- * batches (clipping masks use the stencil buffer). Canvas: drawn by @openbone/render-canvas.
+ * An OpenBone document as a Phaser GameObject (Phaser 3.60+ and Phaser 4). The skeleton origin sits at the object's
+ * x/y; skeleton units are pixels at scale 1 (y down, like Phaser). WebGL: render-webgl's batches go through Phaser's
+ * MultiPipeline on Phaser 3 and through the `OpenBoneBatchHandler` render node on Phaser 4 (clipping masks use the
+ * stencil buffer). Canvas: drawn by @openbone/render-canvas.
  */
-export class OpenBoneGameObject extends Phaser.GameObjects.GameObject {
+export class OpenBoneGameObject extends Phaser.GameObjects.GameObject implements RenderSource {
   readonly driver: OpenBoneDriver;
   readonly entry: OpenBoneCacheEntry;
   private text = new TextRasterizer();
@@ -305,7 +201,8 @@ export class OpenBoneGameObject extends Phaser.GameObjects.GameObject {
       scripts: opts.scripts ?? entry.scriptHost ?? "none",
     });
     this.setPosition(x, y);
-    this.initPipeline();
+    // Phaser 3's Pipeline component; Phaser 4 draws through render steps instead.
+    (this as { initPipeline?: () => void }).initPipeline?.();
     const d = entry.doc;
     this.setSize(d.width, d.height);
     if (opts.interactive !== false && d.stateMachines.length) this.bindPointer();
@@ -434,11 +331,13 @@ export class OpenBoneGameObject extends Phaser.GameObjects.GameObject {
   }
 
   // ---- WebGL ----
-  private glTexture(b: Batch, renderer: Phaser.Renderer.WebGL.WebGLRenderer, pixelsPerUnit: number) {
+  /** @internal The WebGL texture for a batch (text and particle textures are made here). */
+  glTextureOf(b: Batch, renderer: unknown, pixelsPerUnit: number): unknown {
+    const white = (renderer as { whiteTexture: unknown }).whiteTexture;
     const textures = this.scene.sys.textures;
     if (b.text) {
       const r = this.text.get(b.text.id, b.text.draw, pixelsPerUnit);
-      if (!r) return renderer.whiteTexture;
+      if (!r) return white;
       let e = this.textTextures.get(b.text.id);
       if (!e || e.version !== r.version) {
         const key = `openbone:text:${this.uid}:${b.text.id}`;
@@ -447,20 +346,20 @@ export class OpenBoneGameObject extends Phaser.GameObjects.GameObject {
         e = { key, version: r.version };
         this.textTextures.set(b.text.id, e);
       }
-      return textures.get(e.key).source[0].glTexture ?? renderer.whiteTexture;
+      return textures.get(e.key).source[0].glTexture ?? white;
     }
-    if (!b.texture) return renderer.whiteTexture;
+    if (!b.texture) return white;
     if (b.texture === PARTICLE_DOT_TEXTURE) {
       const key = "openbone:particle-dot";
       if (!textures.exists(key)) {
         const c = particleDotCanvas();
-        if (!c) return renderer.whiteTexture;
+        if (!c) return white;
         textures.addCanvas(key, c as HTMLCanvasElement);
       }
-      return textures.get(key).source[0].glTexture ?? renderer.whiteTexture;
+      return textures.get(key).source[0].glTexture ?? white;
     }
     const key = this.textureKeyOf(b.texture);
-    return (key && textures.exists(key) && textures.get(key).source[0].glTexture) || renderer.whiteTexture;
+    return (key && textures.exists(key) && textures.get(key).source[0].glTexture) || white;
   }
 
   /** The batches for the current pose (exactly render-webgl's). */
@@ -475,90 +374,28 @@ export class OpenBoneGameObject extends Phaser.GameObjects.GameObject {
     });
   }
 
-  renderWebGL(renderer: Phaser.Renderer.WebGL.WebGLRenderer, src: OpenBoneGameObject, camera: Phaser.Cameras.Scene2D.Camera, parentMatrix?: Phaser.GameObjects.Components.TransformMatrix) {
-    camera.addToRenderList(src);
-    const plain = renderer.pipelines.set(src.pipeline, src) as Phaser.Renderer.WebGL.Pipelines.MultiPipeline;
-    let pipeline = plain;
-    const calc = Phaser.GameObjects.GetCalcMatrix(src, camera, parentMatrix).calc;
-    const gl = renderer.gl;
-    const modes = blendModes(renderer);
-    const alpha = camera.alpha * src.alpha;
-    const round = camera.roundPixels;
-    const ppu = Math.sqrt(Math.abs(calc.a * calc.d - calc.b * calc.c));
-    const batches = src.currentBatches();
-    for (const id of src.text.nextFrame()) {
-      const t = src.textTextures.get(id);
-      if (t && src.scene.sys.textures.exists(t.key)) src.scene.sys.textures.remove(t.key);
-      src.textTextures.delete(id);
+  /** @internal Drops the text textures the rasteriser stopped using. */
+  beginTextFrame() {
+    const textures = this.scene.sys.textures;
+    for (const id of this.text.nextFrame()) {
+      const t = this.textTextures.get(id);
+      if (t && textures.exists(t.key)) textures.remove(t.key);
+      this.textTextures.delete(id);
     }
-    pipeline.flush();
-    renderer.pipelines.preBatch(src);
-    // Dark batches go through the two-colour pipeline; switching flushes the other one.
-    const use = (p: Phaser.Renderer.WebGL.Pipelines.MultiPipeline) => {
-      if (p !== pipeline) pipeline = renderer.pipelines.set(p, src) as Phaser.Renderer.WebGL.Pipelines.MultiPipeline;
-    };
-    let clip: ClipRegion | undefined;
-    const pos = (x: number, y: number): [number, number] => {
-      // Skeleton (y up) -> local (y down) -> camera.
-      const tx = x * calc.a - y * calc.c + calc.e;
-      const ty = x * calc.b - y * calc.d + calc.f;
-      return round ? [Math.round(tx), Math.round(ty)] : [tx, ty];
-    };
-    const tint = (r: number, g: number, b: number, a: number) => Phaser.Renderer.WebGL.Utils.getTintAppendFloatAlpha(packRgb(r, g, b), clamp01(a * alpha));
-    const vert = (x: number, y: number, u: number, v: number, unit: number, r: number, g: number, b: number, a: number) => {
-      const [tx, ty] = pos(x, y);
-      pipeline.batchVert(tx, ty, u, v, unit, 0, tint(r, g, b, a));
-    };
-    for (const b of batches) {
-      if (b.clip !== clip) {
-        use(plain);
-        pipeline.flush();
-        clip = b.clip;
-        if (clip) {
-          gl.enable(gl.STENCIL_TEST);
-          gl.clearStencil(0);
-          gl.clear(gl.STENCIL_BUFFER_BIT);
-          gl.stencilMask(0xff);
-          gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-          gl.colorMask(false, false, false, false);
-          const unit = pipeline.setTexture2D(renderer.whiteTexture);
-          const p = clip.polygon;
-          for (const i of clip.indices) vert(p[i * 2], p[i * 2 + 1], 1, 1, unit, 1, 1, 1, 1);
-          pipeline.flush();
-          gl.colorMask(true, true, true, true);
-          gl.stencilFunc(gl.EQUAL, 1, 0xff);
-          gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-        } else gl.disable(gl.STENCIL_TEST);
-      }
-      const dark = b.dark;
-      const two = dark ? twoColorPipeline(renderer) : null;
-      use(two ?? plain);
-      renderer.setBlendMode(modes[b.blend] ?? Phaser.BlendModes.NORMAL);
-      const tex = src.glTexture(b, renderer, ppu);
-      let unit = pipeline.setTexture2D(tex);
-      const { vertices: p, uvs, colors: c, indices } = b;
-      for (let k = 0; k < indices.length; k += 3) {
-        if (pipeline.shouldFlush(3)) {
-          pipeline.flush();
-          unit = pipeline.setTexture2D(tex);
-        }
-        for (let j = 0; j < 3; j++) {
-          const i = indices[k + j];
-          if (two) {
-            const [tx, ty] = pos(p[i * 2], p[i * 2 + 1]);
-            const t = tint(c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]);
-            two.batchDarkVert(tx, ty, uvs[i * 2], uvs[i * 2 + 1], unit, t, (0xff000000 | packRgb(dark![i * 3], dark![i * 3 + 1], dark![i * 3 + 2])) >>> 0);
-          } else vert(p[i * 2], p[i * 2 + 1], uvs[i * 2], uvs[i * 2 + 1], unit, c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]);
-        }
-      }
-    }
-    use(plain);
-    pipeline.flush();
-    if (clip) gl.disable(gl.STENCIL_TEST);
-    renderer.setBlendMode(Phaser.BlendModes.NORMAL);
-    src.batches = batches.length;
-    renderer.pipelines.postBatch(src);
+  }
+
+  /**
+   * WebGL rendering. Phaser 3 calls it as `(renderer, src, camera, parentMatrix)`; Phaser 4 runs it as a render step,
+   * `(renderer, src, drawingContext, parentMatrix, ...)`, without `this`.
+   */
+  renderWebGL(
+    renderer: Phaser.Renderer.WebGL.WebGLRenderer,
+    src: OpenBoneGameObject,
+    cameraOrContext: Phaser.Cameras.Scene2D.Camera | DrawingContextLike,
+    parentMatrix?: Phaser.GameObjects.Components.TransformMatrix,
+  ) {
+    if (PHASER_MAJOR >= 4) renderWebGL4(renderer, src, cameraOrContext as DrawingContextLike, parentMatrix);
+    else renderWebGL3(renderer, src, cameraOrContext as Phaser.Cameras.Scene2D.Camera, parentMatrix);
   }
 
   // ---- Canvas ----
@@ -598,31 +435,31 @@ export class OpenBoneGameObject extends Phaser.GameObjects.GameObject {
   }
 }
 
+// Pipeline is Phaser 3's (its type is left out so the typings also hold with Phaser 4); RenderSteps is Phaser 4's.
 export interface OpenBoneGameObject
   extends Phaser.GameObjects.Components.Alpha,
     Phaser.GameObjects.Components.BlendMode,
     Phaser.GameObjects.Components.ComputedSize,
     Phaser.GameObjects.Components.Depth,
-    Phaser.GameObjects.Components.Pipeline,
     Phaser.GameObjects.Components.ScrollFactor,
     Phaser.GameObjects.Components.Transform,
     Phaser.GameObjects.Components.Visible {}
 
-mixin(OpenBoneGameObject, [
-  Components.Alpha,
-  // The object's own blend mode is what Phaser sets before rendering it; slots then set theirs per batch.
-  Components.BlendMode,
-  Components.ComputedSize,
-  Components.Depth,
-  Components.Pipeline,
-  Components.ScrollFactor,
-  Components.Transform,
-  Components.Visible,
-]);
-
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-/** Straight 0..1 rgb as Phaser's 0xRRGGBB. */
-const packRgb = (r: number, g: number, b: number) => (Math.round(clamp01(r) * 255) << 16) | (Math.round(clamp01(g) * 255) << 8) | Math.round(clamp01(b) * 255);
+mixin(
+  OpenBoneGameObject,
+  [
+    "Alpha",
+    // The object's own blend mode is what Phaser sets before rendering it; slots then set theirs per batch.
+    "BlendMode",
+    "ComputedSize",
+    "Depth",
+    "Pipeline",
+    "RenderSteps",
+    "ScrollFactor",
+    "Transform",
+    "Visible",
+  ].flatMap((name) => (Components[name] ? [Components[name]] : [])),
+);
 
 /**
  * Scene plugin. Registers `this.load.openbone(key, url, config?)` and `this.add.openbone(x, y, key, options?)`.

@@ -14,7 +14,7 @@
     "screenshots": "pnpm --filter @openbone/website screenshots",
     "build:packages": "pnpm -r --filter \"./packages/*\" build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/editor/tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p packages/phaser/tsconfig.phaser4.json --noEmit && tsc -p apps/editor/tsconfig.json --noEmit",
     "mcp": "tsx packages/mcp/src/bin.ts",
     "cli": "tsx packages/cli/src/bin.ts",
     "desktop": "pnpm --filter @openbone/desktop tauri dev",

@@ -15,6 +15,9 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - **Cocos2d-x** is marked legacy: Cocos2d-x 4.0 is no longer maintained; Axmol (MIT fork) has a near-identical API.
 - The **Unreal** plugin is now described everywhere as what it is: source only, never compiled or tested.
 
+### Packages
+- `@openbone/phaser` supports Phaser 3.60+ and Phaser 4 (peer range `>=3.60.0 <5`), from the same import. On Phaser 4 it draws through `OpenBoneBatchHandler`, a render node with the two-colour tint, and sets blend modes and clipping stencils on Phaser's DrawingContext. Phaser 3 keeps its MultiPipeline path. The Phaser demo now runs on Phaser 4 (`OPENBONE_PHASER=3` runs it on Phaser 3.90).
+
 ## 0.4.20 (2026-12-09)
 
 ### Editor
