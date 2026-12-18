@@ -142,7 +142,7 @@ Packages are published from each release (from 0.2.1 on; see [docs/releasing.md]
 | Java / Android | `implementation("io.openbone:openbone-runtime:0.4.20")` (+ `openbone-scripting`, `openbone-gdx`, `openbone-android`) from Maven Central |
 | Swift | Xcode → Add Package Dependencies → `https://github.com/UXCentury/open-bone`, product `OpenBone` |
 | Flutter | `flutter pub add openbone` |
-| Godot 4.4+ | AssetLib tab → *OpenBone*, or unzip `openbone-godot-<version>.zip` from the [releases](https://github.com/UXCentury/open-bone/releases) into your project |
+| Godot 4.4+ | Asset Store (Godot 4.7+) or AssetLib tab (4.4–4.6) → *OpenBone*, or unzip `openbone-godot-<version>.zip` from the [releases](https://github.com/UXCentury/open-bone/releases) into your project |
 | C / C++ | `add_subdirectory(runtimes/cpp)` from a checkout (QuickJS and nlohmann/json are vendored) |
 
 ## Tools
