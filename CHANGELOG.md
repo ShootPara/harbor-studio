@@ -16,6 +16,8 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - The **Unreal** plugin is now described everywhere as what it is: source only, never compiled or tested.
 
 ### Packages
+- `@openbone/three`: `dispose()` now also calls three's `Object3D.dispose()` (three r186 and later), so `dispose` event listeners fire.
+- `@openbone/pixi` is built and tested against PixiJS 8.23; the examples run on canvaskit-wasm 0.42.
 - `@openbone/phaser` supports Phaser 3.60+ and Phaser 4 (peer range `>=3.60.0 <5`), from the same import. On Phaser 4 it draws through `OpenBoneBatchHandler`, a render node with the two-colour tint, and sets blend modes and clipping stencils on Phaser's DrawingContext. Phaser 3 keeps its MultiPipeline path. The Phaser demo now runs on Phaser 4 (`OPENBONE_PHASER=3` runs it on Phaser 3.90).
 
 ### Godot
@@ -24,6 +26,21 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - The Android library is linked for 16 KB memory pages, which Google Play requires for app updates from 2027-02-01.
 - Building from source: godot-cpp 10 builds one Godot target per CMake configure. Pass `-DGODOTCPP_TARGET=template_release` for a release library (the default is `template_debug`). An addon build configures once per target (see `package.sh`).
 - The Linux libraries are built in a manylinux_2_28 container and need glibc 2.28 or newer (2.35 before), so they load on older Linux distributions too.
+
+### C# and Unity
+- The libraries target **.NET 10** as well (`netstandard2.1`, `net8.0`, `net10.0`); .NET 8 support ended in November 2026. Tests and the MonoGame sample run on .NET 10.
+- The Unity package declares **Unity 2022.3** as its minimum (was 2021.3, which is out of support and no longer accepted by the Asset Store).
+
+### Java, Android and Flutter
+- Java runtimes build with Gradle 9.9.4, Android Gradle Plugin 9.5.3 and Kotlin 2.5.0. The QuickJS libraries in quickjs-kt are already aligned for 16 KB pages.
+- Flutter plugin: Android Gradle Plugin 9.3.1, iOS 15 and macOS 12 minimums (matching Flutter), flutter_soloud 5.6. CI builds with Flutter 3.50.
+
+### Desktop app
+- Tauri 2.13. The Linux .deb, .rpm and AppImage are built in an Ubuntu 22.04 container, so they keep running on the same distributions after GitHub retires its Ubuntu 22.04 runners.
+
+### Tooling
+- Install snippets on every page (Maven, Swift Package Manager, Unity git URL) now follow the release version.
+- Building from source needs Node.js 22 or newer (TypeScript 6, vitest 5).
 
 ## 0.4.20 (2026-12-09)
 
