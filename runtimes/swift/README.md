@@ -20,11 +20,11 @@ over the [C++ runtime](../cpp) — SwiftPM compiles the C++ sources directly and
 The package manifest is at the **repository root** (`Package.swift`), so add the repository URL and a release version:
 
 - Xcode: *File → Add Package Dependencies…*, enter `https://github.com/UXCentury/open-bone`, pick *Up to Next Major
-  Version* from `0.2.0`, and add the `OpenBone` library to your target.
+  Version* from `0.4.20`, and add the `OpenBone` library to your target.
 - `Package.swift`:
 
   ```swift
-  dependencies: [.package(url: "https://github.com/UXCentury/open-bone", from: "0.2.0")],
+  dependencies: [.package(url: "https://github.com/UXCentury/open-bone", from: "0.4.20")],
   targets: [.target(name: "MyApp", dependencies: [.product(name: "OpenBone", package: "open-bone")])]
   ```
 

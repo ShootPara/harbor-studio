@@ -54,6 +54,27 @@ export function versionFiles(): { file: string; get: (s: string) => string | nul
     pattern("runtimes/flutter/openbone/android/build.gradle", /(^version = ")([^"]+)(")/m),
     pattern("runtimes/cpp/engines/unreal/OpenBone/OpenBone.uplugin", /("VersionName": ")([^"]+)(")/),
   ].filter((f) => fs.existsSync(rel(f.file)));
+  // Install snippets in READMEs and docs: every match in the file is rewritten, and a file is out of sync when any
+  // match differs. (The website's runtimes/*.md pages are generated from the runtime READMEs.)
+  const snippet = (file: string, re: RegExp) => ({
+    file,
+    get: (s: string) => {
+      const found = [...s.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`))].map((m) => m[2]);
+      return found.find((v) => v !== found[0]) ?? found[0] ?? null;
+    },
+    set: (s: string, v: string) => s.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`), (_m, before: string, _old: string, after: string) => `${before}${v}${after}`),
+  });
+  const maven = /(io\.openbone:openbone-[a-z-]+:)(\d+\.\d+\.\d+[\w.-]*)()/;
+  const swiftPm = /(open-bone", from: ")(\d+\.\d+\.\d+[\w.-]*)(")/;
+  const snippets = [
+    snippet("README.md", maven),
+    snippet("runtimes/java/README.md", maven),
+    snippet("apps/website/src/content/docs/engines/android-libgdx.mdx", maven),
+    snippet("apps/website/src/content/docs/getting-started/install.mdx", maven),
+    snippet("runtimes/swift/README.md", swiftPm),
+    snippet("apps/website/src/content/docs/engines/swift.mdx", swiftPm),
+    snippet("runtimes/csharp/unity/com.openbone.runtime/README.md", /(#upm\/v)(\d+\.\d+\.\d+[\w.-]*)()/),
+  ].filter((f) => fs.existsSync(rel(f.file)) && f.get(fs.readFileSync(rel(f.file), "utf8")) !== null);
   const nativeJson = ["runtimes/csharp/unity/com.openbone.runtime/package.json", "conformance/package.json"].filter((f) => fs.existsSync(rel(f))).map(json);
   return [
     ...pkgs.map(json),
@@ -62,6 +83,7 @@ export function versionFiles(): { file: string; get: (s: string) => string | nul
     ...(fs.existsSync(rel(cargoLock.file)) ? [cargoLock] : []),
     ...nativeJson,
     ...native,
+    ...snippets,
   ];
 }
 
