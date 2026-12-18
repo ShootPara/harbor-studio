@@ -87,7 +87,10 @@ describe("Three.js object", () => {
 
   it("disposes", () => {
     const obj = make({ file: "rocket.obone" });
+    let fired = 0;
+    obj.addEventListener("dispose" as never, () => fired++);
     obj.dispose();
     expect(obj.children.length).toBe(0);
+    expect(fired).toBe(1); // three r186+: Object3D.dispose() fires "dispose"
   });
 });

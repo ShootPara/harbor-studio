@@ -106,10 +106,10 @@ packages:
     dependency: transitive
     description:
       name: flutter_soloud
-      sha256: "9a439ebd477ee7b1c5cdf0f70765fbfae21b484b5b5bfd1446057f61b4111003"
+      sha256: "7876261b7307c84898cdc5b1992f0940445b1cacc92b5d70dc0fd8980d4ad32a"
       url: "https://pub.dev"
     source: hosted
-    version: "5.2.3"
+    version: "5.6.0"
   flutter_test:
     dependency: "direct dev"
     description: flutter
@@ -257,7 +257,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "0.4.10"
+    version: "0.4.20"
   package_config:
     dependency: transitive
     description:

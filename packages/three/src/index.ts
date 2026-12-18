@@ -512,6 +512,8 @@ export class OpenBoneObject3D extends THREE.Group {
     this.white.dispose();
     this.materials.clear();
     this.clear();
+    // three r186+ has Object3D.dispose() (it fires the "dispose" event); older releases don't.
+    if (typeof super.dispose === "function") super.dispose();
   }
 }
 

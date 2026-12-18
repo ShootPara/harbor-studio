@@ -6,7 +6,7 @@ Runs the JavaScript in OpenBone state machines on .NET, using the Jint interpret
 events and time, and that drive inputs, bones and slots. [OpenBone.Runtime](https://www.nuget.org/packages/OpenBone.Runtime)
 runs state machines without them. Add this package to run the scripts too. It runs them in
 [Jint](https://github.com/sebastienros/jint) (BSD-2-Clause) with the same `ob` API, hooks and limits as the reference
-QuickJS host, and passes the OpenBone conformance suite. It targets netstandard2.1 and net8.0.
+QuickJS host, and passes the OpenBone conformance suite. It targets netstandard2.1, net8.0 and net10.0.
 
 ## Install
 

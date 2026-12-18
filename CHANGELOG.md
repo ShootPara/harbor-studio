@@ -2,6 +2,49 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
+## Unreleased
+
+### CanvasKit
+- `@openbone/canvaskit` works with canvaskit-wasm 0.41 and 0.42, where `Path` is immutable: clipping masks are built with `PathBuilder` there, and with `Path.addPoly` on 0.39 and 0.40. The peer range is now `>=0.39.0 <0.43.0`.
+
+### C++ runtime
+- The **SFML** sample is ported to **SFML 3** (C++17, the new event API and renamed types) and builds SFML 3.1.0 with `-DOPENBONE_FETCH_SFML=ON` (CMake 3.28+). SFML 3 plays sound through miniaudio, so the sample no longer pulls in OpenAL Soft (LGPL), and when SFML is built from source its audio dependencies come with it: the sample always has sound.
+- New **SDL3** sample (`runtimes/cpp/engines/sdl3`), ported from the SDL2 one: same drawing, mouse input and WAV sound (through an `SDL_AudioStream`); builds SDL 3.4.22 when SDL3 isn't installed.
+- The **SDL2** sample builds SDL 2.32.10 (was 2.30.9). It stays for projects still on SDL2.
+- The **GLFW** sample builds GLFW 3.5.1 (was 3.4).
+- **Cocos2d-x** is marked legacy: Cocos2d-x 4.0 is no longer maintained; Axmol (MIT fork) has a near-identical API.
+- The **Unreal** plugin is now described everywhere as what it is: source only, never compiled or tested.
+
+### Packages
+- `@openbone/three`: `dispose()` now also calls three's `Object3D.dispose()` (three r186 and later), so `dispose` event listeners fire.
+- `@openbone/pixi` is built and tested against PixiJS 8.23; the examples run on canvaskit-wasm 0.42.
+- `@openbone/phaser` supports Phaser 3.60+ and Phaser 4 (peer range `>=3.60.0 <5`), from the same import. On Phaser 4 it draws through `OpenBoneBatchHandler`, a render node with the two-colour tint, and sets blend modes and clipping stencils on Phaser's DrawingContext. Phaser 3 keeps its MultiPipeline path. The Phaser demo now runs on Phaser 4 (`OPENBONE_PHASER=3` runs it on Phaser 3.90).
+
+### Godot
+- The addon is built with **godot-cpp 10.0.1** for the Godot 4.4 API, so it still loads in Godot 4.4 and every later 4.x. It is tested in Godot 4.4.1 and **4.8**. No GDScript API changes: none of `OpenBoneSprite`'s methods, properties or signals has the same name as a `Node2D`, `CanvasItem`, `Node` or `Object` member, which Godot 4.8 no longer allows.
+- **Godot Asset Store.** In Godot 4.7 and later, install OpenBone from the editor's Asset Store. In Godot 4.4–4.6, keep using the AssetLib tab.
+- The Android library is linked for 16 KB memory pages, which Google Play requires for app updates from 2027-02-01.
+- Building from source: godot-cpp 10 builds one Godot target per CMake configure. Pass `-DGODOTCPP_TARGET=template_release` for a release library (the default is `template_debug`). An addon build configures once per target (see `package.sh`).
+- The Linux libraries are built in a manylinux_2_28 container and need glibc 2.28 or newer (2.35 before), so they load on older Linux distributions too.
+
+### C# and Unity
+- The libraries target **.NET 10** as well (`netstandard2.1`, `net8.0`, `net10.0`); .NET 8 support ended in November 2026. Tests and the MonoGame sample run on .NET 10.
+- The Unity package declares **Unity 2022.3** as its minimum (was 2021.3, which is out of support and no longer accepted by the Asset Store).
+
+### Java, Android and Flutter
+- Java runtimes build with Gradle 9.9.4, Android Gradle Plugin 9.5.3 and Kotlin 2.5.0. The QuickJS libraries in quickjs-kt are already aligned for 16 KB pages.
+- Flutter plugin: Android Gradle Plugin 9.3.1, iOS 15 and macOS 12 minimums (matching Flutter), flutter_soloud 5.6. CI builds with Flutter 3.50.
+
+### Desktop app
+- Tauri 2.13. The Linux .deb, .rpm and AppImage are built in an Ubuntu 22.04 container, so they keep running on the same distributions after GitHub retires its Ubuntu 22.04 runners.
+
+### Tooling
+- Install snippets on every page (Maven, Swift Package Manager, Unity git URL) now follow the release version.
+- Building from source needs Node.js 22 or newer (TypeScript 6, vitest 5).
+
+### Native runtimes
+- QuickJS-ng 0.18.0 (from 0.10.1) in the C++, Swift and Flutter runtimes. Script limits (time per call, memory) work as before.
+
 ## 0.4.20 (2026-12-09)
 
 ### Editor

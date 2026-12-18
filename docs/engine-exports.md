@@ -7,9 +7,10 @@ Every export is a ZIP with a README.
 
 > [!TIP]
 > For full rigs in an engine (live posing, state machines, inputs, scripts, sound), use a native runtime instead:
-> Godot, Unreal, Cocos2d-x, SDL2 and SFML (`runtimes/cpp`), Unity (`runtimes/csharp`), libGDX and Android
-> (`runtimes/java`), iOS and macOS (`runtimes/swift`) or Flutter (`runtimes/flutter/openbone`). The packs here are for when
-> pre-rendered frames are enough, or when you want the whole web player inside an app with no native integration.
+> Godot, SDL3, SDL2, SFML and Cocos2d-x (`runtimes/cpp`; its Unreal plugin is source only and untested), Unity
+> (`runtimes/csharp`), libGDX and Android (`runtimes/java`), iOS and macOS (`runtimes/swift`) or Flutter
+> (`runtimes/flutter/openbone`). The packs here are for when pre-rendered frames are enough, or when you want the
+> whole web player inside an app with no native integration.
 
 - [What each export contains](#what-each-export-contains)
 - [Sprite sheets](#sprite-sheets)

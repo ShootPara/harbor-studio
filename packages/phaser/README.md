@@ -1,24 +1,26 @@
 # @openbone/phaser
 
-OpenBone runtime for Phaser 3: a scene plugin, a loader file type and a GameObject.
+OpenBone runtime for Phaser 3.60+ and Phaser 4: a scene plugin, a loader file type and a GameObject.
 
 [![npm](https://img.shields.io/npm/v/@openbone/phaser)](https://www.npmjs.com/package/@openbone/phaser)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
 [OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package plays OpenBone documents in Phaser 3 games,
-with state machines, pointer listeners, events, skins, scripts and sound, on both the WebGL and the Canvas renderer.
-Playback comes from [`@openbone/engine-kit`](https://www.npmjs.com/package/@openbone/engine-kit); WebGL drawing
-streams the same batches as [`@openbone/render-webgl`](https://www.npmjs.com/package/@openbone/render-webgl) into
-Phaser's pipeline, and Canvas drawing uses [`@openbone/render-canvas`](https://www.npmjs.com/package/@openbone/render-canvas).
+Rive-style state machines and an MCP server for AI agents. This package plays OpenBone documents in Phaser 3.60+ and
+Phaser 4 games, with state machines, pointer listeners, events, skins, scripts and sound, on both the WebGL and the
+Canvas renderer. Playback comes from [`@openbone/engine-kit`](https://www.npmjs.com/package/@openbone/engine-kit);
+WebGL drawing streams the same batches as [`@openbone/render-webgl`](https://www.npmjs.com/package/@openbone/render-webgl)
+into Phaser's MultiPipeline (Phaser 3) or a render node (Phaser 4), and Canvas drawing uses
+[`@openbone/render-canvas`](https://www.npmjs.com/package/@openbone/render-canvas).
 
 ## Install
 
 ```bash
-npm install @openbone/phaser phaser@3
+npm install @openbone/phaser phaser
 ```
 
-`phaser` is a peer dependency (`>=3.60.0 <4`).
+`phaser` is a peer dependency (`>=3.60.0 <5`): Phaser 3.60+ and Phaser 4 both work, from the same import. The package
+reads `Phaser.VERSION` when it loads and draws through Phaser 3's pipelines or Phaser 4's render nodes to match.
 
 ## Quick start
 
@@ -68,7 +70,9 @@ declarations when you import the package).
 | `OpenBoneCacheEntry` | `{ doc, baseUrl, textureKeys, scriptHost? }`, stored in `this.cache.custom.openbone`. |
 | `OpenBoneObjectOptions`, `DriverOptions`, `InputValue` | Option and value types. |
 | `CACHE_KEY`, `textureKey(fileKey, id)` | The cache name and the Phaser texture key used for each image or atlas page. |
-| `DARK_PIPELINE`, `twoColorPipeline(renderer)`, `TwoColorPipeline` | The two-colour tint pipeline (registered automatically when needed). |
+| `RENDER_NODE`, `openBoneBatchHandler(renderer)`, `OpenBoneBatchHandler` | Phaser 4: the render node that draws OpenBone triangles with the two-colour tint (registered automatically when needed). |
+| `DARK_PIPELINE`, `twoColorPipeline(renderer)`, `TwoColorPipeline` | Phaser 3: the two-colour tint pipeline (registered automatically when needed). |
+| `PHASER_MAJOR` | The Phaser major version the package found (`3` or `4`). |
 
 ### Loading: `this.load.openbone(key, url, config?)`
 
@@ -108,7 +112,8 @@ The document's images (or atlas pages) are queued on the same loader, so `create
 | `destroy()` | Unbinds pointer handlers, stops sounds and removes its text textures. |
 
 `setInput`, `fire`, `setText`, `setSkin`, `play`, `pause` and `resume` return the object, so calls chain. The object
-also has Phaser's Alpha, BlendMode, ComputedSize, Depth, Pipeline, ScrollFactor, Transform and Visible components: its
+also has Phaser's Alpha, BlendMode, ComputedSize, Depth, ScrollFactor, Transform and Visible components, plus Pipeline on
+Phaser 3 and RenderSteps on Phaser 4: its
 x/y is the skeleton origin, and position, rotation, scale, depth, alpha, visibility and scroll factor work as on any
 GameObject. It advances in the scene's update.
 
@@ -120,21 +125,28 @@ listeners; moving off the artboard ends hovers. Hidden or inactive objects ignor
 
 ## How it draws
 
-- **WebGL**: the pose is grouped into render-webgl's batches and streamed into Phaser's MultiPipeline, which can merge
-  several textures into one draw call. Vertex colours use Phaser's tint (8 bits per channel). Batches with a
+- **WebGL, Phaser 3**: the pose is grouped into render-webgl's batches and streamed into Phaser's MultiPipeline, which
+  can merge several textures into one draw call. Vertex colours use Phaser's tint (8 bits per channel). Batches with a
   two-colour tint (a slot `dark` colour) go through `OpenBoneTwoColorPipeline`, a MultiPipeline with a second packed
-  colour per vertex, registered on the renderer the first time it is needed. Blend modes map to Phaser's (additive is
-  registered as `ONE, ONE` like the reference renderer). Clipping masks write the stencil buffer, so an OpenBone
-  object with clipping should not itself be inside a Phaser geometry mask. Text is rasterised to canvas textures;
-  particles use the built-in soft sprite.
-- **Canvas** (`type: Phaser.CANVAS`): drawn by `@openbone/render-canvas` in the object's transform.
+  colour per vertex, registered on the renderer the first time it is needed. Clipping masks write the stencil buffer
+  with direct `gl` calls, so an OpenBone object with clipping should not itself be inside a Phaser geometry mask.
+- **WebGL, Phaser 4**: Phaser 4 has no pipelines. The same batches go through `OpenBoneBatchHandler`, a render node
+  built on Phaser's `BatchHandlerQuad`: it batches single triangles with a light and a dark colour per vertex, so plain
+  and two-colour slots share one node and multi-texture like Phaser's sprites. Blend modes and clipping stencils are
+  set on Phaser's DrawingContext (no direct `gl` calls); clipping clears the stencil buffer, so the same caution about
+  Phaser stencil masks applies. Camera alpha is applied by Phaser 4 when it draws the camera. Works on Phaser 4.0 to 4.3.
+- **Both**: blend modes map to Phaser's (additive is registered as `ONE, ONE` like the reference renderer). Text is
+  rasterised to canvas textures; particles use the built-in soft sprite.
+- **Canvas** (`type: Phaser.CANVAS`): drawn by `@openbone/render-canvas` in the object's transform. (Phaser 4 still has
+  the Canvas renderer, though it calls it deprecated.)
 - **Premultiplied atlas pages** are replaced once by straight-alpha copies in Phaser's texture manager, because Phaser
   premultiplies on upload and its Canvas renderer expects straight alpha.
 
 ## Demo
 
 From a checkout: `pnpm --filter @openbone/examples engines`, then open http://localhost:5190/phaser/ (`?canvas` for
-the Canvas renderer, `?example=campfire` for other examples).
+the Canvas renderer, `?example=campfire` for other examples). The demo runs on Phaser 4; start it with
+`OPENBONE_PHASER=3` to run it on Phaser 3.90.
 
 ## Documentation
 

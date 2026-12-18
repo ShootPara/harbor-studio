@@ -18,8 +18,9 @@ reference renderer, [`@openbone/render-webgl`](https://www.npmjs.com/package/@op
 npm install @openbone/canvaskit canvaskit-wasm
 ```
 
-`canvaskit-wasm` (BSD-3-Clause) is a peer dependency (`>=0.39.0`). Its `canvaskit.wasm` file must be reachable by
-`CanvasKitInit`'s `locateFile`. For the Node example, also install `@openbone/runtime`.
+`canvaskit-wasm` (BSD-3-Clause) is a peer dependency: versions 0.39 to 0.42 (`>=0.39.0 <0.43.0`). From 0.41, where
+`Path` is immutable, clip paths are built with `PathBuilder`; on 0.39 and 0.40 with `Path.addPoly`. Its
+`canvaskit.wasm` file must be reachable by `CanvasKitInit`'s `locateFile`. For the Node example, also install `@openbone/runtime`.
 
 ## Quick start: in a page
 
@@ -134,7 +135,7 @@ colours modulating the image shader, so meshes, weights, tints, sequences and pa
   (`rgb = dark + (light − dark) × rgb`), one `drawVertices` per run of items with the same light and dark colour.
   Batches without one are untouched.
 - **Blend modes** map to Skia's `SrcOver`, `Plus`, `Multiply` and `Screen`.
-- **Clipping** masks are anti-aliased clip paths.
+- **Clipping** masks are anti-aliased clip paths (`PathBuilder` on canvaskit-wasm 0.41 and later).
 - **Premultiplied alpha**: premultiplied atlas pages are labelled as premultiplied images, Skia's own format, so they
   blend correctly without conversion.
 - **Particles** use the built-in soft sprite.

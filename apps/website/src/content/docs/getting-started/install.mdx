@@ -23,7 +23,7 @@ save dialogs, folder export and live reloading of art you change in your paint o
 
 ### From source
 
-You need [Node.js](https://nodejs.org) 20 or newer and [pnpm](https://pnpm.io).
+You need [Node.js](https://nodejs.org) 22 or newer and [pnpm](https://pnpm.io).
 
 ```bash
 git clone https://github.com/UXCentury/open-bone.git
@@ -56,10 +56,10 @@ Packages are published from every release. Pick your platform; each tab links to
   </TabItem>
   <TabItem label="Unity">
     Package Manager → **Add package from git URL**: `https://github.com/UXCentury/open-bone.git#upm`, or
-    `openupm add com.openbone.runtime`. Unity 2021.3 or newer. → [Unity quick start](/engines/unity/)
+    `openupm add com.openbone.runtime`. Unity 2022.3 or newer. → [Unity quick start](/engines/unity/)
   </TabItem>
   <TabItem label="Godot">
-    AssetLib tab → **OpenBone**, or unzip `openbone-godot-<version>.zip` from the
+    Asset Store (Godot 4.7+) or AssetLib tab (4.4–4.6) → **OpenBone**, or unzip `openbone-godot-<version>.zip` from the
     [releases](https://github.com/UXCentury/open-bone/releases) into your project. Godot 4.4 or newer.
     → [Godot quick start](/engines/godot/)
   </TabItem>
@@ -75,7 +75,7 @@ Packages are published from every release. Pick your platform; each tab links to
   </TabItem>
   <TabItem label="Android / JVM">
     ```kotlin
-    implementation("io.openbone:openbone-runtime:0.3.0")
+    implementation("io.openbone:openbone-runtime:0.4.20")
     // + openbone-scripting, openbone-gdx, openbone-android
     ```
     From Maven Central. → [Android and libGDX quick start](/engines/android-libgdx/)

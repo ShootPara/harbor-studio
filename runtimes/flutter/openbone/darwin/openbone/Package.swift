@@ -32,7 +32,7 @@ let targets: [Target] = [
     .target(
         name: "openbone_quickjs",
         path: "Sources/openbone_quickjs",
-        sources: ["vendor/cutils.c", "vendor/libregexp.c", "vendor/libunicode.c", "vendor/quickjs.c", "vendor/xsum.c"],
+        sources: ["vendor/dtoa.c", "vendor/libregexp.c", "vendor/libunicode.c", "vendor/quickjs.c"],
         publicHeadersPath: "include",
         cSettings: [
             .define("_GNU_SOURCE"),
@@ -43,7 +43,7 @@ let targets: [Target] = [
 
 let package = Package(
     name: "openbone",
-    platforms: [.iOS("13.0"), .macOS("10.15")],
+    platforms: [.iOS("15.0"), .macOS("12.0")],
     products: [
         // Dynamic: Dart looks the C API up by name at run time, so nothing references it at link time and a static
         // library's symbols could be dropped by the linker.

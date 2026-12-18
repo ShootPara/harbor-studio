@@ -49,13 +49,13 @@ const features = [
 /** Where the same file plays, and how to get each runtime. */
 const runtimes = [
   { name: "Web", also: "WebGL, Canvas 2D, PixiJS, Phaser, Three.js, CanvasKit", install: "npm install @openbone/player", href: "engines/web/" },
-  { name: "Unity", also: "Unity 2021.3 or newer", install: "https://github.com/UXCentury/open-bone.git#upm", href: "engines/unity/" },
+  { name: "Unity", also: "Unity 2022.3 or newer", install: "https://github.com/UXCentury/open-bone.git#upm", href: "engines/unity/" },
   { name: "Godot", also: "Godot 4.4+ (GDExtension)", install: "AssetLib → OpenBone", href: "engines/godot/" },
   { name: "Flutter", also: "Android, iOS, macOS, Windows, Linux", install: "flutter pub add openbone", href: "engines/flutter/" },
   { name: "Swift", also: "SwiftUI, UIKit, AppKit", install: "Swift Package · github.com/UXCentury/open-bone", href: "engines/swift/" },
   { name: "Android and JVM", also: "Android views, libGDX", install: `io.openbone:openbone-runtime:${version}`, href: "engines/android-libgdx/" },
   { name: ".NET", also: "MonoGame, any C# engine", install: "dotnet add package OpenBone.Runtime", href: "engines/monogame/" },
-  { name: "C and C++", also: "Unreal, SDL2, SFML, OpenGL, Cocos2d-x", install: "add_subdirectory(runtimes/cpp)", href: "engines/cpp/" },
+  { name: "C and C++", also: "SDL3, SDL2, SFML, OpenGL, Cocos2d-x (legacy); Unreal plugin untested", install: "add_subdirectory(runtimes/cpp)", href: "engines/cpp/" },
   { name: "Haxe", also: "Pure Haxe, drawn with Heaps, OpenFL, Kha…", install: "-cp runtimes/haxe/src", href: "runtimes/haxe/" },
 ];
 

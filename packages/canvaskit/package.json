@@ -49,11 +49,12 @@
     "@openbone/runtime": "workspace:*"
   },
   "peerDependencies": {
-    "canvaskit-wasm": ">=0.39.0"
+    "canvaskit-wasm": ">=0.39.0 <0.43.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "canvaskit-wasm": "^0.40.0",
+    "canvaskit-wasm": "^0.42.0",
+    "canvaskit-wasm-040": "npm:canvaskit-wasm@0.40.0",
     "@openbone/render-webgl": "workspace:*"
   }
 }

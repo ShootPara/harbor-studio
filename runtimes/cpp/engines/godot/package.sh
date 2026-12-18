@@ -11,10 +11,12 @@
 # --branch  also write the root files of the godot-addon branch (README.md, LICENSE, icon.png, .gitattributes, .gitignore).
 # --zip F   also write F, a zip of addons/openbone (unzip it into a Godot project).
 #
-# Example (Linux, local):
-#   cmake -S runtimes/cpp/engines/godot -B build-godot-addon -DCMAKE_BUILD_TYPE=Release \
-#         -DOPENBONE_GODOT_ADDON=ON -DOPENBONE_GODOT_OUT="$PWD/godot-bin"
-#   cmake --build build-godot-addon --config Release -j
+# Example (Linux, local; godot-cpp 10 builds one Godot target per configure, so configure once per target):
+#   for t in template_debug template_release; do
+#     cmake -S runtimes/cpp/engines/godot -B build-godot-$t -DCMAKE_BUILD_TYPE=Release -DGODOTCPP_TARGET=$t \
+#           -DOPENBONE_GODOT_ADDON=ON -DOPENBONE_GODOT_OUT="$PWD/godot-bin"
+#     cmake --build build-godot-$t --config Release -j
+#   done
 #   runtimes/cpp/engines/godot/package.sh dist/godot godot-bin
 set -euo pipefail
 
@@ -25,7 +27,7 @@ while [ $# -gt 0 ]; do
     --strict) strict=1; shift ;;
     --branch) branch=1; shift ;;
     --zip) zip="$2"; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "package.sh: unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac

@@ -36,7 +36,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: 3.47.9
+  FLUTTER_VERSION: 3.50.3
   # Outside the checkout (relative to it), so the repository's .gitignore files do not apply to the staged copy.
   STAGED: ../openbone-pub/openbone
 
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
@@ -81,11 +81,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: [macos-26, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
@@ -120,7 +120,7 @@ jobs:
       id-token: write  # the OpenID Connect token pub.dev accepts instead of a secret
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
@@ -131,7 +131,7 @@ jobs:
         run: flutter pub get
       # Last before publishing: setup-dart requests the short-lived pub.dev token (id-token: write) and registers it
       # with pub (`dart pub token add https://pub.dev`), which Flutter's pub reads too.
-      - uses: dart-lang/setup-dart@v1.8.1
+      - uses: dart-lang/setup-dart@v1.9.0
       - name: Publish
         working-directory: ${{ env.STAGED }}
         run: flutter pub publish --force

@@ -96,7 +96,7 @@ fi
   printf -- '-------------------------------------------------------------------------------\n'
   printf 'This package bundles third-party code under the following licences.\n\n'
   printf -- '-------------------------------------------------------------------------------\n'
-  printf 'QuickJS (quickjs-ng 0.10.1), cpp/third_party/quickjs and\n'
+  printf 'QuickJS (quickjs-ng 0.18.0), cpp/third_party/quickjs and\n'
   printf 'darwin/openbone/Sources/openbone_quickjs/vendor:\n\n'
   cat "$CPP/third_party/quickjs/LICENSE"
   printf '\n-------------------------------------------------------------------------------\n'

@@ -1,6 +1,6 @@
 ---
 title: C and C++
-description: The C++17 runtime and its stable C API, with integrations for Godot, Unreal, Cocos2d-x, SDL2, SFML and OpenGL.
+description: The C++17 runtime and its stable C API, with integrations for Godot, SDL3, SDL2, SFML, OpenGL and Cocos2d-x, and an untested Unreal plugin.
 sidebar:
   label: C / C++
 ---
@@ -10,8 +10,9 @@ import Shot from "../../../components/Shot.astro";
 
 The C++17 runtime is the base of the Godot addon and of the Swift and Flutter runtimes. It has a stable C API
 (`openbone.h`) for other languages, runs document scripts in an embedded QuickJS, and ships integrations for Godot,
-Unreal Engine 5, Cocos2d-x, SDL2, SFML and GLFW/OpenGL. It passes the same [conformance suite](/reference/conformance/)
-as every other runtime.
+SDL3, SDL2, SFML 3, GLFW/OpenGL and Cocos2d-x (legacy). An Unreal Engine 5 plugin is included as source only: it has
+never been compiled or tested. The runtime passes the same [conformance suite](/reference/conformance/) as every
+other runtime.
 
 ## Add it to your build
 
@@ -65,10 +66,12 @@ integrations:
 | Engine | Where |
 |---|---|
 | Godot 4 | [The Godot addon](/engines/godot/) |
-| Unreal Engine 5 | `runtimes/cpp/engines/unreal` |
-| Cocos2d-x 4 | `runtimes/cpp/engines/cocos2dx` |
-| SDL2, SFML | `runtimes/cpp/engines/sdl2`, `runtimes/cpp/engines/sfml` (with sound) |
-| GLFW / OpenGL 3.3 | `runtimes/cpp/engines/glfw` |
+| SDL3 (3.4) | `runtimes/cpp/engines/sdl3` (with sound) |
+| SDL2 (2.32) | `runtimes/cpp/engines/sdl2` (with sound; for projects still on SDL2) |
+| SFML 3 | `runtimes/cpp/engines/sfml` (with sound) |
+| GLFW 3.5 / OpenGL 3.3 | `runtimes/cpp/engines/glfw` |
+| Cocos2d-x 4 (legacy) | `runtimes/cpp/engines/cocos2dx`. Cocos2d-x 4.0 is no longer maintained; Axmol (MIT fork) has a near-identical API |
+| Unreal Engine 5 (untested) | `runtimes/cpp/engines/unreal`: source only, never compiled or run |
 
 <Aside>
   Porting the runtime to another language? The [runtime specification](/reference/runtime-spec/) describes every step

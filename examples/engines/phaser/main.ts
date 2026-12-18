@@ -20,6 +20,9 @@ class KnightScene extends Phaser.Scene {
   }
 }
 
+// Phaser 4 by default; OPENBONE_PHASER=3 serves Phaser 3 (see vite.config.ts).
+document.querySelector("h1")!.textContent = `OpenBone + Phaser ${Phaser.VERSION}`;
+
 new Phaser.Game({
   type: new URLSearchParams(location.search).has("canvas") ? Phaser.CANVAS : Phaser.WEBGL,
   parent: stage(),

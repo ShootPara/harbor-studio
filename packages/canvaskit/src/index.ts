@@ -15,9 +15,30 @@ import {
   tintRuns,
 } from "@openbone/engine-kit";
 import { type ClipRegion, type OpenBoneInstance, PARTICLE_DOT_SIZE, PARTICLE_DOT_TEXTURE, type Skeleton, type TextContext, type TextDraw, drawTextBox } from "@openbone/runtime";
-import type { BlendMode, Canvas, CanvasKit, Font, Image, Paint, Shader, Surface, Typeface } from "canvaskit-wasm";
+import type { BlendMode, Canvas, CanvasKit, Font, Image, Paint, Path, Shader, Surface, Typeface } from "canvaskit-wasm";
 
 export type { DriverOptions, InputValue, OpenBoneSource } from "@openbone/engine-kit";
+
+/** canvaskit-wasm 0.39–0.40: `Path` is mutable and has `addPoly`. */
+interface LegacyPath extends Path {
+  addPoly(points: Float32Array | number[], close: boolean): LegacyPath;
+}
+
+/**
+ * A closed polygon path from flattened x, y pairs. canvaskit-wasm 0.41 made `Path` immutable and builds paths with
+ * `PathBuilder` (`addPolygon`); 0.39–0.40 have no `PathBuilder` and build them with `new Path().addPoly`.
+ */
+function polygonPath(ck: CanvasKit, points: Float32Array | number[]): Path {
+  const PathBuilder = (ck as Partial<CanvasKit>).PathBuilder;
+  if (typeof PathBuilder === "function") {
+    const builder = new PathBuilder();
+    builder.addPolygon(points, true);
+    return builder.detachAndDelete();
+  }
+  const path = new ck.Path() as LegacyPath;
+  path.addPoly(points, true);
+  return path;
+}
 
 /** A loaded document and its images decoded as CanvasKit images (atlas pages when packed). */
 export interface OpenBoneAsset {
@@ -178,8 +199,7 @@ export class CanvasKitRenderer {
         clip = b.clip;
         if (clip) {
           canvas.save();
-          const path = new ck.Path();
-          path.addPoly(clip.polygon, true);
+          const path = polygonPath(ck, clip.polygon);
           canvas.clipPath(path, ck.ClipOp.Intersect, true);
           path.delete();
         }

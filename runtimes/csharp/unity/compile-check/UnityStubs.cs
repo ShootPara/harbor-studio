@@ -1,5 +1,5 @@
 // Compile-only stand-ins for the parts of UnityEngine / UnityEditor the OpenBone package uses, with the same names and
-// signatures as Unity 2021.3+. They let `dotnet build` type-check the package without Unity; nothing here runs.
+// signatures as Unity 2022.3+. They let `dotnet build` type-check the package without Unity; nothing here runs.
 // Keep them minimal: an API the package starts using must be added here with Unity's exact signature.
 #pragma warning disable CS0067, CS0626, CS1591
 using System;
