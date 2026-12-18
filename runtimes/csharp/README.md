@@ -7,14 +7,14 @@ and state-machine states, frame by frame, within the suite's tolerances.
 
 | Project | Target | What |
 |---|---|---|
-| `src/OpenBone.Runtime` | netstandard2.1, net8.0 | Loading (`.obone` JSON and `.obonb` binary), skeleton, skins and skin bones, every attachment type, animations and mixing (`AnimationState`), IK / transform / path / physics constraints in custom order, reference scale, sliders, particles (same seeded RNG), sprite sequences, text templates, packed atlases (trimmed, rotated, polygon), the draw list (clipping, two-colour tint, blend modes), state machines (inputs, blend states, transitions, listeners, bindings), events and audio commands. No dependencies. |
-| `src/OpenBone.Scripting.Jint` | netstandard2.1, net8.0 | Script host: state-machine scripts run in [Jint](https://github.com/sebastienros/jint) (BSD-2-Clause) with the same `ob` API, hooks and limits as the QuickJS host. |
-| `tests/OpenBone.Runtime.Tests` | net8.0 | xUnit: the conformance suite, `.obonb` decoding, JS number formatting, earcut. |
-| `unity/com.openbone.runtime` | Unity 2021.3+ | Unity package: importer, components, mesh generator, shader, audio bridge. See its [README](unity/com.openbone.runtime/README.md). |
+| `src/OpenBone.Runtime` | netstandard2.1, net8.0, net10.0 | Loading (`.obone` JSON and `.obonb` binary), skeleton, skins and skin bones, every attachment type, animations and mixing (`AnimationState`), IK / transform / path / physics constraints in custom order, reference scale, sliders, particles (same seeded RNG), sprite sequences, text templates, packed atlases (trimmed, rotated, polygon), the draw list (clipping, two-colour tint, blend modes), state machines (inputs, blend states, transitions, listeners, bindings), events and audio commands. No dependencies. |
+| `src/OpenBone.Scripting.Jint` | netstandard2.1, net8.0, net10.0 | Script host: state-machine scripts run in [Jint](https://github.com/sebastienros/jint) (BSD-2-Clause) with the same `ob` API, hooks and limits as the QuickJS host. |
+| `tests/OpenBone.Runtime.Tests` | net10.0 | xUnit: the conformance suite, `.obonb` decoding, JS number formatting, earcut. |
+| `unity/com.openbone.runtime` | Unity 2022.3+ | Unity package: importer, components, mesh generator, shader, audio bridge. See its [README](unity/com.openbone.runtime/README.md). |
 | `unity/compile-check` | netstandard2.1 | Type-checks the Unity package against a stub of the Unity API (no Unity needed). |
 | `monogame/src/OpenBone.MonoGame` | net8.0, MonoGame 3.8 DesktopGL | MonoGame renderer, player component and sound bridge. See [MonoGame](#monogame). |
-| `monogame/sample/OpenBone.MonoGame.Sample` | net8.0 | DesktopGL sample: the knight example with its state machine. |
-| `monogame/tests/OpenBone.MonoGame.Tests` | net8.0 | xUnit, no window: meshing, render states, view transform, pointer, audio maths, effect container. |
+| `monogame/sample/OpenBone.MonoGame.Sample` | net10.0 | DesktopGL sample: the knight example with its state machine. |
+| `monogame/tests/OpenBone.MonoGame.Tests` | net10.0 | xUnit, no window: meshing, render states, view transform, pointer, audio maths, effect container. |
 
 ## Install
 
@@ -29,7 +29,7 @@ Unity: Package Manager → Add package from git URL → `https://github.com/UXCe
 
 ## Build and test
 
-Needs the [.NET 8 SDK](https://dot.net) (a user-local install works: `./dotnet-install.sh --channel 8.0`).
+Needs the [.NET 10 SDK](https://dot.net) (a user-local install works: `./dotnet-install.sh --channel 10.0`).
 
 ```bash
 cd runtimes/csharp
@@ -188,4 +188,4 @@ loading, configurable) plus an 8 MB memory limit. The conformance tests give the
 
 - Conformance: all files in `conformance/expected/` pass (`dotnet test`).
 - MonoGame: library, sample and tests built and run on Linux (see [MonoGame](#monogame)).
-- Unity package: checked in Unity 6 (6000.6.8f1) on Linux: every example imports (art and sounds included), runs its state machine, renders (textures, meshes, blend modes, clipping, text) and plays in the editor with pointer input and sound. Older Unity versions (2021.3+) are only compile-checked against the stub.
+- Unity package: checked in Unity 6 (6000.6.8f1) on Linux: every example imports (art and sounds included), runs its state machine, renders (textures, meshes, blend modes, clipping, text) and plays in the editor with pointer input and sound. Older Unity versions (2022.3+) are only compile-checked against the stub.

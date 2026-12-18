@@ -7,7 +7,7 @@ Rive-style interactive state machines. This package connects the
 [OpenBone.Runtime](https://www.nuget.org/packages/OpenBone.Runtime) C# runtime to [MonoGame](https://monogame.net)
 DesktopGL. It loads a `.obone` or `.obonb` file with its textures and sounds, sends mouse and touch input to
 state-machine listeners, plays audio commands with `SoundEffect`, and draws the result. State-machine scripts run in
-[OpenBone.Scripting.Jint](https://www.nuget.org/packages/OpenBone.Scripting.Jint). It targets net8.0.
+[OpenBone.Scripting.Jint](https://www.nuget.org/packages/OpenBone.Scripting.Jint). It targets net8.0 (MonoGame 3.8.6) and runs on .NET 8 and .NET 10.
 
 ## Install
 

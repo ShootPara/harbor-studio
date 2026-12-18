@@ -9,7 +9,7 @@ sequences, text, packed atlases, state machines, events and audio commands. It p
 conformance suite.
 
 The runtime does not draw anything. Each frame it gives you a draw list (vertices, UVs, triangles, texture, colour,
-blend mode, clipping), so you can render it with any engine. It targets netstandard2.1 and net8.0 and has no
+blend mode, clipping), so you can render it with any engine. It targets netstandard2.1, net8.0 and net10.0 and has no
 dependencies.
 
 ## Install
