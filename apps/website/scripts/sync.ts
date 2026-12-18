@@ -46,7 +46,7 @@ export const DOCS: DocSource[] = [
   { src: "CONTRIBUTING.md", slug: "community/contributing", label: "Contributing", title: "Contributing to OpenBone", description: "How to contribute to OpenBone: the rules, best practices, checks and pull requests." },
   { src: "SECURITY.md", slug: "reference/security", label: "Security", description: "Security fixes, the latest audit and how to report a vulnerability." },
 
-  { src: "runtimes/cpp/README.md", slug: "runtimes/cpp", label: "C / C++", description: "The C++17 runtime, its C API and the Godot, Cocos2d-x, SDL2, SFML, OpenGL and Unreal integrations." },
+  { src: "runtimes/cpp/README.md", slug: "runtimes/cpp", label: "C / C++", description: "The C++17 runtime, its C API and the Godot, SDL3, SDL2, SFML, OpenGL and Cocos2d-x integrations, plus an untested Unreal plugin." },
   { src: "runtimes/cpp/engines/godot/addon/README.md", slug: "runtimes/godot", label: "Godot addon", description: "The OpenBone GDExtension for Godot 4.4+." },
   { src: "runtimes/csharp/README.md", slug: "runtimes/csharp", label: "C# (.NET)", description: "The C# runtime for .NET, Unity and MonoGame." },
   { src: "runtimes/csharp/unity/com.openbone.runtime/README.md", slug: "runtimes/unity", label: "Unity package", description: "The com.openbone.runtime Unity package: importer, components, mesh and audio." },

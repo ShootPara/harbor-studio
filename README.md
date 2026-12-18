@@ -57,7 +57,7 @@
 - **Text that looks the same everywhere**: fonts travel inside the project, so every runtime draws your text in your typeface, Japanese included.
 - **Animate faster**: key a skeleton from a video of a person or a webcam clip (tracked on your computer), then tidy it with smoothing, foot locking and loop finding; markers, motion paths, onion skin and a graph editor.
 - **Sound built in**: sounds on the timeline, events and states, a mixer with buses and mute buttons, lip sync from a voice recording, and video exports with the sound mixed in.
-- **Play it anywhere**: web (WebGL, Canvas, PixiJS, Phaser, Three.js, CanvasKit) and native runtimes for C/C++ (Godot, Unreal, Cocos2d-x, SDL2, SFML, OpenGL), C# (Unity, MonoGame), Java (libGDX, Android), Swift, Flutter and Haxe, all checked against one conformance suite.
+- **Play it anywhere**: web (WebGL, Canvas, PixiJS, Phaser, Three.js, CanvasKit) and native runtimes for C/C++ (Godot, SDL3, SDL2, SFML, OpenGL, Cocos2d-x; an untested Unreal plugin), C# (Unity, MonoGame), Java (libGDX, Android), Swift, Flutter and Haxe, all checked against one conformance suite.
 - **Let an agent do it**: every edit is an MCP tool, and the editor shows an agent's work live.
 - **Export everything**: JSON, binary, atlases, PNG and JPEG frames, GIF, APNG, PSD, sprite sheets, AVI, MOV, MP4 and WebM with sound, and a self-contained web page.
 
@@ -121,7 +121,7 @@ pnpm test
 | Web player | `@openbone/player` | browser | `<openbone-player>` element and `Player` class, WebGL2 or Canvas2D, Web Audio |
 | Web renderers | `@openbone/render-webgl`, `@openbone/render-canvas` | browser, Node | Batched WebGL2 with stencil clipping; Canvas2D for the editor and headless PNG/GIF |
 | Web engines | [`@openbone/pixi`](packages/pixi), [`phaser`](packages/phaser), [`three`](packages/three), [`canvaskit`](packages/canvaskit) | PixiJS v8, Phaser 3, Three.js r160+, CanvasKit | Same batches as the WebGL renderer, checked frame for frame; engine pointer events |
-| C / C++ | [`runtimes/cpp`](runtimes/cpp) | Godot 4, Cocos2d-x 4, SDL2, SFML, GLFW/OpenGL, Unreal 5, any | C++17 port with a stable C API (`openbone.h`); scripts in embedded QuickJS; plays sound in Godot, Cocos2d-x, SDL2 and SFML |
+| C / C++ | [`runtimes/cpp`](runtimes/cpp) | Godot 4, SDL3, SDL2, SFML 3, GLFW/OpenGL, Cocos2d-x 4 (legacy), any; Unreal 5 plugin (source only, untested) | C++17 port with a stable C API (`openbone.h`); scripts in embedded QuickJS; plays sound in Godot, Cocos2d-x, SDL3, SDL2 and SFML. Cocos2d-x 4.0 is no longer maintained; Axmol (MIT fork) has a near-identical API |
 | C# / Unity / MonoGame | [`runtimes/csharp`](runtimes/csharp) | .NET Standard 2.1, Unity 2022.3+, MonoGame 3.8 | `OpenBone.Runtime` (scripts in Jint), the `com.openbone.runtime` package: importer, components, mesh, AudioSource bridge (tested in Unity 6), and `OpenBone.MonoGame`: renderer, player, SoundEffect bridge, DesktopGL sample |
 | Java / Android | [`runtimes/java`](runtimes/java) | any JVM (Java 11+), libGDX 1.14, Android 7+ | Pure Java port; libGDX renderer and sound; Kotlin `OpenBoneView` with sound (SoundPool, MediaPlayer) |
 | Swift | [`runtimes/swift`](runtimes/swift) | iOS 15+, macOS 12+ | Swift API over the C API; Metal `OpenBoneView` (UIKit, AppKit) and SwiftUI `OpenBonePlayer`, with sound (AVFoundation) |
@@ -267,7 +267,7 @@ covers the installers, releases and code signing.
 
 - **Sounds** from WAV, MP3 or OGG (embedded or by path), each with a bus, volume, rate, loop and fades.
 - Played by **audio keys**, **events**, **state hooks** and **listener actions**; looping sounds fade out when their state or animation ends.
-- **Mixer**: named buses with volume and mute, and a master volume. The runtimes emit play / stop / fade commands; the editor, the web player, Godot, Cocos2d-x, the SDL2 and SFML samples, Unity, Flutter, Swift (`OpenBoneView`), libGDX and Android (`OpenBoneView`) play them. Unreal only emits them.
+- **Mixer**: named buses with volume and mute, and a master volume. The runtimes emit play / stop / fade commands; the editor, the web player, Godot, Cocos2d-x, the SDL3, SDL2 and SFML samples, Unity, Flutter, Swift (`OpenBoneView`), libGDX and Android (`OpenBoneView`) play them. The Unreal plugin (source only, untested) only emits them.
 - **Lip sync** keys a mouth slot's images to a voice recording (see the Fox and Robot examples).
 
 </details>
@@ -374,7 +374,7 @@ Building and testing use [TypeScript](https://www.typescriptlang.org), [Vite](ht
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (from Fabrice Bellard's [QuickJS](https://bellard.org/quickjs/)) | Scripts in the C/C++, Swift and Flutter runtimes (vendored) | MIT |
 | [nlohmann/json](https://github.com/nlohmann/json) | Reading `.obone` files in C/C++ (vendored) | MIT |
 | [godot-cpp](https://github.com/godotengine/godot-cpp) | The Godot 4 GDExtension | MIT |
-| [SDL2](https://www.libsdl.org), [SFML](https://www.sfml-dev.org), [GLFW](https://www.glfw.org) | The C++ sample renderers | zlib |
+| [SDL3 and SDL2](https://www.libsdl.org), [SFML](https://www.sfml-dev.org), [GLFW](https://www.glfw.org) | The C++ sample renderers (downloaded at build time, not bundled). SFML 3 brings miniaudio, FreeType, HarfBuzz, SheenBidi, Ogg, Vorbis and FLAC when built from source | zlib (SFML's dependencies: MIT-0 / public domain, FreeType License, MIT, Apache-2.0, BSD) |
 | [stb_image](https://github.com/nothings/stb) | Loading images in the C++ samples | MIT or public domain |
 | [Jint](https://github.com/sebastienros/jint) | Scripts in the C# runtime | BSD-2-Clause |
 | [MonoGame](https://monogame.net) | The MonoGame renderer and sample | Ms-PL |
@@ -383,7 +383,7 @@ Building and testing use [TypeScript](https://www.typescriptlang.org), [Vite](ht
 | [quickjs-kt](https://github.com/dokar3/quickjs-kt), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | Scripts in the Java and Android runtime | Apache-2.0 |
 | [flutter_soloud](https://github.com/alnitak/flutter_soloud) ([SoLoud](https://solhsa.com/soloud/)), [ffi](https://pub.dev/packages/ffi) | Sound and the native bridge in the Flutter plugin | MIT, zlib; BSD-3-Clause |
 
-The engines themselves ([Unity](https://unity.com), [Unreal Engine](https://www.unrealengine.com), [Cocos2d-x](https://www.cocos.com/en/cocos2d-x), [Godot](https://godotengine.org), [Flutter](https://flutter.dev)) are not part of OpenBone; the integrations build against them in your project.
+The engines themselves ([Unity](https://unity.com), [Unreal Engine](https://www.unrealengine.com) (the plugin for it is source only and untested), [Cocos2d-x](https://www.cocos.com/en/cocos2d-x), [Godot](https://godotengine.org), [Flutter](https://flutter.dev)) are not part of OpenBone; the integrations build against them in your project.
 
 ### Art and sound in the examples
 
