@@ -106,6 +106,9 @@ jobs:
           cmake --build build-sdl3 --parallel 4
       - name: SFML sample
         run: |
+          # SFML clones FreeType and HarfBuzz with git; large clones over HTTP/2 from runners often fail with
+          # "curl 92 ... stream was not closed cleanly", so use HTTP/1.1 here.
+          git config --global http.version HTTP/1.1
           cmake -S runtimes/cpp/engines/sfml -B build-sfml -DOPENBONE_FETCH_SFML=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build-sfml --parallel 4
       - name: GLFW sample
