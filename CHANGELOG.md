@@ -2,6 +2,15 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
+## Unreleased
+
+### Godot
+- The addon is built with **godot-cpp 10.0.1** for the Godot 4.4 API, so it still loads in Godot 4.4 and every later 4.x. It is tested in Godot 4.4.1 and **4.8**. No GDScript API changes: none of `OpenBoneSprite`'s methods, properties or signals has the same name as a `Node2D`, `CanvasItem`, `Node` or `Object` member, which Godot 4.8 no longer allows.
+- **Godot Asset Store.** In Godot 4.7 and later, install OpenBone from the editor's Asset Store. In Godot 4.4–4.6, keep using the AssetLib tab.
+- The Android library is linked for 16 KB memory pages, which Google Play requires for app updates from 2027-02-01.
+- Building from source: godot-cpp 10 builds one Godot target per CMake configure. Pass `-DGODOTCPP_TARGET=template_release` for a release library (the default is `template_debug`). An addon build configures once per target (see `package.sh`).
+- The Linux libraries are built in a manylinux_2_28 container and need glibc 2.28 or newer (2.35 before), so they load on older Linux distributions too.
+
 ## 0.4.20 (2026-12-09)
 
 ### Editor

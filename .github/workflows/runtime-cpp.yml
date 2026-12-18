@@ -1,4 +1,5 @@
-# C++ runtime: conformance suite on Linux, macOS and Windows, plus the Godot (headless), SDL2 and SFML integrations.
+# C++ runtime: conformance suite on Linux, macOS and Windows, plus the Godot (headless, on the oldest supported and the
+# newest Godot), SDL2, SFML and GLFW integrations.
 name: C++ runtime
 
 on:
@@ -26,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os: [ubuntu-24.04, macos-26, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -39,22 +40,24 @@ jobs:
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
 
-  engines:
+  # The GDExtension targets the Godot 4.4 API (compatibility_minimum = "4.4"); it is loaded and run in headless Godot
+  # 4.4.1 (the oldest version it supports) and the newest release.
+  godot:
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: ["4.4.1", "4.8"]
+    name: godot (${{ matrix.godot }})
     runs-on: ubuntu-24.04
     env:
-      GODOT_VERSION: 4.4.1
+      GODOT_VERSION: ${{ matrix.godot }}
     steps:
       - uses: actions/checkout@v7
-      # Plain apt (not a cached install): a failed download fails the job instead of caching an empty set.
-      - name: Linux packages
-        run: |
-          # SDL2 and SFML samples; X11 headers for building GLFW from source.
-          sudo apt-get update
-          sudo apt-get install -y -o Acquire::Retries=3 libsdl2-dev libsfml-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
-      # godot-cpp is most of this job's compile time; ccache keeps it between runs.
+      # godot-cpp is most of this job's compile time; ccache keeps it between runs (the library is the same for every
+      # Godot version, so the matrix shares one cache).
       - uses: hendrikmuhs/ccache-action@v1.2.24
         with:
-          key: engines
+          key: godot
           max-size: 1G
       - uses: actions/cache@v6
         with:
@@ -71,10 +74,27 @@ jobs:
             unzip -q godot.zip -d godot
           fi
           GODOT=$(ls "$PWD"/godot/Godot_v*)
-          # A fresh project has to be imported once before Godot loads its GDExtensions.
-          "$GODOT" --headless --path runtimes/cpp/engines/godot/demo --import
+          # A fresh project has to be imported once before Godot loads its GDExtensions. Its exit status isn't
+          # trusted: Godot 4.8's editor crashes on shutdown after a first headless import of any project with a
+          # GDExtension (the import itself completes). The tests below are what count.
+          "$GODOT" --headless --path runtimes/cpp/engines/godot/demo --import || echo "warning: godot --import exited with $?"
           cmake -S runtimes/cpp/engines/godot -B build-godot -DGODOT_EXECUTABLE="$GODOT"
           ctest --test-dir build-godot --output-on-failure
+
+  engines:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      # Plain apt (not a cached install): a failed download fails the job instead of caching an empty set.
+      - name: Linux packages
+        run: |
+          # SDL2 and SFML samples; X11 headers for building GLFW from source.
+          sudo apt-get update
+          sudo apt-get install -y -o Acquire::Retries=3 libsdl2-dev libsfml-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: engines
+          max-size: 1G
       - name: SDL2 sample
         run: |
           cmake -S runtimes/cpp/engines/sdl2 -B build-sdl2 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
