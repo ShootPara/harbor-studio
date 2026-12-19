@@ -27,8 +27,11 @@ class ConformanceTest {
 
   static ScriptHost scriptHost() {
     // The QuickJS host lives in openbone-scripting; loaded reflectively so this module also runs without it.
+    // A 2 s budget per call instead of the default 16 ms: on a busy CI runner a call can overrun 16 ms, get cut off,
+    // and change the pose, which made these tests flaky. They check results, not speed.
     try {
-      return (ScriptHost) Class.forName("com.openbone.scripting.QuickJsScriptHost").getDeclaredConstructor().newInstance();
+      return (ScriptHost) Class.forName("com.openbone.scripting.QuickJsScriptHost")
+          .getDeclaredConstructor(long.class).newInstance(2000L);
     } catch (ReflectiveOperationException e) {
       return null;
     }
