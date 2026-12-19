@@ -1,6 +1,6 @@
 {
   "name": "@openbone/player",
-  "version": "0.4.20",
+  "version": "0.4.21",
   "description": "Drop-in <openbone-player> web component and JS API for OpenBone animations",
   "keywords": [
     "openbone",

@@ -1,3 +1,9 @@
+## 0.4.21
+
+- Android Gradle Plugin 9.3.1; iOS 15 and macOS 12 minimums (matching Flutter); flutter_soloud 5.6.
+- QuickJS-ng 0.18.0 (from 0.10.1) for scripts. Script limits (time per call, memory) work as before.
+- Tested with Flutter 3.50.
+
 ## 0.4.20
 
 - No changes to the Flutter plugin; released with OpenBone 0.4.20 (editor fixes: grid mesh keeping its picture, and Animate opening with a timeline), so every package keeps the same version.
