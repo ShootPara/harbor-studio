@@ -11,8 +11,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Region
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
 import com.openbone.runtime.DrawItem
 import com.openbone.runtime.data.FontAsset
 import com.openbone.runtime.data.OpenBoneDocument
@@ -22,7 +24,7 @@ import kotlin.math.sqrt
 
 /**
  * Draws an OpenBone draw list on an Android [Canvas]: textured triangles (`drawVertices`), the two-colour tint as a
- * per-item colour matrix (`dark + (light − dark) × texture`), blend modes, clipping masks (`clipPath`), particles
+ * per-item colour matrix (`dark + (light − dark) × texture`), blend modes, clipping masks (`clipPath`, `clipOutPath` for inverse masks), particles
  * (per-vertex colours), shape strokes and text.
  *
  * Text walks its CSS family list ("Brand Sans, Georgia, serif"): a family the document carries (`doc.fonts`, read
@@ -136,7 +138,12 @@ class CanvasRenderer(
         clip?.let { c ->
           clipSave = canvas.save()
           polygon(c.polygon)
-          canvas.clipPath(path)
+          // Inverse masks keep only what lies outside the polygon.
+          when {
+            !c.inverse -> canvas.clipPath(path)
+            Build.VERSION.SDK_INT >= 26 -> canvas.clipOutPath(path)
+            else -> clipOutLegacy(canvas)
+          }
         }
       }
       when {
@@ -155,6 +162,11 @@ class CanvasRenderer(
     }
     if (clipSave >= 0) canvas.restoreToCount(clipSave)
     canvas.restore()
+  }
+
+  @Suppress("DEPRECATION")
+  private fun clipOutLegacy(canvas: Canvas) {
+    canvas.clipPath(path, Region.Op.DIFFERENCE)
   }
 
   private fun polygon(p: DoubleArray) {

@@ -253,6 +253,7 @@ std::unique_ptr<Attachment> attachment(const std::string& key, const json& a) {
   else if (type == "clipping") {
     t.type = AttachmentType::Clipping;
     t.end = optStr(a, "end");
+    t.inverse = boolean(a, "inverse");
   } else if (type == "path") {
     t.type = AttachmentType::Path;
     t.weights = weights(a, t.weighted);

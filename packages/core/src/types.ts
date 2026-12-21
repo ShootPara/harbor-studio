@@ -261,6 +261,8 @@ export interface ClippingAttachment extends AttachmentBase {
   vertices: number[];
   /** Last slot (id) that is clipped; null clips every slot drawn after this one. */
   end: Id | null;
+  /** Hide what is inside the polygon instead of outside it (cut-outs, holes, reveal wipes). Default false. */
+  inverse?: boolean;
 }
 
 /**

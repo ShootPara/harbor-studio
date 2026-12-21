@@ -141,7 +141,8 @@ channel of the constrained bones (spec §7.2). IK and physics constraints read `
 Each item is an indexed triangle list in skeleton space (y up). Multiply the texture by `color` (straight alpha), or
 by the per-vertex `colors` for particles. With `dark` set, use two-colour tint: `rgb = dark + (color.rgb − dark) ×
 texture.rgb`, `a = texture.a × color.a`. Items with `clip ≥ 0` are drawn inside clip mask `clips[clip]` (stencil or
-the engine's clipping). Textures are images or atlas pages (`src` is a `data:` URL or a path relative to the document;
+the engine's clipping), or only outside it when the mask is `inverse` (`ob_clip.inverse` / `ob_draw_item.clip_inverse`
+in the C API; stencil test for "not written", or `clipComplement` for engines that clip to drawn geometry). Textures are images or atlas pages (`src` is a `data:` URL or a path relative to the document;
 atlas pages may be premultiplied, `Document::atlas->premultipliedAlpha`), or the built-in soft particle dot
 (`@openbone/particle-dot`, `particleDotAlpha`; `ob_particle_dot_alpha` in the C API). Text items carry the resolved string, font, size, alignment, colours
 and the box-to-skeleton matrix. `engines/common/openbone_assets.hpp` decodes `data:` URLs and builds the dot sprite.

@@ -565,6 +565,9 @@ class ClippingAttachment extends Attachment {
 	/** Slot id the mask ends at (inclusive), or null for never. */
 	public var end:String;
 
+	/** Draw the clipped slots only outside the outline instead of inside it. */
+	public var inverse:Bool = false;
+
 	public function new() {
 		super("clipping");
 	}

@@ -20,6 +20,8 @@ namespace OpenBone
         public Slot Slot;
         public float[] Polygon;
         public ushort[] Indices;
+        /// <summary>Draw the clipped items only outside the polygon instead of inside it.</summary>
+        public bool Inverse;
     }
 
     public sealed class ParticleBatch

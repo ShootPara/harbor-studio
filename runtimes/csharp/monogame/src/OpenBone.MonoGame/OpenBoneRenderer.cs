@@ -43,7 +43,7 @@ namespace OpenBone.MonoGame
         public bool UseTintEffect = true;
         /// <summary>
         /// Texture filtering for every texture; null (the default) samples each texture the way its document asks
-        /// (<see cref="OpenBoneTextures.SamplerFor"/>: PointClamp for pixel art, else linear with clamped edges).
+        /// (<see cref="OpenBoneTextures.SamplerFor(string)"/>: PointClamp for pixel art, else linear with clamped edges).
         /// </summary>
         public SamplerState SamplerState;
         /// <summary>Draws text items; null skips them.</summary>

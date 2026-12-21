@@ -1,6 +1,7 @@
 import { type JSX, Show, createSignal } from "solid-js";
 import { evalNumberExpr } from "../expr.ts";
 import { Icon } from "../icons.tsx";
+import { pickColor } from "../eyedropper.ts";
 
 /**
  * Numeric input with drag-to-scrub label. Commits on change / Enter / drag end. Accepts maths (`v*2`, `+=10`,
@@ -95,6 +96,17 @@ export function ColorField(p: { label: string; value: string; onCommit: (v: stri
     <label class="field">
       <span>{p.label}</span>
       <input type="color" value={rgb()} onChange={(e) => p.onCommit(alpha() < 1 ? e.currentTarget.value + hex2(alpha()) : e.currentTarget.value)} />
+      <button
+        class="eyedropper-btn"
+        title="Pick a colour from the screen (Escape cancels)"
+        aria-label={`Pick ${p.label} from the screen`}
+        onClick={(e) => {
+          e.preventDefault();
+          void pickColor().then((c) => c && p.onCommit(alpha() < 1 ? c + hex2(alpha()) : c));
+        }}
+      >
+        <Icon name="pipette" size={12} />
+      </button>
       <input
         type="number"
         min={0}

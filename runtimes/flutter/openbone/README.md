@@ -130,7 +130,8 @@ on any canvas):
 - blend modes: normal → `srcOver`, additive → `plus`, multiply → `multiply`, screen → `screen`;
 - two-colour tint (`dark`): a second pass adds `dark × (1 − texture.rgb)` (a colour-matrix filter, `plus`), which
   gives `dark + (color − dark) × texture` for normal-blend items;
-- clipping: `canvas.clipPath` with the mask polygon around the items inside it;
+- clipping: `canvas.clipPath` with the mask polygon around the items inside it (inverse masks: an even-odd path
+  with the polygon cut out of the visible area, so the items show only outside it);
 - premultiplied atlas pages are un-premultiplied once when loaded (the image decoder assumes straight alpha);
 - shapes: filled triangles plus an optional stroke; text: `TextPainter` placed with the item's box matrix. Fonts the
   document ships (`OpenBoneDocument.fonts`) are loaded with `FontLoader` (`OpenBoneFonts.load`, done by the widget;

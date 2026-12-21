@@ -15,6 +15,8 @@ namespace OpenBone.MonoGame
         Write,
         /// <summary>The same polygon clearing the mask again after the clipped run.</summary>
         Clear,
+        /// <summary>Clipped by an inverse mask: drawn only where the mask was not written (outside the polygon).</summary>
+        TestInverse,
     }
 
     /// <summary>A run of geometry drawn with one texture, blend mode and stencil mode, or one text item.</summary>
@@ -83,7 +85,7 @@ namespace OpenBone.MonoGame
                     clip = it.Clip;
                     if (clip != null) Mask(clip, StencilMode.Write);
                 }
-                var stencil = clip != null ? StencilMode.Test : StencilMode.None;
+                var stencil = clip == null ? StencilMode.None : clip.Inverse ? StencilMode.TestInverse : StencilMode.Test;
                 string blend = it.Blend ?? "normal";
                 if (it.Text != null)
                 {

@@ -85,6 +85,7 @@ private final class Recorder {
                         clipsUsed.append(clip)
                         d["clip"] = .number(Double(clipsUsed.count - 1))
                     }
+                    if it.clipInverse { d["clipInverse"] = .bool(true) }
                 }
                 if let text = it.text { d["text"] = .string(text.content) }
                 return .object(d)
@@ -222,6 +223,8 @@ private struct Compare {
                     else if y.has(k) { nums("\(q).\(k)", x[k], y[k], 1.0 / 255) }
                 }
                 exact("\(q).clip", x["clip"], y["clip"])
+                // Absent means false.
+                exact("\(q).clipInverse", .bool(x["clipInverse"] == .bool(true)), .bool(y["clipInverse"] == .bool(true)))
                 exact("\(q).text", x["text"], y["text"])
             }
         }
@@ -321,7 +324,7 @@ final class ConformanceTests: XCTestCase {
 
     /// Every reference file, by name. `testEveryFileIsListed` keeps this list in step with the directory.
     static let files = [
-        "atlas-knight", "atlas-polygons", "atlas-walker", "bounds", "constraints", "dynamics", "example-button",
+        "atlas-knight", "atlas-polygons", "atlas-walker", "bounds", "clipping", "constraints", "dynamics", "example-button",
         "example-campfire", "example-crash", "example-fox", "example-knight", "example-robot", "example-rocket",
         "example-tail", "example-walker", "example-windswept", "interactive", "layers", "mapping", "meshes", "mixing", "paths", "rigging",
         "transforms",
@@ -382,6 +385,7 @@ final class ConformanceTests: XCTestCase {
     func testAtlasPolygons() throws { try run("atlas-polygons") }
     func testAtlasWalker() throws { try run("atlas-walker") }
     func testBounds() throws { try run("bounds") }
+    func testClipping() throws { try run("clipping") }
     func testConstraints() throws { try run("constraints") }
     func testDynamics() throws { try run("dynamics") }
     func testExampleButton() throws { try run("example-button") }

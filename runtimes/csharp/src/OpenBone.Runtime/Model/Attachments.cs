@@ -90,6 +90,8 @@ namespace OpenBone
         public override string Type => "clipping";
         public double[] Vertices = new double[0];
         public string End;
+        /// <summary>Draw the clipped slots only outside the outline instead of inside it.</summary>
+        public bool Inverse;
     }
 
     public sealed class PathAttachment : Attachment

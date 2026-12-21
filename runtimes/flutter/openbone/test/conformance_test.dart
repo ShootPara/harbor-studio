@@ -179,6 +179,7 @@ class Recorder {
                 }
                 return idx;
               }(),
+            if (it.clip >= 0 && it.clipInverse) 'clipInverse': true,
             if (it.text != null) 'text': it.text!.content,
           },
       ],
@@ -306,6 +307,7 @@ class Compare {
           }
         }
         exact('$q.clip', x['clip'], y['clip']);
+        exact('$q.clipInverse', x['clipInverse'] == true, y['clipInverse'] == true); // absent means false
         exact('$q.text', x['text'], y['text']);
       }
     }
@@ -462,8 +464,8 @@ void main() {
     });
   }
 
-  test('suite has 24 files / 107 cases', () {
-    expect(files.length, 24);
-    expect(total, 107);
+  test('suite has 25 files / 109 cases', () {
+    expect(files.length, 25);
+    expect(total, 109);
   });
 }

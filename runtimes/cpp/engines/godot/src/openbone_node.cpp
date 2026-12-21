@@ -551,6 +551,7 @@ Array OpenBoneSprite::get_draw_items() const {
     d["vertex_count"] = (int64_t)(it.vertices.size() / 2);
     d["triangle_count"] = (int64_t)(it.indices.size() / 3);
     d["clip"] = it.clip;
+    d["clip_inverse"] = it.clip >= 0 && list.clips[it.clip].inverse;
     if (it.text) d["text"] = S(it.text->content);
     out.push_back(d);
   }
@@ -787,10 +788,28 @@ void OpenBoneSprite::redraw() {
         rs->canvas_item_set_draw_index(group, order++);
         rs->canvas_item_set_material(group, RID());
         rs->canvas_item_set_canvas_group_mode(group, RenderingServer::CANVAS_GROUP_MODE_CLIP_ONLY);
+        // An inverse mask lets its items through only outside the polygon: the group draws a large rectangle with the
+        // polygon cut out instead.
+        std::vector<float> complement;
+        std::vector<uint16_t> holeIdx;
+        if (c.inverse) {
+          float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+          for (size_t i = 0; i + 1 < c.polygon.size(); i += 2) {
+            const float x = c.polygon[i], y = c.polygon[i + 1];
+            if (i == 0 || x < x0) x0 = x;
+            if (i == 0 || x > x1) x1 = x;
+            if (i == 0 || y < y0) y0 = y;
+            if (i == 0 || y > y1) y1 = y;
+          }
+          const double pad = 1e5;
+          ob::clipComplement(c.polygon, x0 - pad, y0 - pad, x1 + pad, y1 + pad, complement, holeIdx);
+        }
+        const std::vector<float>& poly = c.inverse ? complement : c.polygon;
+        const std::vector<uint16_t>& tris = c.inverse ? holeIdx : c.indices;
         PackedVector2Array pts;
-        for (size_t i = 0; i + 1 < c.polygon.size(); i += 2) pts.push_back(Vector2(c.polygon[i], -c.polygon[i + 1]));
+        for (size_t i = 0; i + 1 < poly.size(); i += 2) pts.push_back(Vector2(poly[i], -poly[i + 1]));
         PackedInt32Array idx;
-        for (uint16_t i : c.indices) idx.push_back(i);
+        for (uint16_t i : tris) idx.push_back(i);
         rs->canvas_item_add_triangle_array(group, idx, pts, PackedColorArray({Color(1, 1, 1, 1)}));
       }
     }

@@ -213,7 +213,10 @@ class ClipRun extends Container {
     const g = this.maskShape;
     g.clear();
     g.poly(Array.from(clip.polygon), true).fill(0xffffff);
-    this.mask = g;
+    // Inverse masks (draw only outside the polygon) need setMask, PixiJS 8.4 and later.
+    const self = this as Container & { setMask?: (o: { mask: Graphics; inverse: boolean }) => void };
+    if (self.setMask) self.setMask({ mask: g, inverse: clip.inverse });
+    else this.mask = g;
   }
 }
 

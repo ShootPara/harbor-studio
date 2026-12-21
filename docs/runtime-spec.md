@@ -538,7 +538,7 @@ For each slot in `drawOrder`, with its current attachment (none if the slot's bo
 
 | attachment | item |
 | --- | --- |
-| `clipping` | not drawn. If no mask is active and it has ≥ 3 points: becomes the active mask (polygon in world space, indices = earcut of the local vertices), ending at slot `end` (null = never). A mask met while one is active is ignored. |
+| `clipping` | not drawn. If no mask is active and it has ≥ 3 points: becomes the active mask (polygon in world space, indices = earcut of the local vertices, `inverse` = the attachment's `inverse`, false when absent), ending at slot `end` (null = never). A mask met while one is active is ignored. |
 | `region`, `mesh` | `color = slot.color × att.color`; skip if alpha ≤ 0. Region: quad (§8.2); packed regions with a polygon draw it instead, else trimmed packed regions shrink the quad (§8.7). Mesh: §8.3. `texture` = atlas page if the image is packed, else the image (null if missing — still emitted). `dark` = slot dark if set. `blend` = slot blend. |
 | `sequence` | §8.6 |
 | `particles` | §8.8 (`blend` = attachment blend) |
@@ -548,7 +548,9 @@ For each slot in `drawOrder`, with its current attachment (none if the slot's bo
 
 After the slot's items: if a mask is active and its slot is not this slot, every item from this slot gets `clip`; then if
 a mask is active and this slot's id equals its `end`, the mask ends (also when the slot drew nothing). The suite's
-`clip` is the index of the mask among masks used in that sample.
+`clip` is the index of the mask among masks used in that sample, and items under an inverse mask also carry
+`clipInverse: true` (absent otherwise). Renderers draw items under a normal mask only inside its polygon and items under
+an inverse mask only outside it (stencil: test for "not written" instead of "written").
 
 ### 8.5 Shape outline (`core/geometry.ts:shapeOutline`, 32 segments)
 rect, `r = min(radius, hw, hh)`: `r ≤ 0` ⇒ `(−hw,−hh) (hw,−hh) (hw,hh) (−hw,hh)`; else 4 arcs of `seg = max(2, round(32/4)) = 8`

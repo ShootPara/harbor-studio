@@ -95,7 +95,17 @@ struct ClipRegion {
   const Slot* slot = nullptr;
   std::vector<float> polygon;
   std::vector<uint16_t> indices;
+  /** Draw the clipped items only outside the polygon instead of inside it. */
+  bool inverse = false;
 };
+
+/**
+ * Triangles covering the rectangle (minX, minY)-(maxX, maxY) minus a clip polygon (x,y pairs): what an inverse mask lets
+ * through, for engines without a stencil that can only clip to drawn geometry. The polygon is bridged into the
+ * rectangle and earcut; choose a rectangle that contains it. Writes x,y pairs and triangle indices.
+ */
+void clipComplement(const std::vector<float>& polygon, double minX, double minY, double maxX, double maxY,
+                    std::vector<float>& vertices, std::vector<uint16_t>& indices);
 
 struct DrawItem {
   const Slot* slot = nullptr;

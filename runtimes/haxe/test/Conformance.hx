@@ -314,6 +314,7 @@ class Conformance {
 			}
 			var ec:Dynamic = e.get("clip");
 			eq(w + " clip", clip, ec == null ? null : Std.int(ec));
+			eq(w + " clipInverse", d.clip != null && d.clip.inverse, e.get("clipInverse") == true);
 			eq(w + " text", d.text == null ? null : d.text.content, e.get("text"));
 		}
 		var ee:Array<Dynamic> = exp.get("events");

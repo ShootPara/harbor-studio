@@ -343,6 +343,38 @@ struct Earcut {
 
 }  // namespace
 
+void clipComplement(const std::vector<float>& polygon, double minX, double minY, double maxX, double maxY,
+                    std::vector<float>& vertices, std::vector<uint16_t>& indices) {
+  vertices.clear();
+  indices.clear();
+  const size_t n = polygon.size() / 2;
+  // Rectangle, counter-clockwise (y up) from the bottom-right corner.
+  std::vector<double> ring;
+  if (n < 3) {
+    ring = {maxX, minY, maxX, maxY, minX, maxY, minX, minY};
+  } else {
+    double area = 0;
+    size_t right = 0;
+    for (size_t i = 0, j = n - 1; i < n; j = i++) {
+      area += (double(polygon[j * 2]) - polygon[i * 2]) * (double(polygon[i * 2 + 1]) + polygon[j * 2 + 1]);
+      if (polygon[i * 2] > polygon[right * 2]) right = i;
+    }
+    // area > 0 means counter-clockwise (y up); the hole must run clockwise inside the counter-clockwise rectangle.
+    const bool cw = area < 0;
+    const double bx = maxX, by = polygon[right * 2 + 1];
+    // Bridge from the right edge to the rightmost polygon point: nothing of the polygon lies right of it.
+    ring = {maxX, minY, bx, by};
+    for (size_t k = 0; k <= n; k++) {
+      const size_t i = cw ? (right + k) % n : (right + n - k % n) % n;
+      ring.push_back(polygon[i * 2]);
+      ring.push_back(polygon[i * 2 + 1]);
+    }
+    ring.insert(ring.end(), {bx, by, maxX, maxY, minX, maxY, minX, minY});
+  }
+  for (double v : ring) vertices.push_back(float(v));
+  for (uint32_t i : earcut(ring)) indices.push_back(uint16_t(i));
+}
+
 std::vector<uint32_t> earcut(const std::vector<double>& data) {
   Earcut e;
   const size_t outerLen = data.size() & ~size_t(1);

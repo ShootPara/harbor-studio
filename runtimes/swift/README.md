@@ -106,7 +106,8 @@ the running state machine's listeners, using the inverse of the view's framing. 
 
 - one premultiplied-alpha pipeline per blend mode (normal, additive, multiply, screen);
 - two-colour tint in the fragment shader: `rgb = (dark·a + (light − dark)·tex.rgb)·light.a` (dark = 0 is a plain multiply);
-- clipping masks in the stencil buffer (a fresh stencil value per mask);
+- clipping masks in the stencil buffer (a fresh stencil value per mask; inverse masks test "not equal", so their items
+  draw only outside the polygon);
 - textures decoded with ImageIO from `data:` URLs or paths relative to the document (`OpenBoneDocument.baseURL`);
   straight-alpha images are premultiplied on upload, premultiplied atlas pages are kept as they are;
   `setTexture(_:forID:)` lets you supply your own;
@@ -165,7 +166,7 @@ two files in `Sources/OpenBoneSample` to the target (bundle the documents and th
 | `OpenBoneDocument` | Loaded, immutable document (`init(contentsOf:)`, `init(data:baseURL:)`); `artboard`, `animations` (name, duration), `skins`, `stateMachines` (inputs with type and default), `textures` (atlas pages, images, premultiplied flag), `textureData(for:)`, `audioAssets`, `audioBuses`, `audioMaster`, `audioData(for:)`, `fonts` (`FontAsset`), `font(family:weight:)`, `fontData(for:)`, `artboardToSkeleton` |
 | `OpenBoneInstance` | A skeleton of a document: `setSkin`, `setTransform`, `play` / `queue` / `clearTracks`, `useStateMachine`, `setInput`, `fire`, `input(_:)`, `pointer`, `activeStates`, `setText(slot:_:)`, `advance`, `bones` / `bone(named:)`, `slots` / `slot(named:)`, `bounds`, `withDrawList`, `drawList()`; callbacks `onEvent`, `onAudio`, `onStateChange`, `onLog` |
 | `OpenBoneSkeletonBounds`, `OpenBoneBoundingBox` | Bounding-box queries: `instance.boundingBoxes()` (see below) |
-| `OpenBoneDrawItemView` / `OpenBoneDrawItem` | Draw item (zero-copy view or copy): slot, attachment, kind, blend, texture, vertices, uvs, indices, colour, dark, per-vertex colours, clip, text, stroke |
+| `OpenBoneDrawItemView` / `OpenBoneDrawItem` | Draw item (zero-copy view or copy): slot, attachment, kind, blend, texture, vertices, uvs, indices, colour, dark, per-vertex colours, clip, clipInverse, text, stroke |
 | `OpenBoneEvent`, `OpenBoneAudioCommand`, `OpenBoneValue`, `OpenBoneBone`, `OpenBoneSlot` | Value types |
 | `OpenBoneViewport`, `OpenBoneRenderMesh` | Framing (skeleton ↔ view, NDC) and the batched GPU-ready mesh |
 | `OpenBoneMetalRenderer`, `OpenBoneView`, `OpenBonePlayer` | Metal renderer, UIKit / AppKit view, SwiftUI view (Apple platforms) |

@@ -137,6 +137,7 @@ struct Recorder {
           idx = int(clipsUsed.size()) - 1;
         }
         d["clip"] = idx;
+        if (dl.clips[size_t(it.clip)].inverse) d["clipInverse"] = true;
       }
       if (it.text) d["text"] = it.text->content;
       draw.push_back(d);
@@ -227,6 +228,7 @@ struct Compare {
         if (y.contains("colors") != x.contains("colors")) fail(q + ".colors", x.contains("colors") ? "unexpected" : "missing");
         else if (y.contains("colors")) nums(q + ".colors", x["colors"], y["colors"], 1.0 / 255);
         exact(q + ".clip", x.contains("clip") ? x["clip"] : json(nullptr), y.contains("clip") ? y["clip"] : json(nullptr));
+        exact(q + ".clipInverse", json(x.value("clipInverse", false)), json(y.value("clipInverse", false)));
         exact(q + ".text", x.contains("text") ? x["text"] : json(nullptr), y.contains("text") ? y["text"] : json(nullptr));
       }
     const json &me = m["events"], &re = r["events"];

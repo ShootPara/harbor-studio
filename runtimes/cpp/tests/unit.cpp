@@ -1,5 +1,6 @@
 // Small unit checks for the JS-semantics helpers the reference depends on.
 // SPDX-License-Identifier: MIT
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -61,6 +62,30 @@ int main(int argc, char** argv) {
     for (int i = 1; i + 1 < argc; i += 2) bad += compareDocs(argv[i], argv[i + 1]);
     std::printf(bad ? "binary FAILED\n" : "binary OK\n");
     return bad ? 1 : 0;
+  }
+  {
+    // Inverse masks: the complement of a concave polygon in a rectangle covers exactly rect area − polygon area,
+    // in either winding.
+    std::vector<float> l = {0, 0, 40, 0, 40, 40, 20, 10, 0, 40};  // concave arrow, counter-clockwise
+    for (int pass = 0; pass < 2; pass++) {
+      std::vector<float> v;
+      std::vector<uint16_t> idx;
+      clipComplement(l, -100, -100, 100, 100, v, idx);
+      double area = 0;
+      for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+        const float *a = &v[idx[t] * 2], *b = &v[idx[t + 1] * 2], *c = &v[idx[t + 2] * 2];
+        area += std::fabs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+      }
+      // Polygon area: 40·40 − the notch (40·30/2).
+      const double want = 200.0 * 200.0 - (1600 - 600);
+      if (std::fabs(area - want) > 1e-3) {
+        std::printf("FAIL clipComplement pass %d: area %g, want %g\n", pass, area, want);
+        failures++;
+      }
+      std::vector<float> r;  // reverse the winding for the second pass
+      for (size_t i = l.size(); i >= 2; i -= 2) r.insert(r.end(), {l[i - 2], l[i - 1]});
+      l = r;
+    }
   }
   expect(jsNumberToString(0.1), "0.1", "String(0.1)");
   expect(jsNumberToString(1e21), "1e+21", "String(1e21)");

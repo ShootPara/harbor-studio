@@ -200,7 +200,7 @@ export class CanvasKitRenderer {
         if (clip) {
           canvas.save();
           const path = polygonPath(ck, clip.polygon);
-          canvas.clipPath(path, ck.ClipOp.Intersect, true);
+          canvas.clipPath(path, clip.inverse ? ck.ClipOp.Difference : ck.ClipOp.Intersect, true);
           path.delete();
         }
       }

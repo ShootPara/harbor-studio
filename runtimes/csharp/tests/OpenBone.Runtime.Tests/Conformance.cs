@@ -391,6 +391,9 @@ namespace OpenBone.Tests
                     }
                     int? eclip = x.TryGetProperty("clip", out var ce) ? ce.GetInt32() : (int?)null;
                     if (clip != eclip) errors.Add($"{w}: clip {clip?.ToString() ?? "none"}, expected {eclip?.ToString() ?? "none"}");
+                    bool inverse = it.Clip != null && it.Clip.Inverse;
+                    bool einverse = x.TryGetProperty("clipInverse", out var ci) && ci.GetBoolean();
+                    if (inverse != einverse) errors.Add($"{w}: clipInverse {inverse}, expected {einverse}");
                     string etext = x.TryGetProperty("text", out var te) ? te.GetString() : null;
                     if (etext != it.Text?.Content) errors.Add($"{w}: text \"{it.Text?.Content}\", expected \"{etext}\"");
                 }

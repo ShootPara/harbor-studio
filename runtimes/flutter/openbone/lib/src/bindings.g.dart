@@ -1878,6 +1878,11 @@ final class ob_clip extends ffi.Struct {
   @ffi.Int()
   external int index_count;
 
+  /// 1 for an inverse mask (the attachment's `inverse`): its items are drawn only outside the polygon, else inside.
+  /// Appended last so earlier fields keep their offsets.
+  @ffi.Int()
+  external int inverse;
+
   static ffi.Pointer<ob_clip> $allocate(
     ffi.Allocator $allocator, {
     required ffi.Pointer<ffi.Char> slot,
@@ -1885,12 +1890,14 @@ final class ob_clip extends ffi.Struct {
     required int vertex_count,
     required ffi.Pointer<ffi.Uint16> indices,
     required int index_count,
+    required int inverse,
   }) => $allocator<ob_clip>()
     ..ref.slot = slot
     ..ref.polygon = polygon
     ..ref.vertex_count = vertex_count
     ..ref.indices = indices
-    ..ref.index_count = index_count;
+    ..ref.index_count = index_count
+    ..ref.inverse = inverse;
 }
 
 final class ob_document extends ffi.Opaque {}
@@ -2003,6 +2010,11 @@ final class ob_draw_item extends ffi.Struct {
 
   @ffi.Double()
   external double stroke_width;
+
+  /// 1 when `clip` is an inverse mask: draw this item only OUTSIDE the mask's polygon (stencil: pass where the mask
+  /// was not written). Same as ob_clip.inverse of that mask. Appended last so earlier fields keep their offsets.
+  @ffi.Int()
+  external int clip_inverse;
 }
 
 final class ob_event extends ffi.Struct {

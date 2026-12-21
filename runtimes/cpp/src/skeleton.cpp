@@ -1393,6 +1393,7 @@ DrawList Skeleton::drawList() const {
             cr.slot = &slot;
             cr.polygon = attachmentWorldVertices(slot, *att);
             cr.indices = triangulated(*att, att->vertices);
+            cr.inverse = att->inverse;
             list.clips.push_back(std::move(cr));
             clip = (int)list.clips.size() - 1;
             clipEnd = att->end;

@@ -250,7 +250,7 @@ struct Renderer {
     }
   }
 
-  /** Writes a clipping mask into the stencil buffer (1 inside), then draws only where it is set. */
+  /** Writes a clipping mask into the stencil buffer (1 inside), then draws only where it is set (unset for an inverse mask). */
   void setClip(const ob::ClipRegion* clip, Textures& textures) {
     if (!clip) {
       glDisable(GL_STENCIL_TEST);
@@ -267,7 +267,7 @@ struct Renderer {
     idx.assign(clip->indices.begin(), clip->indices.end());
     drawTriangles(textures.whiteTexture());
     glColorMask(1, 1, 1, 1);
-    glStencilFunc(GL_EQUAL, 1, 0xff);
+    glStencilFunc(GL_EQUAL, clip->inverse ? 0 : 1, 0xff);
     glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
   }
 

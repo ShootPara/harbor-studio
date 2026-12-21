@@ -155,7 +155,8 @@ renderer.draw(inst, textures, camera.combined); // camera in skeleton space (y u
 
 - Two-colour tint, normal / additive / multiply / screen blending; straight and premultiplied-alpha atlas pages
   (`atlas.premultipliedAlpha`) both draw right, since the shader works in premultiplied output.
-- Clipping masks use the stencil buffer: request one (LWJGL3 `config.setBackBufferConfig(8, 8, 8, 8, 16, 8, 0)`).
+- Clipping masks use the stencil buffer (inverse masks draw where it is 0, outside the polygon): request one (LWJGL3
+  `config.setBackBufferConfig(8, 8, 8, 8, 16, 8, 0)`).
 - Particles draw with per-vertex colours and the built-in soft dot texture; shapes use the atlas white block or a
   generated white texture; strokes are drawn as quads.
 - Text uses the document's own fonts through FreeType (`OpenBoneFonts`): each family in a text's list ("Noto Serif JP,
@@ -218,8 +219,8 @@ view leaves its window or loads another document; `audio?.volume` scales everyth
 
 `CanvasRenderer` (usable on any `Canvas`) draws triangles with `drawVertices`; the two-colour tint is a colour matrix
 per item (`dark + (light − dark) × texture`, exact for uniformly tinted items, which is every image), blend modes map
-to `PorterDuff` modes, clipping masks to `clipPath`, particles use per-vertex colours, text walks the
-attachment's family list: a font the document carries (`doc.fonts`, read through a `FontSource`, by default the
+to `PorterDuff` modes, clipping masks to `clipPath` (`clipOutPath` for inverse masks), particles use per-vertex
+colours, text walks the attachment's family list: a font the document carries (`doc.fonts`, read through a `FontSource`, by default the
 `SoundSource`; the closest weight; written once to the cache folder for `Typeface.createFromFile`), else an installed
 family, else the default typeface (bold from weight 600).
 

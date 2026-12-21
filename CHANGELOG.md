@@ -2,6 +2,26 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
+## Unreleased
+
+### Format and runtimes
+- **Inverse clipping masks.** A clipping attachment with `inverse: true` hides the slots it clips where they overlap its
+  outline and keeps the rest (holes, cut-outs, reveal wipes). Every runtime and renderer supports it: WebGL, canvas,
+  PixiJS (8.4+, `setMask({ inverse })`), Phaser 3 and 4, Three.js, CanvasKit, and the C++, C#, Java, Swift, Flutter and
+  Haxe runtimes with their engine samples. Draw lists carry `clip.inverse`, and the conformance suite has a new
+  `clipping` fixture (`clipInverse: true` in its expected output). Files without the field draw as before.
+- MCP and ops: `add_clipping` takes `inverse`, and `update_attachment` can turn it on or off.
+
+### Editor
+- Mask Inspector: an **Inverse** checkbox.
+- **Mute timelines** in the dopesheet: a row's speaker button (or a group's, for all its rows) skips that timeline in
+  the editor's preview. Not saved; Play and exports always use every timeline.
+- **Eyedropper** in colour fields: picks a colour from the screen where the browser supports it (Chromium, the Windows
+  app), otherwise from the viewport or any other canvas in the editor.
+
+### C#
+- Fixed the ambiguous `cref` warning on `OpenBoneRenderer.SamplerState`.
+
 ## 0.4.21 (2026-12-19)
 
 ### CanvasKit

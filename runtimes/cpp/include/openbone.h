@@ -123,6 +123,9 @@ typedef struct ob_draw_item {
   int has_stroke;
   float stroke_color[4];
   double stroke_width;
+  /** 1 when `clip` is an inverse mask: draw this item only OUTSIDE the mask's polygon (stencil: pass where the mask
+   * was not written). Same as ob_clip.inverse of that mask. Appended last so earlier fields keep their offsets. */
+  int clip_inverse;
 } ob_draw_item;
 
 /** A slot's current state (after advance): attachment shown, tint and optional dark (two-colour) tint. */
@@ -142,6 +145,9 @@ typedef struct ob_clip {
   int vertex_count;
   const uint16_t* indices;
   int index_count;
+  /** 1 for an inverse mask (the attachment's `inverse`): its items are drawn only outside the polygon, else inside.
+   * Appended last so earlier fields keep their offsets. */
+  int inverse;
 } ob_clip;
 
 typedef struct ob_event {

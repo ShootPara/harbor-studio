@@ -266,7 +266,7 @@ export class WebGLRenderer {
     return out;
   }
 
-  /** Switch the stencil mask: write the clip polygon into the stencil buffer, then draw only where it is set. */
+  /** Switch the stencil mask: write the clip polygon into the stencil buffer, then draw only where it is set (unset for an inverse mask). */
   private setClip(clip: ClipRegion | undefined) {
     const gl = this.gl;
     this.flush();
@@ -298,7 +298,7 @@ export class WebGLRenderer {
     this.flush();
     this.curTex = tex;
     gl.colorMask(true, true, true, true);
-    gl.stencilFunc(gl.EQUAL, 1, 0xff);
+    gl.stencilFunc(gl.EQUAL, clip.inverse ? 0 : 1, 0xff);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
   }
 

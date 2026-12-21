@@ -86,7 +86,19 @@ class OpenBoneRenderer {
         clip = item.clip;
         if (clip >= 0 && clip < list.clips.length) {
           canvas.save();
-          canvas.clipPath(Path()..addPolygon(_points(list.clips[clip].polygon), true));
+          final c = list.clips[clip];
+          final outline = Path()..addPolygon(_points(c.polygon), true);
+          if (c.inverse) {
+            // Inverse mask: keep only what lies outside the polygon (a rectangle covering the visible area and the
+            // polygon, with the polygon cut out by the even-odd rule).
+            final area = canvas.getLocalClipBounds().expandToInclude(outline.getBounds()).inflate(1);
+            canvas.clipPath(Path()
+              ..fillType = PathFillType.evenOdd
+              ..addRect(area)
+              ..addPath(outline, Offset.zero));
+          } else {
+            canvas.clipPath(outline);
+          }
         } else {
           clip = -1;
         }

@@ -399,7 +399,7 @@ namespace OpenBone
                     r = new PointAttachment { X = a.Num("x"), Y = a.Num("y"), Rotation = a.Num("rotation") };
                     break;
                 case "clipping":
-                    r = new ClippingAttachment { Vertices = Nums(a, "vertices"), End = S(a, "end") };
+                    r = new ClippingAttachment { Vertices = Nums(a, "vertices"), End = S(a, "end"), Inverse = a.Bool("inverse") };
                     break;
                 case "path":
                     r = new PathAttachment { Vertices = Nums(a, "vertices"), Weights = Weights(a), Closed = a.Bool("closed"), Color = S(a, "color") };

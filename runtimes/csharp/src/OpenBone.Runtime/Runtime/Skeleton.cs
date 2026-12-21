@@ -1286,7 +1286,7 @@ namespace OpenBone
                 case ClippingAttachment ca:
                     if (clip == null && ca.Vertices.Length >= 6)
                     {
-                        clip = new ClipRegion { Slot = slot, Polygon = AttachmentWorldVertices(slot, ca), Indices = Triangles(ca, ca.Vertices) };
+                        clip = new ClipRegion { Slot = slot, Polygon = AttachmentWorldVertices(slot, ca), Indices = Triangles(ca, ca.Vertices), Inverse = ca.Inverse };
                         clipEnd = ca.End;
                     }
                     return;

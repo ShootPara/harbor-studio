@@ -148,7 +148,8 @@ public class OpenBoneRenderer implements Disposable {
     for (int i : region.indices) batch.index(base + i);
     batch.flush();
     Gdx.gl.glColorMask(true, true, true, true);
-    Gdx.gl.glStencilFunc(GL20.GL_EQUAL, 1, 0xff);
+    // Inverse masks: draw where the polygon was not written.
+    Gdx.gl.glStencilFunc(GL20.GL_EQUAL, region.inverse ? 0 : 1, 0xff);
     Gdx.gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_KEEP);
   }
 

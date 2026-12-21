@@ -531,6 +531,7 @@ int ob_instance_draw_item(const ob_instance* o, int i, ob_draw_item* out) {
   }
   out->colors = it.isParticles ? it.colors.data() : nullptr;
   out->clip = it.clip;
+  out->clip_inverse = it.clip >= 0 && o->draw.clips[size_t(it.clip)].inverse ? 1 : 0;
   if (it.text) {
     const TextDraw& t = *it.text;
     out->text = t.content.c_str();
@@ -561,7 +562,8 @@ int ob_instance_clip_count(const ob_instance* o) { return o ? (int)o->draw.clips
 int ob_instance_clip(const ob_instance* o, int i, ob_clip* out) {
   if (!o || !out || i < 0 || i >= (int)o->draw.clips.size()) return fail("no such clip");
   const ClipRegion& c = o->draw.clips[i];
-  *out = {c.slot->data->name.c_str(), c.polygon.data(), (int)c.polygon.size() / 2, c.indices.data(), (int)c.indices.size()};
+  *out = {c.slot->data->name.c_str(), c.polygon.data(), (int)c.polygon.size() / 2, c.indices.data(), (int)c.indices.size(),
+          c.inverse ? 1 : 0};
   return 1;
 }
 

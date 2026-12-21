@@ -224,6 +224,8 @@ export interface ClipRegion {
   slot: Slot;
   polygon: Float32Array;
   indices: Uint16Array;
+  /** Draw only outside the polygon instead of inside it. */
+  inverse: boolean;
 }
 
 /** One simulated point of a physics constraint. */
@@ -1332,7 +1334,7 @@ export class Skeleton {
             cached = { key, indices: new Uint16Array(triangulate(att.vertices)) };
             this.clipCache.set(att, cached);
           }
-          clip = { slot, polygon: this.attachmentWorldVertices(slot, att), indices: cached.indices };
+          clip = { slot, polygon: this.attachmentWorldVertices(slot, att), indices: cached.indices, inverse: !!att.inverse };
           clipEnd = att.end;
         }
         break draw;

@@ -7,6 +7,7 @@ import { apply, currentAnimation, doc, mode, playing, selection, setMode, setPla
 import { askForm, askText, confirmDelete } from "../dialogs.tsx";
 import { AudioTrack, addSoundKey } from "./AudioPanel.tsx";
 import { GraphView, timelineColor, timelineKey } from "./GraphView.tsx";
+import { isMuted, setTimelinesMuted, toggleMuted } from "../mute.ts";
 import { lipSyncDialog } from "../lipsync-ui.ts";
 import { setVideoAnimOpen } from "../mocap/VideoToAnimationDialog.tsx";
 import { scrubAudio, scrubSound, setScrubSound } from "../audio.ts";
@@ -786,6 +787,11 @@ export function Timeline() {
                       <span class="group-icon"><Icon name={g.icon} /></span>
                       <span class="group-name">{g.name}</span>
                       <span class="muted group-count">{g.timelines.length}</span>
+                      <MuteButton
+                        on={g.timelines.every((tl) => isMuted(anim()!.id, tl))}
+                        title={`every timeline of ${g.name}`}
+                        onToggle={(on) => setTimelinesMuted(anim()!.id, g.timelines, on)}
+                      />
                     </div>
                     <div class="track" onPointerDown={trackDown}>
                       <For each={summaryTimes(g)}>
@@ -804,12 +810,13 @@ export function Timeline() {
                   <Show when={open()}>
                     <For each={g.timelines}>
                       {(tl) => (
-                        <div class="track-row" style={{ width: width() }}>
+                        <div class="track-row" classList={{ "muted-row": isMuted(anim()!.id, tl) }} style={{ width: width() }}>
                           <div class="row-label prop-label" title={label(tl)}>
                             <span class="prop-icon" style={{ color: timelineColor(tl) }}>
                               <Icon name={propIcon(tl)} size={12} />
                             </span>
                             {propName(tl)}
+                            <MuteButton on={isMuted(anim()!.id, tl)} title={propName(tl)} onToggle={() => toggleMuted(anim()!.id, tl)} />
                             <button class="row-del" title="Delete timeline" onClick={() => void confirmDelete(`all ${tl.keys.length} keys of ${propName(tl)}`, `The whole “${label(tl)}” timeline is removed from this animation.`, () => apply("deleteTimeline", { animation: anim()!.id, ...keyArgs(tl) }))}>
                               <Icon name="trash" />
                             </button>
@@ -884,6 +891,23 @@ export function Timeline() {
 }
 
 // ---------------- curve graph editor ----------------
+
+/** Mute toggle on a dopesheet row: a muted timeline is skipped in the editor's preview only (see mute.ts). */
+function MuteButton(p: { on: boolean; title: string; onToggle: (on: boolean) => void }) {
+  return (
+    <button
+      class="row-mute"
+      classList={{ on: p.on }}
+      title={p.on ? `Unmute ${p.title}` : `Mute ${p.title}: skip it while previewing here (not saved; Play and exports keep it)`}
+      onClick={(e) => {
+        e.stopPropagation();
+        p.onToggle(!p.on);
+      }}
+    >
+      <Icon name={p.on ? "muted" : "speaker"} size={12} />
+    </button>
+  );
+}
 
 const GW = 260;
 const GH = 180;

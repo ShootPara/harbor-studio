@@ -54,6 +54,7 @@ public final class OpenBoneMetalRenderer {
     private let noClip: MTLDepthStencilState
     private let writeMask: MTLDepthStencilState
     private let testMask: MTLDepthStencilState
+    private let testOutsideMask: MTLDepthStencilState
     private let white: MTLTexture
     private let dot: MTLTexture
     private var documentTextures: [String: MTLTexture] = [:]
@@ -132,12 +133,14 @@ public final class OpenBoneMetalRenderer {
             d.backFaceStencil = st
             return device.makeDepthStencilState(descriptor: d)
         }
-        guard let a = stencil(.always, .keep), let w = stencil(.always, .replace), let t = stencil(.equal, .keep) else {
+        guard let a = stencil(.always, .keep), let w = stencil(.always, .replace), let t = stencil(.equal, .keep),
+              let o = stencil(.notEqual, .keep) else {
             throw OpenBoneError("cannot create stencil states")
         }
         noClip = a
         writeMask = w
         testMask = t
+        testOutsideMask = o
 
         guard let wt = OpenBoneMetalRenderer.makeTexture(device, width: 1, height: 1, pixels: [255, 255, 255, 255]),
               let dt = OpenBoneMetalRenderer.makeTexture(device, width: 64, height: 64, pixels: openBoneParticleDotPixels(size: 64))
@@ -203,7 +206,8 @@ public final class OpenBoneMetalRenderer {
                     encoder.setFragmentTexture(white, index: 0)
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.indexCount, indexType: .uint32,
                                                   indexBuffer: ib, indexBufferOffset: range.indexStart * 4)
-                    encoder.setDepthStencilState(testMask)
+                    // Inverse masks draw where this mask's value was not written (0 or an earlier mask's value).
+                    encoder.setDepthStencilState(range.inverse ? testOutsideMask : testMask)
                 } else {
                     encoder.setDepthStencilState(noClip)
                 }

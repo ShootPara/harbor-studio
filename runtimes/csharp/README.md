@@ -132,7 +132,8 @@ knight.Draw();
   without a device). Textures are premultiplied on load (`Texture2D.FromStream` with a colour processor; atlas pages
   packed with `premultipliedAlpha` are uploaded as they are) and vertex colours are premultiplied, so normal, additive,
   multiply and screen are each one `BlendState` (`RenderStates`). Clipping masks write the stencil buffer
-  (`DepthStencilState` replace → equal → zero), so the back buffer or render target needs a stencil format.
+  (`DepthStencilState` replace → equal → zero; inverse masks test equal 0, drawing only outside the polygon), so the
+  back buffer or render target needs a stencil format.
   `SkeletonView` maps skeleton space (y up) to screen pixels; `FitStage` frames the document's canvas.
 - **Two-colour tint.** MonoGame's effect compiler (mgfxc) needs Windows or Wine to compile HLSL, so the library ships
   the effect source (`Shaders/OpenBoneTint.fx`) and builds the OpenGL effect itself: `TintEffect` writes the MGFX

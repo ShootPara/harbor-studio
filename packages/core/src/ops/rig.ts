@@ -556,6 +556,7 @@ defineOp({
     points: z.array(z.number()).optional().describe("Polygon points flat [x0,y0,...] (shape polygon)"),
     vertices: z.array(z.number()).optional().describe("Raw outline flat [x0,y0,...] in slot-bone space; overrides shape"),
     end: ref("Last clipped slot").nullable().default(null).describe("Last slot that is clipped; null = every slot drawn after this one"),
+    inverse: z.boolean().default(false).describe("Hide what is inside the outline instead of outside it (cut-outs, holes, reveal wipes)"),
   }),
   apply(doc, a) {
     const vertices =
@@ -565,7 +566,7 @@ defineOp({
       );
     checkClipPolygon(vertices);
     const end = a.end === null ? null : get.slot(doc, a.end).id;
-    return putAttachment(doc, a.slot, a.skin, { type: "clipping", name: a.name ?? "mask", vertices, end }, a.activate);
+    return putAttachment(doc, a.slot, a.skin, { type: "clipping", name: a.name ?? "mask", vertices, end, ...(a.inverse ? { inverse: true } : {}) }, a.activate);
   },
 });
 
@@ -655,6 +656,14 @@ defineOp({
     if (att.type === "clipping") {
       if ("vertices" in props) checkClipPolygon(props.vertices);
       if ("end" in props) props.end = props.end == null ? null : get.slot(doc, String(props.end)).id;
+      if ("inverse" in props) {
+        if (typeof props.inverse !== "boolean") throw new Error("inverse must be true or false");
+        // false is the default: leave the field out rather than storing it.
+        if (!props.inverse) {
+          delete props.inverse;
+          delete att.inverse;
+        }
+      }
     }
     if (att.type === "path" && "weights" in props && props.weights == null) {
       // weights: null unbinds the path (its vertices are then used as given, in slot-bone space).

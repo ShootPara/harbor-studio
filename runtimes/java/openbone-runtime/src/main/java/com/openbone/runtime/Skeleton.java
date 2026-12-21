@@ -1389,7 +1389,7 @@ public final class Skeleton {
             cached = new Object[] {key, Earcut.triangulate(ca.vertices)};
             clipCache.put(att, cached);
           }
-          clip = new DrawItem.ClipRegion(slot, attachmentWorldVertices(slot, att), (int[]) cached[1]);
+          clip = new DrawItem.ClipRegion(slot, attachmentWorldVertices(slot, att), (int[]) cached[1], ca.inverse);
           clipEnd = ca.end;
         }
       } else if (att instanceof RegionAttachment || att instanceof MeshAttachment) {

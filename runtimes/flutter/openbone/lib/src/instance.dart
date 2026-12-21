@@ -364,6 +364,7 @@ class OpenBoneInstance {
             dark: r.has_dark != 0 ? Float32List.fromList([for (var k = 0; k < 3; k++) r.dark[k]]) : null,
             colors: r.colors != nullptr ? _f32(r.colors, vc * 4) : null,
             clip: r.clip,
+            clipInverse: r.clip >= 0 && r.clip_inverse != 0,
             text: text,
             strokeColor: r.has_stroke != 0 ? Float32List.fromList([for (var k = 0; k < 4; k++) r.stroke_color[k]]) : null,
             strokeWidth: r.stroke_width,
@@ -379,6 +380,7 @@ class OpenBoneInstance {
                 clip.ref.index_count > 0
                     ? Uint16List.fromList(clip.ref.indices.asTypedList(clip.ref.index_count))
                     : Uint16List(0),
+                clip.ref.inverse != 0,
               ),
         ];
         return OpenBoneDrawList(items, clips);

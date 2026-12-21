@@ -34,11 +34,14 @@ public final class DrawItem {
     public final Slot slot;
     public final double[] polygon;
     public final int[] indices;
+    /** Draw the clipped items only outside the polygon instead of inside it. */
+    public final boolean inverse;
 
-    ClipRegion(Slot slot, double[] polygon, int[] indices) {
+    ClipRegion(Slot slot, double[] polygon, int[] indices, boolean inverse) {
       this.slot = slot;
       this.polygon = polygon;
       this.indices = indices;
+      this.inverse = inverse;
     }
   }
 

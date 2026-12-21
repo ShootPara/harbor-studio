@@ -105,6 +105,26 @@ function meshes(): OpenBoneDocument {
   return s.doc;
 }
 
+/** Two clipping masks in a row: a normal one, then an inverse one (cut-out) that moves across a region. */
+function clipping(): OpenBoneDocument {
+  const s = store("clipping");
+  image(s, "card", 120, 160);
+  s.apply("addBone", { name: "hole", x: -40, y: 60, length: 20 });
+  s.apply("addSlot", { name: "window", bone: "root" });
+  s.apply("addSlot", { name: "front", bone: "root" });
+  s.apply("addClipping", { slot: "window", shape: "rect", x: -80, y: 80, width: 120, height: 140, radius: 20, end: "front" });
+  s.apply("addRegion", { slot: "front", image: "card", x: -80, y: 80 });
+  s.apply("addSlot", { name: "cutter", bone: "hole" });
+  s.apply("addClipping", { slot: "cutter", shape: "ellipse", width: 50, height: 50, inverse: true });
+  s.apply("addSlot", { name: "back", bone: "root" });
+  s.apply("addRegion", { slot: "back", image: "card", x: 80, y: 80 });
+  s.apply("addSlot", { name: "rest", bone: "root" });
+  s.apply("addRegion", { slot: "rest", image: "card", x: 80, y: -80 });
+  s.apply("createAnimation", { name: "sweep" });
+  s.apply("setKeys", { animation: "sweep", target: "bone", id: "hole", property: "x", keys: [{ time: 0, value: -40 }, { time: 1, value: 140 }] });
+  return s.doc;
+}
+
 /** Physics chain driven by a moving root, sliders, sequences, particles and text. */
 function dynamics(): OpenBoneDocument {
   const s = store("dynamics");
@@ -411,7 +431,7 @@ function mapping(): OpenBoneDocument {
   return s.doc;
 }
 
-export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers };
+export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping };
 
 /** Bounding-box queries recorded for a fixture (see conformance/README.md). Candidates unstable under a tiny nudge are dropped. */
 export interface BoundsQueries {

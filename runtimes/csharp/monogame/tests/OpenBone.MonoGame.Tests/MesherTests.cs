@@ -107,6 +107,17 @@ namespace OpenBone.MonoGame.Tests
         }
 
         [Fact]
+        public void InverseMaskItemsTestForTheUnwrittenStencil()
+        {
+            var clip = Clip();
+            clip.Inverse = true;
+            var m = new DrawListMesher();
+            m.Build(new List<DrawItem> { Quad(ImgA, clip: clip), Quad(ImgA) });
+            var modes = Enumerable.Range(0, m.BatchCount).Select(i => m.Batch(i).Stencil).ToArray();
+            Assert.Equal(new[] { StencilMode.Write, StencilMode.TestInverse, StencilMode.Clear, StencilMode.None }, modes);
+        }
+
+        [Fact]
         public void ClipAtTheEndIsCleared()
         {
             var m = new DrawListMesher();

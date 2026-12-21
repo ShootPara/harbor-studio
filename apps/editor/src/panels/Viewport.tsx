@@ -3,6 +3,7 @@ import { FX_MS, agentEffects } from "../agent-fx.ts";
 import { toggleBackground } from "../background.ts";
 import { checkerPattern, fillArtboard } from "../checker.ts";
 import { boneLocked, showImages, slotLocked, slotOpacity } from "../visibility.ts";
+import { previewAnimation } from "../mute.ts";
 import { type ZLayout, view3d, zDropIndex, zHit, zLayout, zMove, zView } from "../zview.ts";
 import { View3D } from "./View3D.tsx";
 import { applySequencePreview } from "../sequence-import.ts";
@@ -422,11 +423,11 @@ export function Viewport() {
         // Particles replay from time 0, so scrubbing shows exactly what an export renders at this time.
         sk.seekParticles(time(), (t) => {
           sk.setToSetupPose();
-          applyAnimation(sk, anim, t);
+          applyAnimation(sk, previewAnimation(anim), t);
           sk.updateWorldTransform();
         });
         sk.setToSetupPose();
-        applyAnimation(sk, anim, time());
+        applyAnimation(sk, previewAnimation(anim), time());
       } else {
         if (previewWasPlaying) {
           previewWasPlaying = false;

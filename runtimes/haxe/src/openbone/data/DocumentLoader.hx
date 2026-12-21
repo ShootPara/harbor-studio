@@ -388,6 +388,7 @@ class DocumentLoader {
 				var a = new ClippingAttachment();
 				a.vertices = numsOr(x.get("vertices"));
 				a.end = str(x, "end", null);
+				a.inverse = bool(x, "inverse", false);
 				out = a;
 			case "path":
 				var a = new PathAttachment();

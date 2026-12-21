@@ -35,6 +35,8 @@ namespace OpenBone.MonoGame
         };
 
         public static readonly DepthStencilState StencilTest = Stencil("OpenBone.StencilTest", CompareFunction.Equal, StencilOperation.Keep);
+        /// <summary>Inverse masks: pass where the mask was not written (stencil 0).</summary>
+        public static readonly DepthStencilState StencilTestInverse = Stencil("OpenBone.StencilTestInverse", CompareFunction.Equal, StencilOperation.Keep, 0);
         public static readonly DepthStencilState StencilWrite = Stencil("OpenBone.StencilWrite", CompareFunction.Always, StencilOperation.Replace);
         public static readonly DepthStencilState StencilClear = Stencil("OpenBone.StencilClear", CompareFunction.Always, StencilOperation.Zero);
 
@@ -68,6 +70,7 @@ namespace OpenBone.MonoGame
             switch (stencil)
             {
                 case StencilMode.Test: return StencilTest;
+                case StencilMode.TestInverse: return StencilTestInverse;
                 case StencilMode.Write: return StencilWrite;
                 case StencilMode.Clear: return StencilClear;
                 default: return NoStencil;
@@ -86,7 +89,7 @@ namespace OpenBone.MonoGame
             AlphaBlendFunction = BlendFunction.Add,
         };
 
-        static DepthStencilState Stencil(string name, CompareFunction func, StencilOperation pass) => new DepthStencilState
+        static DepthStencilState Stencil(string name, CompareFunction func, StencilOperation pass, int reference = StencilRef) => new DepthStencilState
         {
             Name = name,
             DepthBufferEnable = false,
@@ -96,7 +99,7 @@ namespace OpenBone.MonoGame
             StencilPass = pass,
             StencilFail = StencilOperation.Keep,
             StencilDepthBufferFail = StencilOperation.Keep,
-            ReferenceStencil = StencilRef,
+            ReferenceStencil = reference,
             StencilMask = 0xFF,
             StencilWriteMask = 0xFF,
         };

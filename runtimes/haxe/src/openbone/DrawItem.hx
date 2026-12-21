@@ -22,10 +22,14 @@ class ClipRegion {
 	public final polygon:Array<Float>;
 	public final indices:Array<Int>;
 
-	public function new(slot:Slot, polygon:Array<Float>, indices:Array<Int>) {
+	/** Draw the clipped items only outside the polygon instead of inside it. */
+	public final inverse:Bool;
+
+	public function new(slot:Slot, polygon:Array<Float>, indices:Array<Int>, inverse:Bool = false) {
 		this.slot = slot;
 		this.polygon = polygon;
 		this.indices = indices;
+		this.inverse = inverse;
 	}
 }
 

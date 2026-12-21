@@ -211,7 +211,9 @@ export class CanvasRenderer {
           const p = clip.polygon;
           for (let i = 0; i < p.length; i += 2) (i ? ctx.lineTo : ctx.moveTo).call(ctx, p[i], p[i + 1]);
           ctx.closePath();
-          ctx.clip();
+          // Inverse: a huge rectangle around the polygon, filled even-odd, leaves only the outside.
+          if (clip.inverse) ctx.rect(-1e7, -1e7, 2e7, 2e7);
+          ctx.clip(clip.inverse ? "evenodd" : "nonzero");
         }
       }
       const k = opts.slotAlpha ? opts.slotAlpha(item.slot.data.id) : 1;

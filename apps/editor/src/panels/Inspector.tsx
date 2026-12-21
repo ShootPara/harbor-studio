@@ -1178,8 +1178,15 @@ function ClippingEditor(p: { slotId: string; att: ClippingAttachment; set: (prop
   return (
     <>
       <div class="hint">
-        Not drawn. Clips {clippedCount()} slot{clippedCount() === 1 ? "" : "s"} drawn after this one (draw order) to its outline.
+        Not drawn. {att().inverse ? "Cuts" : "Clips"} {clippedCount()} slot{clippedCount() === 1 ? "" : "s"} drawn after this one (draw order){" "}
+        {att().inverse ? "where they overlap its outline: only the parts outside it are drawn." : "to its outline."}
       </div>
+      <Check
+        label="Inverse"
+        title="Hide what is inside the outline instead of outside it: cut-outs, holes and reveal wipes"
+        checked={!!att().inverse}
+        onChange={(v) => p.set({ inverse: v })}
+      />
       <SelectField
         label="Clip until"
         value={att().end ?? ""}

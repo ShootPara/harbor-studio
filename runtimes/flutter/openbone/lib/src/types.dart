@@ -308,6 +308,7 @@ class OpenBoneDrawItem {
     this.dark,
     this.colors,
     required this.clip,
+    this.clipInverse = false,
     this.text,
     this.strokeColor,
     this.strokeWidth = 0,
@@ -339,6 +340,9 @@ class OpenBoneDrawItem {
 
   /// Index into [OpenBoneDrawList.clips], or -1.
   final int clip;
+
+  /// True when [clip] is an inverse mask: the item is drawn only outside the mask's polygon.
+  final bool clipInverse;
   final OpenBoneText? text;
 
   /// Shapes: stroke colour (null = no stroke) and width.
@@ -348,12 +352,15 @@ class OpenBoneDrawItem {
 }
 
 class OpenBoneClip {
-  const OpenBoneClip(this.slot, this.polygon, this.indices);
+  const OpenBoneClip(this.slot, this.polygon, this.indices, [this.inverse = false]);
   final String slot;
 
   /// x,y pairs.
   final Float32List polygon;
   final Uint16List indices;
+
+  /// Draw the clipped items only outside [polygon] instead of inside it.
+  final bool inverse;
 }
 
 class OpenBoneDrawList {

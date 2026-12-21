@@ -173,6 +173,7 @@ struct Attachment {
   std::string linkedMesh;
   bool closed = false;            // path
   std::optional<Id> end;          // clipping
+  bool inverse = false;           // clipping: draw only outside the outline
   // shape
   ShapeKind shape = ShapeKind::Rect;
   double radius = 0;

@@ -22,6 +22,7 @@ import Clapperboard from "lucide-solid/icons/clapperboard";
 import Contrast from "lucide-solid/icons/contrast";
 import Copy from "lucide-solid/icons/copy";
 import Crosshair from "lucide-solid/icons/crosshair";
+import Pipette from "lucide-solid/icons/pipette";
 import Diamond from "lucide-solid/icons/diamond";
 import Dices from "lucide-solid/icons/dices";
 import Dot from "lucide-solid/icons/dot";
@@ -168,6 +169,7 @@ const ICONS = {
   pause: Pause,
   pen: PenTool,
   physics: Wind,
+  pipette: Pipette,
   play: Play,
   point: Crosshair,
   pose: Hand,

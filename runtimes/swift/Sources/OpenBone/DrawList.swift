@@ -60,6 +60,8 @@ public struct OpenBoneDrawItemView {
     }
     /// Index into the instance's clipping masks, or nil when not clipped.
     public var clip: Int? { raw.clip >= 0 ? Int(raw.clip) : nil }
+    /// True when `clip` is an inverse mask: draw this item only outside the mask's polygon.
+    public var clipInverse: Bool { raw.clip >= 0 && raw.clip_inverse != 0 }
 
     public var text: OpenBoneText? {
         guard let content = raw.text else { return nil }
@@ -90,6 +92,8 @@ public struct OpenBoneClipView {
     public var polygon: UnsafeBufferPointer<Float> { UnsafeBufferPointer(start: raw.polygon, count: Int(raw.vertex_count) * 2) }
     /// Triangulation of the polygon.
     public var indices: UnsafeBufferPointer<UInt16> { UnsafeBufferPointer(start: raw.indices, count: Int(raw.index_count)) }
+    /// True for an inverse mask: its items are drawn only outside the polygon instead of inside it.
+    public var inverse: Bool { raw.inverse != 0 }
 }
 
 /// The draw list of the current pose, borrowed from the instance (see `OpenBoneInstance.withDrawList`).
@@ -132,6 +136,8 @@ public struct OpenBoneDrawItem: Equatable {
     public var dark: SIMD3<Float>?
     public var colors: [Float]?
     public var clip: Int?
+    /// True when `clip` is an inverse mask (draw only outside it).
+    public var clipInverse: Bool
     public var text: OpenBoneText?
     public var stroke: OpenBoneStroke?
 
@@ -150,6 +156,7 @@ public struct OpenBoneDrawItem: Equatable {
         dark = v.dark
         colors = v.colors.map { Array($0) }
         clip = v.clip
+        clipInverse = v.clipInverse
         text = v.text
         stroke = v.stroke
     }
@@ -160,11 +167,14 @@ public struct OpenBoneClip: Equatable {
     public var slot: String
     public var polygon: [Float]
     public var indices: [UInt16]
+    /// Draw the clipped items only outside the polygon instead of inside it.
+    public var inverse: Bool
 
     public init(_ v: OpenBoneClipView) {
         slot = v.slot
         polygon = Array(v.polygon)
         indices = Array(v.indices)
+        inverse = v.inverse
     }
 }
 

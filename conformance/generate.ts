@@ -42,6 +42,8 @@ export interface DrawRecord {
   colors?: number[];
   /** Index of the clipping mask (per sample, in draw order) this item is drawn inside. */
   clip?: number;
+  /** Set when that mask is inverse (the item is drawn only outside the mask's outline). */
+  clipInverse?: true;
   text?: string;
 }
 export interface Sample {
@@ -124,6 +126,7 @@ function drawRecords(items: DrawItem[]): DrawRecord[] {
       ...(it.dark ? { dark: arr(it.dark).slice(0, 3) } : {}),
       ...(it.colors ? { colors: arr(it.colors) } : {}),
       ...(clip !== undefined ? { clip } : {}),
+      ...(it.clip?.inverse ? { clipInverse: true as const } : {}),
       ...(it.text ? { text: it.text.content } : {}),
     };
   });

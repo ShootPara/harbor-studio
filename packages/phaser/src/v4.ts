@@ -232,7 +232,7 @@ export function openBoneBatchHandler(renderer: unknown): OpenBoneBatchHandler {
   return nodes.getNode(RENDER_NODE) as OpenBoneBatchHandler;
 }
 
-type StencilMode = "none" | "write" | "test";
+type StencilMode = "none" | "write" | "test" | "testInverse";
 
 /** Draw an OpenBone object with Phaser 4's WebGL renderer (a RenderSteps step: no `this`). */
 export function renderWebGL4(
@@ -276,7 +276,8 @@ export function renderWebGL4(
       ctx.state.colorWritemask = [false, false, false, false];
       touchedStencil = true;
     } else {
-      if (stencil === "test") ctx.state.stencil = { enabled: true, func: { func: gl.EQUAL, ref: 1, mask: 0xff }, op: { fail: KEEP, zfail: KEEP, zpass: KEEP }, clear: 0, writeMask: 0 };
+      // "testInverse" draws where the mask did not write (inverse clipping).
+      if (stencil === "test" || stencil === "testInverse") ctx.state.stencil = { enabled: true, func: { func: gl.EQUAL, ref: stencil === "test" ? 1 : 0, mask: 0xff }, op: { fail: KEEP, zfail: KEEP, zpass: KEEP }, clear: 0, writeMask: 0 };
       else if (legacy && touchedStencil) ctx.state.stencil = { enabled: false, func: { func: gl.ALWAYS, ref: 0, mask: 0xff }, op: { fail: KEEP, zfail: KEEP, zpass: KEEP }, clear: 0 };
       if (legacy && touchedStencil) ctx.state.colorWritemask = [true, true, true, true];
     }
@@ -311,7 +312,7 @@ export function renderWebGL4(
         }
       }
     }
-    const c = contextFor(modes[b.blend] ?? Phaser.BlendModes.NORMAL, clip ? "test" : "none");
+    const c = contextFor(modes[b.blend] ?? Phaser.BlendModes.NORMAL, clip ? (clip.inverse ? "testInverse" : "test") : "none");
     const tex = src.glTextureOf(b, r, ppu);
     const { vertices: p, uvs, colors: col, indices, dark: dk } = b;
     for (let k = 0; k < indices.length; k += 3) {

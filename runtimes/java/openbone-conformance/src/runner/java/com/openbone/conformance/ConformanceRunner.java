@@ -193,6 +193,7 @@ public final class ConformanceRunner {
       }
       Object ec = e.get("clip");
       eq(w + " clip", clip, ec == null ? null : ((Number) ec).intValue());
+      eq(w + " clipInverse", d.clip != null && d.clip.inverse, Boolean.TRUE.equals(e.get("clipInverse")));
       eq(w + " text", d.text == null ? null : d.text.content, e.get("text"));
     }
     List<Object> ee = (List<Object>) exp.get("events");

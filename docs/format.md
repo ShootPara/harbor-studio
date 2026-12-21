@@ -161,7 +161,7 @@ Sliders apply in order, before IK and the other constraints.
 | `text` | A text box whose content can be a template ([below](#text)) |
 | `sequence` | Frame-by-frame animation ([below](#sequences)) |
 | `particles` | A particle emitter ([below](#particles)) |
-| `clipping` | A mask polygon `vertices` plus `end`: the slots after it in draw order, through the `end` slot (or to the end when `null`), are drawn only inside the outline. The mask itself is not drawn, and one mask is active at a time |
+| `clipping` | A mask polygon `vertices` plus `end`: the slots after it in draw order, through the `end` slot (or to the end when `null`), are drawn only inside the outline. With `inverse: true` (optional, default false) they are drawn only *outside* it instead, for cut-outs and holes. The mask itself is not drawn, and one mask is active at a time |
 | `path` | A cubic bezier spline: `vertices` flat, three points per knot `[inX, inY, x, y, outX, outY]`, optional `weights` like a mesh, `closed`, `color` |
 
 ### Text

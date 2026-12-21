@@ -1595,7 +1595,7 @@ class Skeleton {
 						cached = new Cached(key, Earcut.triangulate(ca.vertices));
 						clipCache.set(att, cached);
 					}
-					clip = new ClipRegion(slot, attachmentWorldVertices(slot, att), cached.indices);
+					clip = new ClipRegion(slot, attachmentWorldVertices(slot, att), cached.indices, ca.inverse);
 					clipEnd = ca.end;
 				}
 			} else if (Std.isOfType(att, RegionAttachment) || Std.isOfType(att, MeshAttachment)) {

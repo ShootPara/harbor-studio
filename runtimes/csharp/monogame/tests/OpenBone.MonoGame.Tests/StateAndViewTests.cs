@@ -46,6 +46,12 @@ namespace OpenBone.MonoGame.Tests
             Assert.Equal(StencilOperation.Keep, test.StencilPass);
             Assert.Equal(RenderStates.StencilRef, test.ReferenceStencil);
 
+            var inverse = RenderStates.ForStencil(StencilMode.TestInverse);
+            Assert.Equal(CompareFunction.Equal, inverse.StencilFunction);
+            Assert.Equal(StencilOperation.Keep, inverse.StencilPass);
+            Assert.Equal(0, inverse.ReferenceStencil);
+            Assert.Same(RenderStates.Normal, RenderStates.ForBatch("normal", StencilMode.TestInverse));
+
             var clear = RenderStates.ForStencil(StencilMode.Clear);
             Assert.Equal(StencilOperation.Zero, clear.StencilPass);
 
