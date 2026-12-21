@@ -88,6 +88,22 @@ public class Hero : MonoBehaviour
 
 The full runtime is available underneath: `component.Instance` (`OpenBoneInstance`), `component.Skeleton` (bones, slots, `FindBone`, `SetSkin`, `SetText`), `OpenBoneStateMachine.Machine` (`StateMachineInstance`). `BoneWorldPosition("hand")` gives a bone's world position (to attach weapons, effects…).
 
+### Root motion
+
+Tick **Root Motion** to move the GameObject by the translation the animations key on a bone (**Root Motion Bone**,
+empty = the first root bone) instead of moving the skeleton: a walk cycle walks the object across the level, and the
+bone is held at its setup position. **Root Motion X / Y** pick the axes (Y is off by default, so a walk's bob stays in
+the pose). Loops keep going forward, cross-fades and state machine blends mix the movement like the pose, and the
+transform's scale and flips apply. Untick **Root Motion Moves Transform** to move a `Rigidbody2D` or character
+controller yourself:
+
+```csharp
+machine.RootMotionMoved += (_, worldDelta) => body.MovePosition(body.position + (Vector2)worldDelta);
+```
+
+Underneath it is `OpenBone.RootMotion` (`Skeleton.RootMotion`, `Take()`, `TakeInSkeleton(skeleton)`), usable with the
+plain runtime too (MonoGame).
+
 ### Pointer input
 
 With **Pointer Source = EventSystem** (default) the component receives `IPointerDown/Up/Enter/Exit/MoveHandler` callbacks: the scene needs an **EventSystem**, the camera a **Physics 2D Raycaster** (or Physics Raycaster with a 3D collider), and the object a collider; a `BoxCollider2D` around the skeleton is added at start if it has none. The runtime then hit-tests the listeners' slots itself (bounding boxes, else the attachment's outline), exactly like the other runtimes. **MousePolling** reads the legacy Input manager's mouse instead (no EventSystem; not available when only the new Input System is enabled). **None** leaves it to you: `machine.Pointer("down", worldPosition)`.

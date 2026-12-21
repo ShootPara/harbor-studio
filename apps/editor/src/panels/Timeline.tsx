@@ -2,6 +2,7 @@ import { type AnimationMarker, type Curve, EASINGS, type Key, type Timeline as T
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { isMac, tip } from "../shortcuts/index.ts";
 import { bakeConstraintsAsk } from "../bake.ts";
+import { mirrorAsk } from "../mirror-ui.ts";
 import { enterAnimate, lastCurve, setLastCurve } from "../edit.ts";
 import { apply, currentAnimation, doc, mode, playing, selection, setMode, setPlaying, setTime, time, setAnimationId, autoKey, setAutoKey, toast, transaction } from "../state.ts";
 import { askForm, askText, confirmDelete } from "../dialogs.tsx";
@@ -26,7 +27,7 @@ const refId = (r: KeyRef) => ("tl" in r ? `${timelineKey(r.tl)}@${r.time.toFixed
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 /** Copied keys, with times relative to the earliest one. Kept while the editor is open, so keys paste into other animations. */
-type CopiedKey = { target: TL["target"]; id: string; property: string; attachment?: string; time: number; value: unknown; curve: Curve; fade?: number };
+type CopiedKey = { target: TL["target"]; id: string; property: string; attachment?: string; slots?: string[]; time: number; value: unknown; curve: Curve; fade?: number };
 type CopiedEvent = { event: string; time: number; int?: number; float?: number; string?: string };
 const [keyClipboard, setKeyClipboard] = createSignal<{ keys: CopiedKey[]; events: CopiedEvent[] } | null>(null);
 
@@ -58,6 +59,7 @@ const keyArgs = (tl: TL) => ({
   id: tl.id,
   property: tl.property,
   ...(tl.target === "deform" || tl.target === "sequence" ? { attachment: tl.attachment } : {}),
+  ...(tl.target === "drawOrder" && "slots" in tl ? { slots: tl.slots } : {}),
 });
 
 /** The live timeline matching a (possibly stale, e.g. after undo) timeline reference. */
@@ -96,6 +98,7 @@ function groupInfo(tl: TL): { key: string; name: string; icon: IconName } {
     return { key: `${tl.target}:${tl.id}`, name: `${prefix} ${list.find((c) => c.id === tl.id)?.name ?? tl.id}`, icon: CONSTRAINT_ICON[tl.target] };
   }
   if (tl.target === "skin") return { key: "skin", name: "Skin", icon: "skin" };
+  if (tl.target === "drawOrder" && "slots" in tl) return { key: `drawOrder:${tl.id}`, name: `Draw order: ${tl.id}`, icon: "drawOrder" };
   return { key: "drawOrder", name: "Draw order", icon: "drawOrder" };
 }
 function propName(tl: TL): string {
@@ -527,6 +530,9 @@ export function Timeline() {
             onClick={() => void bakeConstraintsAsk(anim()!.id, selection()?.kind === "bone" ? selection()!.id : null)}
           >
             Bake…
+          </button>
+          <button title="Mirror the pose at the playhead or the whole animation by bone names (armL ↔ armR): swap sides or copy one onto the other" onClick={() => void mirrorAsk(anim()!.id)}>
+            Mirror…
           </button>
           <label class="check" title="Export this animation (untick for helper or work-in-progress animations; they can still be picked in the export dialog)">
             <input type="checkbox" checked={anim()!.export !== false} onChange={(e) => apply("updateAnimation", { animation: anim()!.id, export: e.currentTarget.checked })} /> Export

@@ -1,5 +1,5 @@
 import { type OpenBoneDocument, animationDuration, textureAssets } from "@openbone/core";
-import { type Frame, createZip, encodeApng, encodeAviMjpeg, encodeGif, encodeMovMjpeg, encodePng, encodePsd } from "@openbone/export";
+import { type Frame, FrameAccumulator, type MotionBlur, createZip, encodeApng, encodeAviMjpeg, encodeGif, encodeMovMjpeg, encodePng, encodePsd, motionBlurOffsets, motionBlurSettings } from "@openbone/export";
 import { CanvasRenderer } from "@openbone/render-canvas";
 import { Skeleton, seekAnimation } from "@openbone/runtime";
 import { mixAnimationAudio } from "./export-audio.ts";
@@ -32,6 +32,8 @@ export interface MediaOptions {
   loops: number;
   /** Video: include the animation's sound (audio keys and event sounds). Default true. */
   audio?: boolean;
+  /** Average several renders over the shutter time before each frame (off when missing). */
+  motionBlur?: MotionBlur | null;
 }
 
 export const MEDIA: Record<MediaFormat, { label: string; ext: string; mime: string; animated: boolean; alpha: boolean; video?: boolean }> = {
@@ -131,8 +133,10 @@ export async function renderFrames(doc: OpenBoneDocument, o: MediaOptions, forma
   const view = { x: -ax * o.scale, y: -ay * o.scale, zoom: o.scale };
   const bg = MEDIA[format].alpha ? o.background : (o.background ?? doc.background ?? "#ffffff");
   const frames: Frame[] = [];
-  for (let i = 0; i < times.length; i++) {
-    pose(times[i]);
+  const blur = anim ? motionBlurSettings(o.motionBlur) : null;
+  const offsets = blur ? motionBlurOffsets(o.fps, blur) : [0];
+  const draw = (t: number): Frame => {
+    pose(t);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, width, height);
     if (bg) {
@@ -140,7 +144,17 @@ export async function renderFrames(doc: OpenBoneDocument, o: MediaOptions, forma
       ctx.fillRect(0, 0, width, height);
     }
     r.render(sk, { view, clear: false });
-    frames.push({ width, height, data: new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer) });
+    return { width, height, data: new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer) };
+  };
+  for (let i = 0; i < times.length; i++) {
+    if (offsets.length === 1) frames.push(draw(times[i]));
+    else {
+      // Motion blur: samples over the shutter time before the frame (none before the start).
+      const acc = new FrameAccumulator(width, height);
+      for (const off of offsets) acc.add(draw(Math.max(0, times[i] + off)));
+      const f = acc.result();
+      frames.push({ width, height, data: new Uint8Array(f.data.buffer) });
+    }
     onProgress?.((i + 1) / times.length);
     if (i % 8 === 7) await new Promise((res) => setTimeout(res)); // keep the UI responsive
   }

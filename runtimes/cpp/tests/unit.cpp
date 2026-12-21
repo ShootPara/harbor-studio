@@ -6,6 +6,8 @@
 #include <string>
 
 #include "internal.hpp"
+#include "nlohmann/json.hpp"
+#include "openbone.h"
 
 using namespace openbone;
 
@@ -15,6 +17,137 @@ static void expect(const std::string& got, const std::string& want, const char* 
     std::printf("FAIL %s: got \"%s\", want \"%s\"\n", what, got.c_str(), want.c_str());
     failures++;
   }
+}
+
+// ---------- Playback state (spec §13) and atlas per skin ----------
+
+#ifndef OPENBONE_REPO_ROOT
+#define OPENBONE_REPO_ROOT "../.."
+#endif
+
+/** Every bone's world matrix and every draw item's vertices and colour: equal means the same frame. */
+static std::vector<double> frame(const Instance& inst) {
+  std::vector<double> out;
+  for (const auto& b : inst.skeleton->bones) out.insert(out.end(), {b->world.a, b->world.b, b->world.c, b->world.d, b->world.x, b->world.y});
+  for (const auto& it : inst.drawList().items) {
+    out.push_back(double(it.vertices.size()));
+    out.insert(out.end(), it.vertices.begin(), it.vertices.end());
+    out.insert(out.end(), it.color.begin(), it.color.end());
+  }
+  return out;
+}
+
+static void playbackState() {
+  const std::string root = OPENBONE_REPO_ROOT;
+  struct Case { const char* doc; const char* sm; };
+  for (const Case& c : {Case{"conformance/fixtures/dynamics.obone", nullptr}, Case{"examples/windswept.obone", "scene"}}) {
+    auto doc = loadFile(root + "/" + c.doc);
+    const std::string what = c.doc;
+    Instance a(doc);
+    if (c.sm) a.useStateMachine(c.sm);
+    else a.play(doc->animations[0].name);
+    a.skeleton->x = 12.5;
+    a.advance(0);
+    for (int i = 0; i < 40; i++) a.advance(1.0 / 60);
+    const std::string saved = a.saveState();
+    Instance b(doc);
+    b.restoreState(saved);
+    if (frame(b) != frame(a)) {
+      std::printf("FAIL %s: restored pose differs\n", what.c_str());
+      failures++;
+    }
+    // JSON round trip: saving the restored instance gives the same snapshot.
+    if (nlohmann::json::parse(b.saveState()) != nlohmann::json::parse(saved)) {
+      std::printf("FAIL %s: snapshot does not round-trip\n", what.c_str());
+      failures++;
+    }
+    auto c2 = a.clone();
+    for (int i = 0; i < 60; i++) {
+      a.advance(1.0 / 60);
+      b.advance(1.0 / 60);
+      c2->advance(1.0 / 60);
+      if (frame(b) != frame(a) || frame(*c2) != frame(a)) {
+        std::printf("FAIL %s: frame %d after restore differs\n", what.c_str(), i);
+        failures++;
+        break;
+      }
+    }
+  }
+  auto doc = loadFile(root + "/conformance/fixtures/dynamics.obone");
+  Instance inst(doc);
+  auto bad = [&](const std::string& text, const char* want) {
+    try {
+      inst.restoreState(text);
+      std::printf("FAIL restoreState accepted %s\n", text.c_str());
+      failures++;
+    } catch (const std::exception& e) {
+      if (std::string(e.what()).find(want) == std::string::npos) {
+        std::printf("FAIL restoreState error \"%s\", want \"%s\"\n", e.what(), want);
+        failures++;
+      }
+    }
+  };
+  bad(R"({"format":"openbone-playback","version":2,"skeleton":{}})", "needs a newer runtime");
+  bad(R"({"format":"something","version":1,"skeleton":{}})", "Not an OpenBone playback state");
+  bad("not json", "Not an OpenBone playback state");
+
+  // Atlas per skin: shared pages plus the pages of the skins asked for (by name or id), in file order.
+  auto atlas = loadJson(R"({"format":"openbone","version":1,"name":"a","width":10,"height":10,"images":[],
+    "skeleton":{"bones":[],"slots":[],"skins":[{"id":"sk_d","name":"default","attachments":{}},{"id":"sk_r","name":"red","attachments":{}},{"id":"sk_b","name":"blue","attachments":{}}]},
+    "animations":[],"stateMachines":[],
+    "atlas":{"perSkin":true,"pages":[{"id":"p0","name":"atlas 1","src":"a.png","width":8,"height":8},{"id":"p1","name":"atlas 2","src":"b.png","width":8,"height":8,"skin":"sk_r"},
+      {"id":"p2","name":"atlas 3","src":"c.png","width":8,"height":8,"skin":"sk_b"}],"regions":[]}})");
+  auto ids = [&](const std::vector<std::optional<std::string>>& skins) {
+    std::string out;
+    for (const AtlasPage* p : atlas->atlasPagesForSkins(skins)) out += p->id + (p->skin ? "(" + *p->skin + ")" : "") + ",";
+    return out;
+  };
+  expect(atlas->atlas->perSkin ? "1" : "0", "1", "atlas perSkin");
+  expect(ids({}), "p0,", "pages for no skin");
+  expect(ids({std::nullopt, std::string("nope")}), "p0,", "pages for null / unknown skins");
+  expect(ids({std::string("blue")}), "p0,p2(sk_b),", "pages for blue (by name)");
+  expect(ids({std::string("sk_b"), std::string("red")}), "p0,p1(sk_r),p2(sk_b),", "pages for both, file order");
+
+  // The same through the C API: save, restore, clone, atlas pages for skins.
+  ob_document* cd = ob_document_load_file((root + "/conformance/fixtures/dynamics.obone").c_str());
+  ob_instance* ca = ob_instance_create(cd, 0);
+  ob_instance_play(ca, doc->animations[0].name.c_str(), 1, 0);
+  for (int i = 0; i < 30; i++) ob_instance_advance(ca, 1.0 / 60);
+  const std::string snap = ob_instance_save_state(ca);
+  ob_instance* cb = ob_instance_create(cd, 0);
+  if (ob_instance_restore_state(cb, snap.c_str()) != 1 || ob_instance_save_state(cb) != snap) {
+    std::printf("FAIL C API restore: %s\n", ob_last_error());
+    failures++;
+  }
+  ob_instance* cc = ob_instance_clone(ca);
+  ob_instance_advance(ca, 1.0 / 60);
+  ob_instance_advance(cc, 1.0 / 60);
+  if (!cc || std::string(ob_instance_save_state(ca)) != ob_instance_save_state(cc)) {
+    std::printf("FAIL C API clone\n");
+    failures++;
+  }
+  if (ob_instance_restore_state(cb, R"({"format":"openbone-playback","version":2,"skeleton":{}})") != 0 ||
+      std::string(ob_last_error()).find("newer runtime") == std::string::npos) {
+    std::printf("FAIL C API version 2: %s\n", ob_last_error());
+    failures++;
+  }
+  ob_instance_free(cc);
+  ob_instance_free(cb);
+  ob_instance_free(ca);
+  ob_document_free(cd);
+  const std::string atlasText = R"({"format":"openbone","version":1,"name":"a","width":10,"height":10,"images":[],"skeleton":{"bones":[],"slots":[],"skins":[{"id":"sk_d","name":"default","attachments":{}},{"id":"sk_r","name":"red","attachments":{}}]},"animations":[],"stateMachines":[],"atlas":{"pages":[{"id":"p0","name":"1","src":"a.png","width":8,"height":8},{"id":"p1","name":"2","src":"b.png","width":8,"height":8,"skin":"sk_r"}],"regions":[]}})";
+  ob_document* ad = ob_document_load_memory(atlasText.data(), atlasText.size());
+  const char* none[] = {nullptr};
+  const char* red[] = {"red"};
+  int idx[4] = {-1, -1, -1, -1};
+  const int n0 = ob_document_atlas_pages_for_skins(ad, none, 1, idx, 4);
+  const int n1 = ob_document_atlas_pages_for_skins(ad, red, 1, idx, 4);
+  const char* skin1 = ob_document_atlas_page_skin(ad, 1);
+  if (n0 != 1 || n1 != 2 || idx[0] != 0 || idx[1] != 1 || ob_document_atlas_page_skin(ad, 0) || !skin1 || std::string(skin1) != "sk_r") {
+    std::printf("FAIL C API atlas pages for skins: %d %d\n", n0, n1);
+    failures++;
+  }
+  ob_document_free(ad);
 }
 
 /** Pose both documents through every animation and state machine; they must agree exactly. */
@@ -289,6 +422,303 @@ static void skinKeysAndFades() {
   expect(pose(3, 1.5), "img_face;img_shut:1.000;", "fade in: after");
 }
 
+
+// ---------- Draw order folders, bounding circles, nested skeletons, version check ----------
+
+static void check(bool ok, const std::string& what) {
+  if (!ok) {
+    std::printf("FAIL %s\n", what.c_str());
+    failures++;
+  }
+}
+
+static std::string firstSlots(const Skeleton& sk, size_t n) {
+  std::string out;
+  for (size_t i = 0; i < n && i < sk.drawOrder.size(); i++) out += (i ? "," : "") + sk.drawOrder[i]->data->name;
+  return out;
+}
+
+static void drawOrderFolders() {
+  const std::string root = OPENBONE_REPO_ROOT;
+  auto doc = loadFile(root + "/conformance/fixtures/foldersAndCircles.obone");
+  Skeleton sk(doc);
+  sk.setToSetupPose();
+  expect(firstSlots(sk, 5), "armL,torso,prop,armR,head", "setup draw order");
+  const std::vector<Id> arms = {sk.findSlot("armL")->data->id, sk.findSlot("torso")->data->id, sk.findSlot("prop")->data->id,
+                                sk.findSlot("armR")->data->id};
+  // Listed slots fill the places of the folder; unlisted ones keep their place within it; foreign / duplicate ids skipped.
+  applyFolderOrder(sk, arms, {arms[3], sk.findSlot("head")->data->id, arms[3], arms[0]});
+  expect(firstSlots(sk, 5), "armR,torso,prop,armL,head", "folder order");
+  // Fewer than two of the folder's slots: nothing changes.
+  applyFolderOrder(sk, {arms[0]}, {arms[0]});
+  expect(firstSlots(sk, 5), "armR,torso,prop,armL,head", "single-slot folder");
+  // The folder applies after the skeleton-wide key of the same animation, among the places its slots hold then.
+  Instance inst(doc);
+  inst.play("swap");
+  inst.advance(0);
+  for (int i = 0; i < 90; i++) inst.advance(1.0 / 60);  // t = 1.5: skeleton key [head, armL, torso, prop, armR], folder key 1.25
+  expect(firstSlots(*inst.skeleton, 5), "head,armR,prop,torso,armL", "folder after skeleton-wide order");
+  Instance only(doc);
+  only.play("folderOnly");
+  only.advance(0);
+  expect(firstSlots(*only.skeleton, 5), "armR,torso,prop,armL,head", "folder-only animation");
+}
+
+static void boundingCircles() {
+  const std::string root = OPENBONE_REPO_ROOT;
+  auto doc = loadFile(root + "/conformance/fixtures/foldersAndCircles.obone");
+  Skeleton sk(doc);
+  sk.setToSetupPose();
+  sk.updateWorldTransform();
+  const Slot& head = *sk.findSlot("headHit");
+  const Attachment* att = sk.getAttachment(head);
+  check(att && att->hasCircle && att->circleRadius == 20, "circle loaded");
+  const auto c = sk.boundingCircle(head, *att);
+  const Affine& w = head.bone->world;
+  double ex, ey;
+  applyAffine(w, 15, 0, ex, ey);
+  near(c[0], ex, "circle cx");
+  near(c[1], ey, "circle cy");
+  near(c[2], 20 * std::sqrt(std::fabs(w.a * w.d - w.b * w.c)), "circle radius");
+  check(std::fabs(c[2] - 20) > 1, "circle radius scaled by the bone");
+  check(sk.hitTest(head, c[0], c[1] + c[2] * 0.99), "hitTest inside circle");
+  check(!sk.hitTest(head, c[0] + c[2] * 0.75, c[1] + c[2] * 0.75), "hitTest outside circle (inside its square)");
+  check(sk.hitPolygon(head).size() == 64, "circle outline has 32 points");
+  const SkeletonBounds b = sk.boundingBoxes();
+  int circles = 0;
+  for (const auto& box : b.boxes) {
+    if (!box.isCircle) continue;
+    circles++;
+    check(box.vertices.empty(), "circle box has no vertices");
+    near(box.minX, box.cx - box.radius, "circle box minX");
+  }
+  check(circles == 3 && b.boxes.size() == 4, "three circles and a polygon");
+  // Queries on hand-made boxes.
+  auto circle = [](double x, double y, double r) {
+    BoundingBoxPolygon p;
+    p.isCircle = true;
+    p.cx = x, p.cy = y, p.radius = r;
+    p.minX = x - r, p.minY = y - r, p.maxX = x + r, p.maxY = y + r;
+    return p;
+  };
+  auto square = [](double x0, double y0, double x1, double y1) {
+    BoundingBoxPolygon p;
+    p.vertices = {float(x0), float(y0), float(x1), float(y0), float(x1), float(y1), float(x0), float(y1)};
+    p.minX = x0, p.minY = y0, p.maxX = x1, p.maxY = y1;
+    return p;
+  };
+  auto bounds = [](std::vector<BoundingBoxPolygon> boxes) {
+    SkeletonBounds s;
+    s.minX = s.minY = INFINITY;
+    s.maxX = s.maxY = -INFINITY;
+    for (const auto& x : boxes) {
+      s.minX = std::min(s.minX, x.minX), s.minY = std::min(s.minY, x.minY);
+      s.maxX = std::max(s.maxX, x.maxX), s.maxY = std::max(s.maxY, x.maxY);
+    }
+    s.boxes = std::move(boxes);
+    return s;
+  };
+  const SkeletonBounds one = bounds({circle(0, 0, 1)});
+  check(one.containsPoint(0.6, 0.6) == 0 && one.containsPoint(0.8, 0.8) == -1, "circle containsPoint");
+  check(one.intersectsSegment(-2, 1, 2, 1) == 0 && one.intersectsSegment(-2, 1.01, 2, 1.01) == -1, "circle segment (tangent / miss)");
+  check(one.intersectsSegment(0.2, 0.1, 0.3, 0.2) == 0, "segment inside the circle");
+  check(one.intersectsBounds(bounds({circle(2, 0, 1)})).has_value(), "touching circles overlap");
+  check(!one.intersectsBounds(bounds({circle(2.01, 0, 1)})).has_value(), "apart circles don't");
+  check(one.intersectsBounds(bounds({square(1, -1, 3, 1)})).has_value(), "circle touches a square's edge");
+  check(!one.intersectsBounds(bounds({square(0.8, 0.8, 3, 3)})).has_value(), "circle misses a square's corner");
+  check(bounds({square(-5, -5, 5, 5)}).intersectsBounds(one).has_value(), "circle inside a square");
+  near(segmentDistanceSq(0, 0, 3, -1, 3, 1), 9, "segmentDistanceSq");
+  near(segmentDistanceSq(0, 0, 3, 4, 3, 4), 25, "segmentDistanceSq of a point");
+}
+
+static void nestedSkeletons() {
+  const std::string root = OPENBONE_REPO_ROOT;
+  auto doc = loadFile(root + "/conformance/fixtures/nested.obone");
+  Instance inst(doc);
+  Skeleton& sk = *inst.skeleton;
+  auto shownIn = [](const Instance& in, const char* slot) {
+    for (const auto& it : in.drawList().items)
+      if (it.slot && it.slot->data->name == slot) return true;
+    return false;
+  };
+  auto shown = [&](const char* slot) { return shownIn(inst, slot); };
+  // Bones of hidden nested skeletons keep whatever world transform they had: compare active bones and the draw list.
+  auto pose = [](const Instance& in) {
+    std::vector<double> out;
+    for (const auto& b : in.skeleton->bones)
+      if (b->active) out.insert(out.end(), {b->world.a, b->world.b, b->world.c, b->world.d, b->world.x, b->world.y});
+    for (const auto& it : in.drawList().items) out.insert(out.end(), it.vertices.begin(), it.vertices.end());
+    return out;
+  };
+  near(sk.getNestedTime("flag"), 0.2, "nested clock starts at its offset");
+  inst.play("march");
+  inst.advance(0);
+  check(shown("flag/cloth") && shown("flag/star/star") && shown("banner/cloth"), "nested skeletons shown");
+  inst.advance(0.1);
+  near(sk.getNestedTime("flag"), 0.2 + 0.1 * 1.5, "nested clock × speed");
+  near(sk.getNestedTime("nested_yuziia9"), 0.1, "nested clock by id");
+  for (int i = 0; i < 7; i++) inst.advance(0.1);  // t = 0.8: march keys the banner's host slot off
+  check(!shown("banner/cloth") && !shown("banner/star/star"), "hidden nested skeleton (and its own nested one)");
+  check(!sk.findBone(doc->skeleton.nested[2].bones[0])->active, "hidden nested bones inactive");
+  check(shown("flag/cloth"), "other nested skeleton still shown");
+  // Setting an animation by short name restarts the clock; restart=false keeps it.
+  sk.setNestedAnimation("flag", std::string("rest"));
+  check(sk.nestedAnimation("flag") == std::optional<Id>("anim_k5osd92") && sk.getNestedTime("flag") == 0, "setNestedAnimation restarts");
+  sk.setNestedTime("flag", 0.4);
+  sk.setNestedAnimation("flag", std::string("flag/wave"), false);
+  check(sk.nestedAnimation("flag") == std::optional<Id>("anim_762bg91") && sk.getNestedTime("flag") == 0.4, "restart=false keeps the clock");
+  sk.setNestedAnimation("banner", std::nullopt);
+  check(!sk.nestedAnimation("banner"), "null holds the setup pose");
+  std::string err;
+  try {
+    sk.setNestedAnimation("flag", std::string("march"));
+  } catch (const std::exception& e) {
+    err = e.what();
+  }
+  expect(err, "\"march\" is not an animation of the nested skeleton \"flag\"", "setNestedAnimation error");
+  err.clear();
+  try {
+    sk.getNestedTime("nope");
+  } catch (const std::exception& e) {
+    err = e.what();
+  }
+  expect(err, "Nested skeleton \"nope\" not found. Nested skeletons: flag, flag/star, banner, banner/star", "unknown nested error");
+  // Save / restore keeps the clocks and overrides.
+  inst.advance(1.0 / 60);
+  const std::string saved = inst.saveState();
+  check(nlohmann::json::parse(saved)["skeleton"]["nested"].size() == 4, "playback state has the nested clocks");
+  Instance copy(doc);
+  copy.restoreState(saved);
+  near(copy.skeleton->getNestedTime("flag"), sk.getNestedTime("flag"), "restored nested clock");
+  check(copy.skeleton->nestedAnimation("flag") == sk.nestedAnimation("flag") && !copy.skeleton->nestedAnimation("banner"), "restored nested animations");
+  check(pose(copy) == pose(inst), "restored nested pose");
+  inst.advance(1.0 / 60);
+  copy.advance(1.0 / 60);
+  check(pose(copy) == pose(inst), "restored nested frame after advancing");
+  // The C API.
+  {
+    ob_document* cdoc = ob_document_load_file((root + "/conformance/fixtures/nested.obone").c_str());
+    ob_instance* ci = ob_instance_create(cdoc, 0);
+    double t = -1;
+    check(ob_instance_get_nested_time(ci, "flag", &t) == 1 && std::fabs(t - 0.2) < 1e-9, "C nested time");
+    check(ob_instance_set_nested_animation(ci, "flag", "rest", 1) == 1 && ob_instance_get_nested_time(ci, "flag", &t) == 1 && t == 0, "C set nested animation");
+    check(ob_instance_set_nested_time(ci, "banner", 0.5) == 1 && ob_instance_get_nested_time(ci, "banner", &t) == 1 && t == 0.5, "C set nested time");
+    check(ob_instance_set_nested_animation(ci, "flag", nullptr, 0) == 1, "C nested setup pose");
+    check(ob_instance_set_nested_animation(ci, "flag", "march", 1) == 0, "C nested animation error");
+    expect(ob_last_error(), "\"march\" is not an animation of the nested skeleton \"flag\"", "C nested error text");
+    ob_instance_free(ci);
+    ob_document_free(cdoc);
+  }
+  // A document without nested skeletons writes no `nested`.
+  Instance plain(loadFile(root + "/conformance/fixtures/dynamics.obone"));
+  check(!nlohmann::json::parse(plain.saveState())["skeleton"].contains("nested"), "no nested in plain state");
+  // Keying the host slot's attachment off hides the flag.
+  Instance drop(doc);
+  drop.play("drop");
+  drop.advance(0);
+  check(!shownIn(drop, "flag/cloth") && shownIn(drop, "banner/cloth"), "drop hides the flag");
+}
+
+static void versionCheck() {
+  auto error = [](const std::string& text) {
+    try {
+      loadJson(text);
+    } catch (const std::exception& e) {
+      return std::string(e.what());
+    }
+    return std::string("(loaded)");
+  };
+  expect(error(R"({"format":"openbone","version":3})"),
+         "This OpenBone runtime is too old for this file (format version 3; it reads up to 2). Update the OpenBone runtime.", "version 3");
+  expect(error(R"({"format":"openbone","version":2,"requires":["vertexColors","hologram",7,"warp"]})"),
+         "This OpenBone runtime is too old for this file: it uses hologram, warp. Update the OpenBone runtime.", "unknown requires");
+  // Binary: the container byte stays 1, the body carries version / requires.
+  const std::vector<std::string> strings = {"format", "openbone", "version", "requires", "hologram"};
+  std::vector<uint8_t> bin = {'O', 'B', 'N', 'B', 1, uint8_t(strings.size())};
+  for (const auto& s : strings) {
+    bin.push_back(uint8_t(s.size()));
+    bin.insert(bin.end(), s.begin(), s.end());
+  }
+  bin.insert(bin.end(), {9, 3, 0, 7, 1, 2, 3, 2, 3, 8, 1, 7, 4});
+  std::string err;
+  try {
+    loadBinary(bin.data(), bin.size());
+  } catch (const std::exception& e) {
+    err = e.what();
+  }
+  expect(err, "This OpenBone runtime is too old for this file: it uses hologram. Update the OpenBone runtime.", "binary requires");
+  check(KNOWN_FEATURES.size() == 7, "known features");
+  const std::string root = OPENBONE_REPO_ROOT;
+  for (const char* f : {"clipping", "skinsAndFades", "vertexColors", "foldersAndCircles", "nested"})
+    check(loadFile(root + "/conformance/fixtures/" + f + ".obone") != nullptr, std::string("version 2 fixture ") + f);
+}
+
+// ---------- Root motion (engine integrations) ----------
+
+static void rootMotion() {
+  const std::string root = OPENBONE_REPO_ROOT;
+  auto doc = loadFile(root + "/runtimes/cpp/tests/data/root-motion.obone");
+  auto near = [](double a, double b) { return std::fabs(a - b) < 1e-6; };
+  {
+    // A looping walk keys the hip 0 → 100 over 1 s: 10 per 0.1 s step, across the wraps; the hip stays put.
+    Instance inst(doc);
+    auto rm = std::make_shared<RootMotion>(*inst.skeleton, "hip");
+    rm->takeY = false;
+    inst.skeleton->rootMotion = rm;
+    inst.play("walk");
+    double total = 0;
+    bool steady = true, held = true;
+    for (int i = 0; i < 25; i++) {
+      inst.advance(0.1);
+      auto [dx, dy] = rm->take();
+      steady = steady && near(dx, 10) && dy == 0;
+      total += dx;
+      const Bone* hip = inst.skeleton->findBone("hip");
+      held = held && std::fabs(hip->x) < 1e-9 && hip->y >= 50 - 1e-9 && hip->y <= 55 + 1e-9;
+    }
+    check(steady, "root motion: 10 per step");
+    check(held, "root motion: hip held, y bob kept");
+    check(near(total, 250), "root motion: 2.5 loops");
+    // Steps not taken add up; a cross-fade to an animation that doesn't key the hip keeps the walk's movement.
+    inst.advance(0.3);
+    inst.advance(0.3);
+    check(near(rm->take().first, 60), "root motion: untaken steps add up");
+    inst.animationState->setAnimation(0, "idle", true, 1.0);
+    inst.advance(0.1);
+    check(near(rm->take().first, 10), "root motion: under a fade");
+    // Flipped skeleton: skeleton-space movement goes left.
+    inst.skeleton->scaleX = -1;
+    inst.advance(0.1);
+    check(near(rm->takeInSkeleton(*inst.skeleton).first, -10), "root motion: flip");
+  }
+  {
+    Instance inst(doc);
+    auto rm = std::make_shared<RootMotion>(*inst.skeleton, "hip");
+    inst.skeleton->rootMotion = rm;
+    inst.play("walk");
+    inst.advance(0.5);
+    auto [dx, dy] = rm->take();
+    check(near(dx, 50) && near(dy, 5), "root motion: x and y");
+    inst.advance(0.5);
+    check(near(rm->take().second, -5), "root motion: y back down");
+    check(std::fabs(inst.skeleton->findBone("hip")->y - 50) < 1e-9, "root motion: y held");
+    check(RootMotion(*inst.skeleton).bone == inst.skeleton->findBone("root")->data->id, "root motion: default bone");
+    bool threw = false;
+    try {
+      RootMotion(*inst.skeleton, "nope");
+    } catch (const std::runtime_error&) {
+      threw = true;
+    }
+    check(threw, "root motion: unknown bone");
+    const AnimationData* walk = nullptr;
+    for (const auto& a : doc->animations) if (a.name == "walk") walk = &a;
+    const Timeline* tl = nullptr;
+    for (const auto& t : walk->timelines) if (t.target == TimelineTarget::Bone && t.property == "x") tl = &t;
+    check(near(RootMotion::displacement(*walk, *tl, 0.25, 1.75, true), 150), "displacement loop");
+    check(near(RootMotion::displacement(*walk, *tl, 0.25, 1.75, false), 75), "displacement once");
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc >= 3) {
     // openbone_unit <a.obonb> <a.decoded.obone>...: binary decoding matches the TypeScript decoder.
@@ -324,6 +754,12 @@ int main(int argc, char** argv) {
   mixChains();
   vertexColors();
   skinKeysAndFades();
+  playbackState();
+  drawOrderFolders();
+  boundingCircles();
+  nestedSkeletons();
+  versionCheck();
+  rootMotion();
   expect(jsNumberToString(0.1), "0.1", "String(0.1)");
   expect(jsNumberToString(1e21), "1e+21", "String(1e21)");
   expect(jsNumberToString(123456789012345680000.0), "123456789012345680000", "String(1.2e20)");

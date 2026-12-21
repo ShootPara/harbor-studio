@@ -14,8 +14,13 @@ public final class Bone {
   public double x, y, rotation, scaleX = 1, scaleY = 1, shearX, shearY;
   /** Inherit mode used this frame (setup value, or an inherit key). */
   public Inherit inherit = Inherit.normal;
-  /** False while the bone is skin-only and the current skin does not list it. */
+  /**
+   * False while the bone is skin-only and the current skin does not list it, or belongs to a hidden nested skeleton:
+   * not posed, its slots not drawn.
+   */
   public boolean active = true;
+  /** The skin part of {@link #active} (nested skeletons hide bones on top of it each frame). */
+  public boolean skinActive = true;
   /** Local values used for the world transform this frame (constraints may change them). */
   public final LocalTransform applied = new LocalTransform();
   public final Affine world = new Affine();

@@ -97,16 +97,6 @@ const Id& ConstraintRef::id() const {
 
 // ---------------- Internals ----------------
 
-struct PhysParticle {
-  double x, y, vx, vy, px, py;
-};
-struct PhysicsState {
-  PhysParticle origin, tip;
-  double lastO[2], lastT[2];
-  double time = 0;
-  double steps = 0;
-};
-
 struct Skeleton::Packed {
   const AtlasPage* page;
   double rx, ry, rw, rh;
@@ -443,7 +433,7 @@ void Skeleton::updateActive() {
   activeFor = skin;
   const auto& sk = doc.skeleton;
   if (requiredBones.empty()) {
-    for (auto& b : bones) b->active = true;
+    for (auto& b : bones) b->active = b->skinActive = true;
   } else {
     std::unordered_set<Id> mineB;
     if (skin) mineB.insert(skin->bones.begin(), skin->bones.end());
@@ -452,7 +442,7 @@ void Skeleton::updateActive() {
       if (b.parent && !b.parent->empty() && !out.count(*b.parent)) continue;
       if (!requiredBones.count(b.id) || mineB.count(b.id)) out.insert(b.id);
     }
-    for (auto& b : bones) b->active = out.count(b->data->id) > 0;
+    for (auto& b : bones) b->active = b->skinActive = out.count(b->data->id) > 0;
   }
   inactiveConstraints.clear();
   std::unordered_set<Id> mineC;
@@ -485,6 +475,7 @@ void Skeleton::updateActive() {
 }
 
 void Skeleton::setToSetupPose() {
+  if (rootMotion) rootMotion->beginFrame();
   if (keyedSkin) {
     keyedSkin = false;
     if (skin != skinBeforeKeys) {
@@ -513,7 +504,88 @@ void Skeleton::update(double dt) {
     pendingDt += dt;
     clock += dt;
     particlePending += dt;
+    const auto& list = doc.skeleton.nested;
+    if (nestedClocks.size() < list.size()) nestedClocks.resize(list.size());
+    for (size_t i = 0; i < list.size(); i++) nestedClocks[i] = nestedClock(i) + dt * list[i].speed;
   }
+}
+
+// ---------------- Nested skeletons (spec §7.6) ----------------
+
+double Skeleton::nestedClock(size_t i) const {
+  return i < nestedClocks.size() && nestedClocks[i] ? *nestedClocks[i] : doc.skeleton.nested[i].offset;
+}
+
+const std::optional<Id>& Skeleton::nestedAnimationAt(size_t i) const {
+  return i < nestedAnimations.size() && nestedAnimations[i] ? *nestedAnimations[i] : doc.skeleton.nested[i].animation;
+}
+
+size_t Skeleton::nestedIndex(const std::string& name) const {
+  const auto& list = doc.skeleton.nested;
+  for (size_t i = 0; i < list.size(); i++)
+    if (list[i].name == name || list[i].id == name) return i;
+  std::string names;
+  for (const auto& n : list) names += (names.empty() ? "" : ", ") + n.name;
+  throw std::runtime_error("Nested skeleton \"" + name + "\" not found. Nested skeletons: " + (names.empty() ? "(none)" : names));
+}
+
+double Skeleton::getNestedTime(const std::string& name) const { return nestedClock(nestedIndex(name)); }
+
+void Skeleton::setNestedTime(const std::string& name, double time) {
+  const size_t i = nestedIndex(name);
+  if (nestedClocks.size() <= i) nestedClocks.resize(doc.skeleton.nested.size());
+  nestedClocks[i] = time;
+}
+
+std::optional<Id> Skeleton::nestedAnimation(const std::string& name) const { return nestedAnimationAt(nestedIndex(name)); }
+
+void Skeleton::setNestedAnimation(const std::string& name, const std::optional<std::string>& animation, bool restart) {
+  const size_t i = nestedIndex(name);
+  const NestedSkeletonData& n = doc.skeleton.nested[i];
+  std::optional<Id> id;
+  if (animation) {
+    for (const auto& a : doc.animations) {
+      if (std::find(n.animations.begin(), n.animations.end(), a.id) == n.animations.end()) continue;
+      if (a.id == *animation || a.name == *animation || a.name == n.name + "/" + *animation) {
+        id = a.id;
+        break;
+      }
+    }
+    if (!id) throw std::runtime_error("\"" + *animation + "\" is not an animation of the nested skeleton \"" + n.name + "\"");
+  }
+  const size_t count = doc.skeleton.nested.size();
+  if (nestedAnimations.size() < count) nestedAnimations.resize(count);
+  nestedAnimations[i] = id;
+  if (restart) {
+    if (nestedClocks.size() < count) nestedClocks.resize(count);
+    nestedClocks[i] = 0.0;
+  }
+}
+
+void Skeleton::applyNested() {
+  const auto& list = doc.skeleton.nested;
+  nestedOff.clear();
+  if (list.empty()) return;
+  const std::optional<double> savedTime = animationTime;
+  for (size_t i = 0; i < list.size(); i++) {
+    const NestedSkeletonData& n = list[i];
+    const Slot* host = slotById(n.slot);
+    const bool shown = host && host->bone->active && getAttachment(*host) != nullptr;
+    for (const Id& id : n.bones)
+      if (Bone* b = boneById(id)) b->active = shown && b->skinActive;
+    if (!shown) {
+      nestedOff.insert(n.constraints.begin(), n.constraints.end());
+      continue;
+    }
+    const std::optional<Id>& animId = nestedAnimationAt(i);
+    if (!animId) continue;
+    for (const auto& a : doc.animations)
+      if (a.id == *animId) {
+        applyAnimation(*this, a, localTime(a, nestedClock(i), n.loop), 1);
+        break;
+      }
+  }
+  animationTime = savedTime;
 }
 
 // ---------------- Particles ----------------
@@ -602,6 +674,8 @@ double Skeleton::unitScaleY() const { return (doc.skeleton.referenceScale.value_
 // ---------------- World transform ----------------
 
 void Skeleton::updateWorldTransform() {
+  if (rootMotion) rootMotion->hold(*this);
+  applyNested();
   applySliders();
   const Affine root = rootMatrix();
   for (auto& b : bones) {
@@ -612,7 +686,7 @@ void Skeleton::updateWorldTransform() {
   const double dt = pendingDt;
   pendingDt = 0;
   for (const auto& e : order) {
-    if (inactiveConstraints.count(e.id())) continue;
+    if (inactiveConstraints.count(e.id()) || nestedOff.count(e.id())) continue;
     switch (e.kind) {
       case ConstraintKind::Ik: applyIk(*static_cast<const IkConstraintData*>(e.data), values(e)); break;
       case ConstraintKind::Transform: applyTransform(*static_cast<const TransformConstraintData*>(e.data), values(e)); break;
@@ -1583,7 +1657,7 @@ DrawList Skeleton::drawList() const {
   return list;
 }
 
-std::vector<float> Skeleton::hitPolygon(const Slot& slot) const {
+const Attachment* Skeleton::hitAttachment(const Slot& slot) const {
   const Attachment* att = getAttachment(slot);
   if (!att || att->type != AttachmentType::BoundingBox) {
     // {...default[slot], ...skin[slot]} in JS key order, first bounding box wins.
@@ -1631,9 +1705,14 @@ std::vector<float> Skeleton::hitPolygon(const Slot& slot) const {
       if (!bbox && a->type == AttachmentType::BoundingBox) bbox = a;
     if (bbox) att = bbox;
   }
+  return att;
+}
+
+std::vector<float> Skeleton::hitPolygon(const Slot& slot) const {
+  const Attachment* att = hitAttachment(slot);
   if (!att) return {};
   switch (att->type) {
-    case AttachmentType::BoundingBox:
+    case AttachmentType::BoundingBox: return boundingOutline(slot, *att);
     case AttachmentType::Shape:
     case AttachmentType::Clipping:
     case AttachmentType::Region:
@@ -1650,8 +1729,32 @@ std::vector<float> Skeleton::hitPolygon(const Slot& slot) const {
 
 bool Skeleton::hitTest(const Slot& slot, double x, double y) const {
   if (!slot.bone->active) return false;
+  const Attachment* att = hitAttachment(slot);
+  if (att && att->type == AttachmentType::BoundingBox && att->hasCircle) {
+    const auto c = boundingCircle(slot, *att);
+    return (x - c[0]) * (x - c[0]) + (y - c[1]) * (y - c[1]) <= c[2] * c[2];
+  }
   const std::vector<float> poly = hitPolygon(slot);
   return !poly.empty() && pointInPolygon(x, y, poly);
+}
+
+std::array<double, 3> Skeleton::boundingCircle(const Slot& slot, const Attachment& att) const {
+  const Affine& w = slot.bone->world;
+  double x, y;
+  applyAffine(w, att.hasCircle ? att.circleX : 0, att.hasCircle ? att.circleY : 0, x, y);
+  return {x, y, (att.hasCircle ? att.circleRadius : 0) * std::sqrt(std::abs(w.a * w.d - w.b * w.c))};
+}
+
+std::vector<float> Skeleton::boundingOutline(const Slot& slot, const Attachment& att) const {
+  if (!att.hasCircle) return attachmentWorldVertices(slot, att);
+  const auto c = boundingCircle(slot, att);
+  std::vector<float> out(64);
+  for (int i = 0; i < 32; i++) {
+    const double t = (double(i) / 32) * PI * 2;
+    out[i * 2] = float(c[0] + std::cos(t) * c[2]);
+    out[i * 2 + 1] = float(c[1] + std::sin(t) * c[2]);
+  }
+  return out;
 }
 
 std::array<double, 4> Skeleton::bounds() const {
@@ -1683,18 +1786,32 @@ SkeletonBounds& SkeletonBounds::update(const Skeleton& sk) {
   for (const Slot* slot : sk.drawOrder) {
     if (!slot->bone->active) continue;
     const Attachment* att = sk.getAttachment(*slot);
-    if (!att || att->type != AttachmentType::BoundingBox || att->vertices.size() < 6) continue;
+    if (!att || att->type != AttachmentType::BoundingBox) continue;
     BoundingBoxPolygon box;
     box.slot = slot->data;
     box.attachment = att;
-    box.vertices = sk.attachmentWorldVertices(*slot, *att);
-    box.minX = box.minY = INFINITY;
-    box.maxX = box.maxY = -INFINITY;
-    for (size_t i = 0; i + 1 < box.vertices.size(); i += 2) {
-      box.minX = std::min(box.minX, (double)box.vertices[i]);
-      box.minY = std::min(box.minY, (double)box.vertices[i + 1]);
-      box.maxX = std::max(box.maxX, (double)box.vertices[i]);
-      box.maxY = std::max(box.maxY, (double)box.vertices[i + 1]);
+    if (att->hasCircle) {
+      if (!(att->circleRadius > 0)) continue;
+      const auto c = sk.boundingCircle(*slot, *att);
+      box.isCircle = true;
+      box.cx = c[0];
+      box.cy = c[1];
+      box.radius = c[2];
+      box.minX = c[0] - c[2];
+      box.minY = c[1] - c[2];
+      box.maxX = c[0] + c[2];
+      box.maxY = c[1] + c[2];
+    } else {
+      if (att->vertices.size() < 6) continue;
+      box.vertices = sk.attachmentWorldVertices(*slot, *att);
+      box.minX = box.minY = INFINITY;
+      box.maxX = box.maxY = -INFINITY;
+      for (size_t i = 0; i + 1 < box.vertices.size(); i += 2) {
+        box.minX = std::min(box.minX, (double)box.vertices[i]);
+        box.minY = std::min(box.minY, (double)box.vertices[i + 1]);
+        box.maxX = std::max(box.maxX, (double)box.vertices[i]);
+        box.maxY = std::max(box.maxY, (double)box.vertices[i + 1]);
+      }
     }
     x0 = std::min(x0, box.minX);
     y0 = std::min(y0, box.minY);
@@ -1718,9 +1835,33 @@ bool segmentsIntersect(double x1, double y1, double x2, double y2, double x3, do
   return ua >= 0 && ua <= 1 && ub >= 0 && ub <= 1;
 }
 
+double segmentDistanceSq(double px, double py, double x1, double y1, double x2, double y2) {
+  const double dx = x2 - x1, dy = y2 - y1;
+  const double len = dx * dx + dy * dy;
+  double t = len > 0 ? ((px - x1) * dx + (py - y1) * dy) / len : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const double ex = x1 + dx * t - px, ey = y1 + dy * t - py;
+  return ex * ex + ey * ey;
+}
+
 namespace {
 bool boxContains(const BoundingBoxPolygon& b, double x, double y) {
-  return x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY && pointInPolygon(x, y, b.vertices);
+  if (!(x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY)) return false;
+  if (b.isCircle) {
+    const double dx = x - b.cx, dy = y - b.cy;
+    return dx * dx + dy * dy <= b.radius * b.radius;
+  }
+  return pointInPolygon(x, y, b.vertices);
+}
+/** A circle and a polygon overlap: the centre is inside, or some edge comes within the radius. */
+bool circlePolygon(const BoundingBoxPolygon& c, const std::vector<float>& v) {
+  if (pointInPolygon(c.cx, c.cy, v)) return true;
+  const double r2 = c.radius * c.radius;
+  const size_t n = v.size();
+  if (n < 2) return false;
+  for (size_t i = 0, j = n - 2; i + 1 < n; j = i, i += 2)
+    if (segmentDistanceSq(c.cx, c.cy, v[j], v[j + 1], v[i], v[i + 1]) <= r2) return true;
+  return false;
 }
 bool edgeCrosses(const std::vector<float>& v, double x1, double y1, double x2, double y2) {
   const size_t n = v.size();
@@ -1731,10 +1872,17 @@ bool edgeCrosses(const std::vector<float>& v, double x1, double y1, double x2, d
 }
 bool boxSegment(const BoundingBoxPolygon& b, double x1, double y1, double x2, double y2) {
   if (std::max(x1, x2) < b.minX || std::min(x1, x2) > b.maxX || std::max(y1, y2) < b.minY || std::min(y1, y2) > b.maxY) return false;
+  if (b.isCircle) return segmentDistanceSq(b.cx, b.cy, x1, y1, x2, y2) <= b.radius * b.radius;
   return edgeCrosses(b.vertices, x1, y1, x2, y2) || pointInPolygon(x1, y1, b.vertices);
 }
 bool polygonsOverlap(const BoundingBoxPolygon& a, const BoundingBoxPolygon& b) {
   if (a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY) return false;
+  if (a.isCircle && b.isCircle) {
+    const double dx = a.cx - b.cx, dy = a.cy - b.cy, r = a.radius + b.radius;
+    return dx * dx + dy * dy <= r * r;
+  }
+  if (a.isCircle) return circlePolygon(a, b.vertices);
+  if (b.isCircle) return circlePolygon(b, a.vertices);
   const std::vector<float>& v = a.vertices;
   const size_t n = v.size();
   for (size_t i = 0, j = n - 2; i + 1 < n; j = i, i += 2)

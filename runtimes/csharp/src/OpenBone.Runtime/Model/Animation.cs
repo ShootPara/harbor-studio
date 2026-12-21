@@ -35,6 +35,11 @@ namespace OpenBone
         public string Property;
         /// <summary>Attachment name (deform and sequence timelines).</summary>
         public string Attachment;
+        /// <summary>
+        /// Draw order folder (drawOrder timelines only): the slots the folder reorders among the places they hold; null
+        /// for the skeleton-wide draw order.
+        /// </summary>
+        public List<string> Slots;
         public List<Key> Keys = new List<Key>();
     }
 

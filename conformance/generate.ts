@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type OpenBoneDocument, animationDuration, applyOp, deserialize, layoutAtlas, serialize } from "@openbone/core";
-import { type AudioCommand, type DrawItem, type FiredEvent, OpenBoneInstance, type ScriptHost, type Skeleton, SkeletonBounds } from "@openbone/runtime";
+import { type AudioCommand, type DrawItem, type FiredEvent, OpenBoneInstance, type PlaybackState, type ScriptHost, type Skeleton, SkeletonBounds } from "@openbone/runtime";
 import { createQuickJsHost } from "@openbone/scripting";
 import { BOUNDS_QUERIES, type BoundsQueries, FIXTURES } from "./fixtures.ts";
 
@@ -65,7 +65,7 @@ export interface Sample {
 }
 export interface BoundsRecord {
   /** Active bounding boxes in draw order: slot name, attachment name, world vertices. */
-  boxes: { slot: string; attachment: string; vertices: number[] }[];
+  boxes: { slot: string; attachment: string; vertices: number[]; circle?: number[] }[];
   /** Overall [minX, minY, maxX, maxY], or null with no active box. */
   aabb: number[] | null;
   /** Per query point: indices (into `boxes`) of every box containing it, in order. */
@@ -84,13 +84,20 @@ export type Action =
   | { t: number; pointer: "down" | "up" | "move"; x: number; y: number };
 export interface Case {
   name: string;
-  kind: "setup" | "animation" | "stateMachine";
+  kind: "setup" | "animation" | "stateMachine" | "restore";
   skin: string | null;
   animation?: string;
   stateMachine?: string;
   /** Seconds simulated. */
   duration: number;
   actions?: Action[];
+  /**
+   * kind "restore": a playback state the reference saved at `at` seconds (playing `animation` on `skin`, or running
+   * `stateMachine` with `actions`). Restore it into a fresh instance, sample right away (at `at`), then keep stepping
+   * to `duration`, applying the actions after `at`; samples are taken on the same step grid as the other cases.
+   */
+  at?: number;
+  state?: PlaybackState;
   samples: Sample[];
 }
 export interface Expected {
@@ -236,7 +243,7 @@ class BoundsProbe {
       return r;
     });
     return {
-      boxes: b.boxes.map((x) => ({ slot: x.slot.data.name, attachment: x.attachment, vertices: arr(x.vertices) })),
+      boxes: b.boxes.map((x) => ({ slot: x.slot.data.name, attachment: x.attachment, vertices: arr(x.vertices), ...(x.circle ? { circle: arr(x.circle) } : {}) })),
       aabb: b.boxes.length ? arr([b.minX, b.minY, b.maxX, b.maxY]) : null,
       points,
       segments,
@@ -350,6 +357,50 @@ export async function expectedFor(name: string, doc: OpenBoneDocument, docPath: 
     });
     run2.dispose();
     cases.push({ name: `stateMachine:${sm.name}`, kind: "stateMachine", skin: null, stateMachine: sm.name, duration: r4(steps * DT), actions, samples });
+  }
+  // Save halfway, restore into a fresh instance and carry on: each state machine, and the first animation.
+  for (const c of [...cases]) {
+    const first = c.kind === "animation" && cases.find((x) => x.kind === "animation") === c;
+    if (c.kind !== "stateMachine" && !first) continue;
+    const steps = Math.round(c.duration / DT);
+    const mid = Math.floor(steps / 2 / SAMPLE_EVERY) * SAMPLE_EVERY;
+    if (mid <= 0) continue;
+    const start = (inst: OpenBoneInstance) => {
+      if (c.stateMachine) return inst.useStateMachine(c.stateMachine);
+      inst.skeleton.setSkin(c.skin);
+      inst.play(c.animation!, true);
+      return null;
+    };
+    const act = (inst: OpenBoneInstance, t: number) => {
+      const machine = inst.stateMachine;
+      for (const a of c.actions ?? []) {
+        if (Math.abs(a.t - t) > DT / 2 || !machine) continue;
+        if ("fire" in a) machine.fire(a.fire);
+        else if ("input" in a) machine.setInput(a.input, a.value);
+        else inst.pointer(a.pointer, a.x, a.y);
+      }
+    };
+    const a = new OpenBoneInstance(doc, { scriptHost: host });
+    start(a);
+    a.advance(0);
+    for (let i = 1; i <= mid; i++) {
+      act(a, (i - 1) * DT);
+      a.advance(DT);
+    }
+    const state = JSON.parse(JSON.stringify(a.saveState())) as PlaybackState;
+    a.dispose();
+    const b = new OpenBoneInstance(doc, { scriptHost: host });
+    const rec = new Recorder(b, probe);
+    b.restoreState(state);
+    const samples = [rec.sample(b, mid * DT)];
+    for (let i = mid + 1; i <= steps; i++) {
+      act(b, (i - 1) * DT);
+      b.advance(DT);
+      if (i % SAMPLE_EVERY === 0) samples.push(rec.sample(b, i * DT));
+    }
+    b.dispose();
+    const what = c.stateMachine ? { stateMachine: c.stateMachine, actions: c.actions } : { animation: c.animation };
+    cases.push({ name: `restore:${c.name.slice(c.name.indexOf(":") + 1)}`, kind: "restore", skin: c.skin, ...what, duration: c.duration, at: r4(mid * DT), state, samples });
   }
   return { format: FORMAT, fixture: name, document: docPath, dt: r4(DT), sampleEvery: SAMPLE_EVERY, ...(probe ? { queries: probe.finish(cases) } : {}), cases };
 }

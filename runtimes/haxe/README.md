@@ -9,14 +9,16 @@ events and audio commands. It does no rendering: draw the `DrawItem`s with your 
 
 ## Status
 
-| Target | Command | Conformance (102 cases in 23 files) |
+| Target | Command | Conformance (192 cases in 30 files, 50 of them `restore`) |
 |---|---|---|
-| JS (node) | `haxe test-js.hxml` | **102/102** (scripts run on node's JavaScript engine) |
-| eval (interpreter) | `haxe test.hxml` | **96/102**, 6 scripted cases skipped |
-| Python 3 | `haxe test-python.hxml` | **96/102**, 6 scripted cases skipped |
+| JS (node) | `haxe test-js.hxml` | **192/192** (scripts run on node's JavaScript engine) |
+| eval (interpreter) | `haxe test.hxml` | **180/192**, 12 scripted cases skipped |
+| Python 3 | `haxe test-python.hxml` | **180/192**, 12 scripted cases skipped |
 
 Each command also runs the unit tests (`test/UnitTest.hx`: JS number strings, `toFixed` ties, `Math.fround`,
-templates, mulberry32, FNV-1a, earcut, `.obonb` decoding against the TypeScript decoder's output, document fonts). Checked with Haxe
+templates, mulberry32, FNV-1a, earcut, `.obonb` decoding against the TypeScript decoder's output, document fonts,
+playback state save / restore / clone, atlas per skin, draw order folders, bounding circles, nested skeletons, the
+version check). Checked with Haxe
 4.3.7, node 20 and Python 3.12. Other targets (HashLink, C++, JVM, C#…) should work, since the runtime uses only the
 standard library, but have not been run.
 
@@ -25,9 +27,9 @@ JavaScript engine of its own. On the JS target `openbone.JsScriptHost` runs them
 elsewhere pass no host and scripts are ignored, like the other runtimes do without one. The conformance runner then
 skips the cases whose state machine uses scripts and lists them (they would fail, because the scripts move bones or
 set inputs): `atlas-knight`, `atlas-polygons` and `example-knight` (parallax scrolling), `atlas-walker` and
-`example-walker` (speed easing and scrolling), `interactive` (a click counter). Every other case passes. To run
-scripts on another target, implement `openbone.ScriptHost` for an engine you embed (QuickJS through hxcpp externs, for
-example); `ScriptPrelude.PRELUDE` is the `ob` object every host evaluates before the script.
+`example-walker` (speed easing and scrolling), `interactive` (a click counter), each with its `restore` case. Every
+other case passes. To run scripts on another target, implement `openbone.ScriptHost` for an engine you embed (QuickJS
+through hxcpp externs, for example); `ScriptPrelude.PRELUDE` is the `ob` object every host evaluates before the script.
 
 `JsScriptHost` evaluates scripts with `new Function` in the page or process: no sandbox, memory cap or per-call time
 limit (the reference QuickJS host has all three). Only run documents you trust with it.
@@ -82,14 +84,33 @@ default `defaultMixCurve`, linear), state-machine transitions with their `curve`
 older one fading out underneath instead of popping. Draw item
 vertices are skeleton space (y up); uvs are in the item's texture (an image, or an atlas page when packed), v down.
 
+Playback state (docs/runtime-spec.md §13): `inst.saveState()` returns the snapshot as a `JObject` (`saveStateJson()`
+as text; plain JSON, the same in every runtime), `inst.restoreState(state)` takes either and poses the skeleton from it,
+and `inst.clone()` is a second instance at the same point; `skeleton`, `animationState` and `stateMachine` have their own
+`saveState` / `restoreState`. Atlas per skin: `page.skin` (null = shared), `doc.atlas.perSkin`, and
+`doc.atlasPagesForSkins(["red"])` gives the pages a game needs for those skins (ids or names).
+
+Nested skeletons (docs/runtime-spec.md §7.6): `doc.skeleton.nested` lists them; each plays its animation on its own
+clock and is shown while its host slot has an attachment (hidden, its bones are inactive and its constraints skipped).
+`inst.skeleton.setNestedAnimation(name, animation, restart = true)` (nested name or id; animation by id, full name or
+without the `nested/` prefix, or null for the setup pose), `getNestedTime(name)` and `setNestedTime(name, t)`; the
+clocks and changed animations are part of the playback state. Draw order folders (`drawOrder` timelines with `slots`)
+reorder only their slots, after the skeleton-wide draw order (`Animations.applyFolderOrder`).
+
+Version check: the loader reads `version` 1 and 2 and refuses a file whose `requires` names a feature not in
+`DocumentLoader.KNOWN_FEATURES` ("This OpenBone runtime is too old for this file: it uses X. Update the OpenBone
+runtime."), JSON and binary alike; `doc.requires` keeps the list.
+
 Bounding boxes (like Spine's `SkeletonBounds`, docs/runtime-spec.md §8.10): `inst.skeleton.boundingBoxes()` returns an
 `openbone.SkeletonBounds` snapshot of the current pose: `boxes` (`BoundingBoxPolygon`: `slot`, `attachment` name, world
-`vertices`, own `minX`..`maxY`) for every active slot in draw order whose current attachment is a bounding box, and the
+`vertices`, own `minX`..`maxY`, and `circle = [cx, cy, r]` with empty `vertices` for a bounding circle) for every active slot in draw order whose current attachment is a bounding box, and the
 overall `minX`, `minY`, `maxX`, `maxY` (all 0 with no box). Queries: `aabbContainsPoint(x, y)`,
 `aabbIntersects(minX, minY, maxX, maxY)`, `containsPoint(x, y)` / `containsPointAll`, `intersectsSegment(x1, y1, x2, y2)`
 / `intersectsSegmentAll` (first match or every match, in draw order) and `intersectsBounds(other)` (the first overlapping
 `[mine, theirs]` pair with another skeleton's bounds, or null). Call `update(skeleton)` on it, or take a new one, after
-the pose changes. Bounding boxes may be weighted and deformed like meshes and paths.
+the pose changes. Bounding boxes may be weighted and deformed like meshes and paths. `skeleton.boundingCircle(slot, att)`
+gives a circle's world centre and radius (scaled by √|det| of the bone), `boundingOutline` its 32-point outline;
+listeners test circles exactly.
 
 Path constraints honour `constantSpeed` (default true: arc-length placement). With `constantSpeed: false` the segment
 is still found by arc length but the point inside it is at the raw bezier parameter, so bones bunch up where the handles

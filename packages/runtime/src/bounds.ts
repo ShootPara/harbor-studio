@@ -1,13 +1,15 @@
 import { pointInPolygon } from "@openbone/core";
 import type { Skeleton, Slot } from "./skeleton.ts";
 
-/** One active bounding box: the world polygon of a slot's current bounding-box attachment. */
+/** One active bounding box: the world polygon (or circle) of a slot's current bounding-box attachment. */
 export interface BoundingBoxPolygon {
   slot: Slot;
   /** Attachment name. */
   attachment: string;
-  /** World x,y pairs (skeleton space, y up: the same coordinates as the draw list). */
+  /** World x,y pairs (skeleton space, y up: the same coordinates as the draw list). Empty for a circle. */
   vertices: Float32Array;
+  /** A bounding circle: world centre x, y and radius; null for a polygon. */
+  circle: [number, number, number] | null;
   minX: number;
   minY: number;
   maxX: number;
@@ -42,14 +44,22 @@ export class SkeletonBounds {
     for (const slot of skeleton.drawOrder) {
       if (!slot.bone.active) continue;
       const att = skeleton.getAttachment(slot);
-      if (!att || att.type !== "boundingBox" || att.vertices.length < 6) continue;
-      const v = skeleton.attachmentWorldVertices(slot, att);
-      const box: BoundingBoxPolygon = { slot, attachment: att.name, vertices: v, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-      for (let i = 0; i < v.length; i += 2) {
-        box.minX = Math.min(box.minX, v[i]);
-        box.minY = Math.min(box.minY, v[i + 1]);
-        box.maxX = Math.max(box.maxX, v[i]);
-        box.maxY = Math.max(box.maxY, v[i + 1]);
+      if (!att || att.type !== "boundingBox") continue;
+      let box: BoundingBoxPolygon;
+      if (att.circle) {
+        if (!(att.circle.radius > 0)) continue;
+        const [cx, cy, r] = skeleton.boundingCircle(slot, att);
+        box = { slot, attachment: att.name, vertices: new Float32Array(0), circle: [cx, cy, r], minX: cx - r, minY: cy - r, maxX: cx + r, maxY: cy + r };
+      } else {
+        if (att.vertices.length < 6) continue;
+        const v = skeleton.attachmentWorldVertices(slot, att);
+        box = { slot, attachment: att.name, vertices: v, circle: null, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+        for (let i = 0; i < v.length; i += 2) {
+          box.minX = Math.min(box.minX, v[i]);
+          box.minY = Math.min(box.minY, v[i + 1]);
+          box.maxX = Math.max(box.maxX, v[i]);
+          box.maxY = Math.max(box.maxY, v[i + 1]);
+        }
       }
       minX = Math.min(minX, box.minX);
       minY = Math.min(minY, box.minY);
@@ -110,7 +120,36 @@ export class SkeletonBounds {
 }
 
 function boxContains(b: BoundingBoxPolygon, x: number, y: number): boolean {
-  return x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY && pointInPolygon(x, y, b.vertices);
+  if (!(x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY)) return false;
+  if (b.circle) return circleContains(b.circle, x, y);
+  return pointInPolygon(x, y, b.vertices);
+}
+
+function circleContains(c: readonly [number, number, number], x: number, y: number): boolean {
+  const dx = x - c[0];
+  const dy = y - c[1];
+  return dx * dx + dy * dy <= c[2] * c[2];
+}
+
+/** Squared distance from (px, py) to the closed segment p1-p2. */
+export function segmentDistanceSq(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = dx * dx + dy * dy;
+  let t = len > 0 ? ((px - x1) * dx + (py - y1) * dy) / len : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const ex = x1 + dx * t - px;
+  const ey = y1 + dy * t - py;
+  return ex * ex + ey * ey;
+}
+
+/** A circle and a polygon overlap: the centre is inside, or some edge comes within the radius. */
+function circlePolygon(c: readonly [number, number, number], v: ArrayLike<number>): boolean {
+  if (pointInPolygon(c[0], c[1], v)) return true;
+  const r2 = c[2] * c[2];
+  const n = v.length;
+  for (let i = 0, j = n - 2; i < n; j = i, i += 2) if (segmentDistanceSq(c[0], c[1], v[j], v[j + 1], v[i], v[i + 1]) <= r2) return true;
+  return false;
 }
 
 /** Closed segments p1-p2 and p3-p4 cross or touch (not counting parallel ones). */
@@ -130,11 +169,20 @@ function edgeCrosses(v: ArrayLike<number>, x1: number, y1: number, x2: number, y
 
 function boxSegment(b: BoundingBoxPolygon, x1: number, y1: number, x2: number, y2: number): boolean {
   if (Math.max(x1, x2) < b.minX || Math.min(x1, x2) > b.maxX || Math.max(y1, y2) < b.minY || Math.min(y1, y2) > b.maxY) return false;
+  if (b.circle) return segmentDistanceSq(b.circle[0], b.circle[1], x1, y1, x2, y2) <= b.circle[2] * b.circle[2];
   return edgeCrosses(b.vertices, x1, y1, x2, y2) || pointInPolygon(x1, y1, b.vertices);
 }
 
 function polygonsOverlap(a: BoundingBoxPolygon, b: BoundingBoxPolygon): boolean {
   if (a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY) return false;
+  if (a.circle && b.circle) {
+    const dx = a.circle[0] - b.circle[0];
+    const dy = a.circle[1] - b.circle[1];
+    const r = a.circle[2] + b.circle[2];
+    return dx * dx + dy * dy <= r * r;
+  }
+  if (a.circle) return circlePolygon(a.circle, b.vertices);
+  if (b.circle) return circlePolygon(b.circle, a.vertices);
   const v = a.vertices;
   const n = v.length;
   for (let i = 0, j = n - 2; i < n; j = i, i += 2) if (edgeCrosses(b.vertices, v[j], v[j + 1], v[i], v[i + 1])) return true;

@@ -112,7 +112,9 @@ extension Recorder {
         let idx = { (list: [OpenBoneBoundingBox]) -> JSON in .ints(list.map(\.index)) }
         var r: [String: JSON] = [:]
         r["boxes"] = .array(b.boxes.map { x in
-            .object(["slot": .string(x.slot), "attachment": .string(x.attachment), "vertices": .nums(x.vertices)])
+            var o: [String: JSON] = ["slot": .string(x.slot), "attachment": .string(x.attachment), "vertices": .nums(x.vertices)]
+            if let c = x.circle { o["circle"] = .nums([c.x, c.y, c.radius]) }
+            return .object(o)
         })
         r["aabb"] = b.aabb.map { .nums([$0.minX, $0.minY, $0.maxX, $0.maxY]) } ?? .null
         r["points"] = .array(q["points"].array.map { p in
@@ -264,6 +266,8 @@ private struct Compare {
                     exact("\(q).slot", mx[i]["slot"], rx[i]["slot"])
                     exact("\(q).attachment", mx[i]["attachment"], rx[i]["attachment"])
                     nums("\(q).vertices", mx[i]["vertices"], rx[i]["vertices"], 1e-3)
+                    if mx[i].has("circle") != rx[i].has("circle") { fail("\(q).circle", mx[i].has("circle") ? "unexpected" : "missing") }
+                    else if rx[i].has("circle") { nums("\(q).circle", mx[i]["circle"], rx[i]["circle"], 1e-3) }
                 }
             }
             if rb["aabb"].isNull || mb["aabb"].isNull { exact("\(p).bounds.aabb", mb["aabb"], rb["aabb"]) }
@@ -284,16 +288,26 @@ private func runCase(_ doc: OpenBoneDocument, _ c: JSON, queries: JSON?, others:
     rec.queries = queries
     rec.others = others
     defer { boundsErrors = rec.boundsErrors }
-    let machine = kind == "stateMachine"
-    if !machine, let skin = c["skin"].string { try inst.setSkin(skin) }
+    let restore = kind == "restore"
+    let machine = kind == "stateMachine" || (restore && c["state"].has("stateMachine"))
+    if !machine && !restore, let skin = c["skin"].string { try inst.setSkin(skin) }
     if kind == "animation" { try inst.play(c["animation"].string ?? "", loop: true) }
-    if machine { try inst.useStateMachine(c["stateMachine"].string) }
+    if kind == "stateMachine" { try inst.useStateMachine(c["stateMachine"].string) }
     rec.attach(inst)
     var out: [JSON] = []
-    inst.advance(0)
-    out.append(rec.sample(inst, t: 0, machine: machine))
+    var first = 1
+    if restore {
+        // Put back the reference's snapshot (saved at `at`) and sample right away, with no advance.
+        try inst.restoreState(c["state"].jsonText)
+        let mid = Int((c["at"].double ?? 0) / dt + 0.5)
+        out.append(rec.sample(inst, t: Double(mid) * dt, machine: machine))
+        first = mid + 1
+    } else {
+        inst.advance(0)
+        out.append(rec.sample(inst, t: 0, machine: machine))
+    }
     let actions = c["actions"].array
-    for i in 1 ... max(steps, 1) where steps > 0 {
+    for i in first ... max(steps, first) where steps >= first {
         let t = Double(i - 1) * dt
         for a in actions where abs((a["t"].double ?? -1) - t) <= dt / 2 {
             do {
@@ -326,8 +340,8 @@ final class ConformanceTests: XCTestCase {
     static let files = [
         "atlas-knight", "atlas-polygons", "atlas-walker", "bounds", "clipping", "constraints", "dynamics", "easedMix", "example-button",
         "example-campfire", "example-crash", "example-fox", "example-knight", "example-robot", "example-rocket",
-        "example-tail", "example-walker", "example-windswept", "interactive", "layers", "mapping", "meshes", "mixing", "paths", "rigging",
-        "skinsAndFades", "transforms", "vertexColors",
+        "example-tail", "example-walker", "example-windswept", "foldersAndCircles", "interactive", "layers", "mapping", "meshes", "mixing",
+        "nested", "paths", "rigging", "skinsAndFades", "transforms", "vertexColors",
     ]
 
     func testEveryFileIsListed() throws {
@@ -399,11 +413,13 @@ final class ConformanceTests: XCTestCase {
     func testExampleTail() throws { try run("example-tail") }
     func testExampleWalker() throws { try run("example-walker") }
     func testExampleWindswept() throws { try run("example-windswept") }
+    func testFoldersAndCircles() throws { try run("foldersAndCircles") }
     func testInteractive() throws { try run("interactive") }
     func testLayers() throws { try run("layers") }
     func testMapping() throws { try run("mapping") }
     func testMeshes() throws { try run("meshes") }
     func testMixing() throws { try run("mixing") }
+    func testNested() throws { try run("nested") }
     func testPaths() throws { try run("paths") }
     func testRigging() throws { try run("rigging") }
     func testSkinsAndFades() throws { try run("skinsAndFades") }

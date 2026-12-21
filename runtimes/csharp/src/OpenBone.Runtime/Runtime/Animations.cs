@@ -188,6 +188,8 @@ namespace OpenBone
             double own = chain != null ? full * chain.Weight : full;
             // Sequences follow the dominant animation's time.
             if (own >= 0.5 || sk.AnimationTime == null) sk.AnimationTime = time;
+            // Draw order folders apply after the skeleton-wide draw order, which would otherwise replace them.
+            List<(List<string> Slots, string[] Order)> folders = null;
             foreach (var tl in timelines)
             {
                 if (tl.Keys.Count == 0) continue;
@@ -315,6 +317,13 @@ namespace OpenBone
                         {
                             if (alpha < 0.5) break;
                             var order = SampleStep(tl.Keys, time) as string[] ?? new string[0];
+                            if (tl.Slots != null)
+                            {
+                                (folders ??= new List<(List<string>, string[])>()).Add((tl.Slots, order));
+                                break;
+                            }
+                            // Like Spine: slots the key doesn't list keep their setup places; the listed ones fill the
+                            // other places, back to front in the key's order.
                             var listed = new List<Slot>();
                             foreach (var id in order) { var s = sk.SlotById(id); if (s != null) listed.Add(s); }
                             var placed = new HashSet<Slot>(listed);
@@ -329,6 +338,41 @@ namespace OpenBone
                         }
                 }
             }
+            if (folders != null) foreach (var f in folders) ApplyFolderOrder(sk, f.Slots, f.Order);
+        }
+
+        /// <summary>
+        /// A draw order folder key (§5.1): the folder's slots keep the places they hold in the draw order now, and are
+        /// reordered among those places by the skeleton-wide rule (unlisted slots keep their setup place within the
+        /// folder, the listed ones fill the rest in the key's order).
+        /// </summary>
+        public static void ApplyFolderOrder(Skeleton sk, IList<string> slots, IList<string> order)
+        {
+            var inFolder = new HashSet<string>();
+            foreach (var id in slots) if (id != null) inFolder.Add(id);
+            var places = new List<int>();
+            for (int i = 0; i < sk.DrawOrder.Count; i++) if (sk.DrawOrder[i].Data.Id != null && inFolder.Contains(sk.DrawOrder[i].Data.Id)) places.Add(i);
+            if (places.Count < 2) return;
+            // The folder's slots in setup (document) order.
+            var setup = new Dictionary<Slot, int>();
+            for (int i = 0; i < sk.Slots.Count; i++) setup[sk.Slots[i]] = i;
+            var members = new List<Slot>();
+            foreach (var p in places) members.Add(sk.DrawOrder[p]);
+            members.Sort((a, b) => setup[a].CompareTo(setup[b]));
+            var listed = new List<Slot>();
+            foreach (var id in order)
+            {
+                var slot = sk.SlotById(id);
+                if (slot != null && inFolder.Contains(id) && !listed.Contains(slot)) listed.Add(slot);
+            }
+            var placed = new HashSet<Slot>(listed);
+            var outArr = new Slot[members.Count];
+            for (int i = 0; i < members.Count; i++) outArr[i] = placed.Contains(members[i]) ? null : members[i];
+            int next = 0;
+            for (int i = 0; i < outArr.Length && next < listed.Count; i++) if (outArr[i] == null) outArr[i] = listed[next++];
+            var drawOrder = new List<Slot>(sk.DrawOrder);
+            for (int i = 0; i < places.Count; i++) drawOrder[places[i]] = outArr[i];
+            sk.DrawOrder = drawOrder;
         }
 
         /// <summary>Event keys crossed when total time moves from prev (exclusive) to next (inclusive) (§5.2).</summary>

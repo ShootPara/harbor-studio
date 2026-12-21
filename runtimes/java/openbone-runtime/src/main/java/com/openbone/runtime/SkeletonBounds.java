@@ -15,19 +15,34 @@ import java.util.List;
  * <p>When nothing is active the overall box is all zeros and every query returns nothing.
  */
 public final class SkeletonBounds {
-  /** One active bounding box: the world polygon of a slot's current bounding-box attachment. */
+  /** One active bounding box: the world polygon (or circle) of a slot's current bounding-box attachment. */
   public static final class Box {
     public final Slot slot;
     /** Attachment name. */
     public final String attachment;
-    /** World x,y pairs (float32 values held in doubles). */
+    /** World x,y pairs (float32 values held in doubles). Empty for a circle. */
     public final double[] vertices;
+    /** A bounding circle: world centre x, y and radius; null for a polygon. */
+    public final double[] circle;
     public final double minX, minY, maxX, maxY;
+
+    /** A circle box. */
+    Box(Slot slot, String attachment, double cx, double cy, double r) {
+      this.slot = slot;
+      this.attachment = attachment;
+      this.vertices = new double[0];
+      this.circle = new double[] {cx, cy, r};
+      minX = cx - r;
+      minY = cy - r;
+      maxX = cx + r;
+      maxY = cy + r;
+    }
 
     Box(Slot slot, String attachment, double[] vertices) {
       this.slot = slot;
       this.attachment = attachment;
       this.vertices = vertices;
+      this.circle = null;
       double x0 = Double.POSITIVE_INFINITY, y0 = Double.POSITIVE_INFINITY, x1 = Double.NEGATIVE_INFINITY, y1 = Double.NEGATIVE_INFINITY;
       for (int i = 0; i + 1 < vertices.length; i += 2) {
         x0 = Math.min(x0, vertices[i]);
@@ -79,8 +94,17 @@ public final class SkeletonBounds {
     for (Slot slot : skeleton.drawOrder) {
       if (!slot.bone.active) continue;
       Attachment att = skeleton.getAttachment(slot);
-      if (!(att instanceof BoundingBoxAttachment) || ((BoundingBoxAttachment) att).vertices.length < 6) continue;
-      Box box = new Box(slot, att.name, skeleton.attachmentWorldVertices(slot, att));
+      if (!(att instanceof BoundingBoxAttachment)) continue;
+      BoundingBoxAttachment bb = (BoundingBoxAttachment) att;
+      Box box;
+      if (bb.circle != null) {
+        if (!(bb.circle.radius > 0)) continue;
+        double[] c = skeleton.boundingCircle(slot, bb);
+        box = new Box(slot, att.name, c[0], c[1], c[2]);
+      } else {
+        if (bb.vertices.length < 6) continue;
+        box = new Box(slot, att.name, skeleton.attachmentWorldVertices(slot, att));
+      }
       x0 = Math.min(x0, box.minX);
       y0 = Math.min(y0, box.minY);
       x1 = Math.max(x1, box.maxX);
@@ -152,7 +176,33 @@ public final class SkeletonBounds {
   }
 
   private static boolean boxContains(Box b, double x, double y) {
-    return x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY && MathUtil.pointInPolygon(x, y, b.vertices);
+    if (!(x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY)) return false;
+    if (b.circle != null) return circleContains(b.circle, x, y);
+    return MathUtil.pointInPolygon(x, y, b.vertices);
+  }
+
+  private static boolean circleContains(double[] c, double x, double y) {
+    double dx = x - c[0], dy = y - c[1];
+    return dx * dx + dy * dy <= c[2] * c[2];
+  }
+
+  /** Squared distance from (px, py) to the closed segment p1-p2. */
+  public static double segmentDistanceSq(double px, double py, double x1, double y1, double x2, double y2) {
+    double dx = x2 - x1, dy = y2 - y1;
+    double len = dx * dx + dy * dy;
+    double t = len > 0 ? ((px - x1) * dx + (py - y1) * dy) / len : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    double ex = x1 + dx * t - px, ey = y1 + dy * t - py;
+    return ex * ex + ey * ey;
+  }
+
+  /** A circle and a polygon overlap: the centre is inside, or some edge comes within the radius. */
+  private static boolean circlePolygon(double[] c, double[] v) {
+    if (MathUtil.pointInPolygon(c[0], c[1], v)) return true;
+    double r2 = c[2] * c[2];
+    int n = v.length;
+    for (int i = 0, j = n - 2; i < n; j = i, i += 2) if (segmentDistanceSq(c[0], c[1], v[j], v[j + 1], v[i], v[i + 1]) <= r2) return true;
+    return false;
   }
 
   private static boolean edgeCrosses(double[] v, double x1, double y1, double x2, double y2) {
@@ -163,11 +213,18 @@ public final class SkeletonBounds {
 
   private static boolean boxSegment(Box b, double x1, double y1, double x2, double y2) {
     if (Math.max(x1, x2) < b.minX || Math.min(x1, x2) > b.maxX || Math.max(y1, y2) < b.minY || Math.min(y1, y2) > b.maxY) return false;
+    if (b.circle != null) return segmentDistanceSq(b.circle[0], b.circle[1], x1, y1, x2, y2) <= b.circle[2] * b.circle[2];
     return edgeCrosses(b.vertices, x1, y1, x2, y2) || MathUtil.pointInPolygon(x1, y1, b.vertices);
   }
 
   private static boolean polygonsOverlap(Box a, Box b) {
     if (a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY) return false;
+    if (a.circle != null && b.circle != null) {
+      double dx = a.circle[0] - b.circle[0], dy = a.circle[1] - b.circle[1], r = a.circle[2] + b.circle[2];
+      return dx * dx + dy * dy <= r * r;
+    }
+    if (a.circle != null) return circlePolygon(a.circle, b.vertices);
+    if (b.circle != null) return circlePolygon(b.circle, a.vertices);
     double[] v = a.vertices;
     int n = v.length;
     for (int i = 0, j = n - 2; i < n; j = i, i += 2) if (edgeCrosses(b.vertices, v[j], v[j + 1], v[i], v[i + 1])) return true;

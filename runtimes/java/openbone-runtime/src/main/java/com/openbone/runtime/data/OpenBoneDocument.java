@@ -7,6 +7,8 @@ import java.util.List;
 public class OpenBoneDocument {
   public String format = "openbone";
   public int version = 1;
+  /** Features the file needs (version 2; see {@link Requirements}). */
+  public final List<String> requires = new ArrayList<>();
   public String name = "";
   public double width, height, originX, originY;
   public String background;
@@ -93,6 +95,32 @@ public class OpenBoneDocument {
   public StateMachineData findStateMachine(String ref) {
     for (StateMachineData s : stateMachines) if (s.name.equals(ref) || s.id.equals(ref)) return s;
     return null;
+  }
+
+  /**
+   * Atlas per skin: the atlas pages a game needs to show these skins (names or ids; null, unknown names and the default
+   * skin add nothing): every shared page and the pages of the given skins, in file order. Without per-skin pages that is
+   * every page.
+   */
+  public java.util.List<AtlasData.Page> atlasPagesForSkins(java.util.Collection<String> skins) {
+    java.util.Set<String> want = new java.util.HashSet<>();
+    if (skins != null)
+      for (String ref : skins) {
+        if (ref == null) continue;
+        for (SkinData k : skeleton.skins)
+          if (k.id.equals(ref) || k.name.equals(ref)) {
+            want.add(k.id);
+            break;
+          }
+      }
+    java.util.List<AtlasData.Page> out = new java.util.ArrayList<>();
+    if (atlas != null) for (AtlasData.Page p : atlas.pages) if (p.skin == null || want.contains(p.skin)) out.add(p);
+    return out;
+  }
+
+  /** {@link #atlasPagesForSkins(java.util.Collection)} for skins given inline. */
+  public java.util.List<AtlasData.Page> atlasPagesForSkins(String... skins) {
+    return atlasPagesForSkins(skins == null ? null : java.util.Arrays.asList(skins));
   }
 
   /** The default skin (the first one, whatever its name). */

@@ -40,7 +40,7 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    set_keys {animation:"walk", target:"bone", id:"thigh", property:"rotation", keys:[{time:0,value:-20},{time:0.5,value:20,curve:"easeInOut"},{time:1,value:-20}]}
    Properties: bone rotation|x|y|scaleX|scaleY|shearX|shearY|inherit (stepped string: normal|onlyTranslation|noRotation|noScale), slot color ("#rrggbbaa") | dark (two-colour tint "#rrggbb") | attachment (name or null),
    ik mix|softness, transform mix|mixRotate|mixTranslate|mixScale|mixShear, path position|spacing|mixRotate|mixX|mixY,
-   physics mix|inertia|strength|damping|mass|gravity|wind, deform offsets (mesh or path), sequence frame (with attachment), drawOrder, skin (target "skin", value a skin name or null = the game's skin). Attachment keys take fade (seconds) to fade from the previous attachment. Curves: linear, stepped, easeIn, easeOut, easeInOut, backOut or [cx1,cy1,cx2,cy2].
+   physics mix|inertia|strength|damping|mass|gravity|wind, deform offsets (mesh or path), sequence frame (with attachment), drawOrder (id "skeleton", or a slot folder name to reorder only that folder's slots), skin (target "skin", value a skin name or null = the game's skin). Attachment keys take fade (seconds) to fade from the previous attachment. Curves: linear, stepped, easeIn, easeOut, easeInOut, backOut or [cx1,cy1,cx2,cy2].
    set_keys merges into the timeline; pass replace:true to set the whole timeline (e.g. when redoing a motion path).
    Loop cleanly by making the last key equal the first. add_event_key fires events (footsteps, sounds).
    From a video of a person: animate_from_video {path} (the editor must be open and connected: it tracks the body)
@@ -49,13 +49,19 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    rootMotion "inPlace" for a cycle). saveTrack keeps the tracking; animate_from_pose_track maps it again without the editor.
    Another rig's animations: retarget_animations {document: "other.obone", animations} (bones matched by name, then
    body part; moves scaled by the rigs' size ratio). Reusable poses: save_pose {name, bones?, animation?, time?}, then
-   apply_pose {pose, animation, time} keys it (mix < 1 for in-betweens).
+   apply_pose {pose, animation, time} keys it (mix < 1 for in-betweens; mirror {sides} applies it mirrored).
+   Mirror: mirror_keys {animation, sides:"swap"|"leftToRight"|"rightToLeft", flip} pairs bones by name (armL/armR,
+   left_leg/right_leg, frontHand/backHand); flip:true reflects for front views, false copies for side views; time mirrors
+   one pose; offset (e.g. half a walk cycle) shifts the copied keys.
+   A prop with its own animation: add_nested_skeleton {document:"prop.obone", name, slot, animation, speed?, loop?, scale?}
+   merges that project in (parts named "name/…") and plays its animation on its own clock while the slot has an
+   attachment; update_nested_skeleton changes what it plays, delete_nested_skeleton removes it.
 7. Interactivity (Rive-style): create_state_machine → add_input (bool/number/trigger) → add_state {animation}
    (first state = entry) → add_transition {from, to, conditions:[{input, op, value}], duration, curve, exitTime} (curve eases the cross-fade: "easeInOut" etc.).
    Transition with no conditions waits for the source animation to finish (exitTime 1).
    from:"@any" fires from any state. blend1d states blend animations by a number input.
    add_layer {name, blend:"add"} runs alongside and adds its bone changes on top (breathing or recoil over any walk).
-   Pointer: add_bounding_box on a slot, then add_listener {slot, event:"click"|"down"|"up"|"enter"|"exit"|"move", actions:[...]}.
+   Pointer: add_bounding_box on a slot (radius:r makes a hit circle), then add_listener {slot, event:"click"|"down"|"up"|"enter"|"exit"|"move", actions:[...]}.
    Staged flows: add_state {..., loop:false, onComplete:"next"} plays once then moves on (its own transitions can still interrupt).
    Live data: add_input {type:"string"} or number inputs; add_text {slot, text:"{multiplier:0.00}x", size, weight, color, outline}
    shows inputs (number patterns: 0.00, #,##0, +0, 0%); add_binding {input, target:"bone"|"slot"|"ik"|..., object, property,

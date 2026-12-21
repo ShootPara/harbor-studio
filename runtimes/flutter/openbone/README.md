@@ -93,9 +93,16 @@ the textures a renderer needs. `OpenBoneInstance` adds `setSkin`, `setTransform`
 `findBone`, `findSlot`, `drawList()`, `bounds` and `boundingBoxes()`. Failures throw `OpenBoneException` with the
 runtime's message.
 
+Playback state (docs/runtime-spec.md §13): `inst.saveState()` returns JSON (animation tracks or state machine,
+physics, particles, skin, placement; the same format in every OpenBone runtime), `restoreState(json)` puts it back and
+`clone()` copies an instance at the same point. Atlas per skin: `OpenBoneTexture.skin` and
+`doc.atlasPagesForSkins(['red'])` (the shared pages plus those skins' pages). Nested skeletons (spec §7.6):
+`inst.setNestedAnimation('flag', 'wave', restart: true)` (null holds the setup pose), `nestedTime` / `setNestedTime`.
+Version 2 documents load; one that requires a feature the runtime lacks throws `OpenBoneException` naming it.
+
 `inst.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (like Spine's SkeletonBounds;
 docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world `vertices` as a
-`Float32List`, own min/max) for every slot in draw order whose bone is active and whose current attachment is a bounding
+`Float32List`, own min/max, and `circle` (centre and radius) for a bounding circle, which has no vertices) for every slot in draw order whose bone is active and whose current attachment is a bounding
 box, and `aabb` (null with no box). Queries in skeleton space: `aabbContainsPoint`, `aabbIntersects`, `containsPoint` /
 `containsPointAll`, `intersectsSegment` / `intersectsSegmentAll`, and `intersectsBounds(other)` → `(mine, theirs)?`
 between two snapshots (for example two characters). Call `update(inst)` or take a new snapshot after the pose changes;

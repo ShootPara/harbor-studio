@@ -69,6 +69,17 @@ public class Hero : MonoBehaviour
 Pointer listeners work through the **EventSystem** (the default): the scene needs an EventSystem and the camera a
 **Physics 2D Raycaster**; a `BoxCollider2D` is added at start if the object has none.
 
+### Root motion
+
+Tick **Root Motion** and a walk cycle moves the GameObject across the level: the translation the animations key on the
+root bone (or **Root Motion Bone**) goes to the transform, and the bone stays in place. **Root Motion Y** is off by
+default, so a walk's bob stays in the pose. To drive a `Rigidbody2D` instead, untick **Root Motion Moves Transform**
+and use the event:
+
+```csharp
+machine.RootMotionMoved += (_, delta) => body.MovePosition(body.position + (Vector2)delta);
+```
+
 <Aside type="tip">
   Only need pre-rendered frames? The Export dialog's **Unity** engine pack makes a sprite sheet and an editor script
   that creates Animation clips. See [Exporting](/guides/exporting/#engine-packs).

@@ -102,6 +102,74 @@ void main() {
     expect(() => doc.createInstance().setSkin('nope'), throwsA(isA<OpenBoneException>()));
   });
 
+  test('version check names the missing features', () {
+    String? message(String json) {
+      try {
+        OpenBoneDocument.bytes(Uint8List.fromList(json.codeUnits)).dispose();
+        return null;
+      } on OpenBoneException catch (e) {
+        return e.message;
+      }
+    }
+
+    expect(message('{"format":"openbone","version":3}'),
+        'This OpenBone runtime is too old for this file (format version 3; it reads up to 2). Update the OpenBone runtime.');
+    expect(message('{"format":"openbone","version":2,"requires":["skinKeys","hologram",1,"warp"]}'),
+        'This OpenBone runtime is too old for this file: it uses hologram, warp. Update the OpenBone runtime.');
+  });
+
+  test('nested skeletons: show/hide, clocks, setNestedAnimation, state', () {
+    final d = OpenBoneDocument.file('$repoRoot/conformance/fixtures/nested.obone');
+    final inst = d.createInstance();
+    bool shown(String slot) => inst.drawList().items.any((it) => it.slot == slot);
+    expect(inst.nestedTime('flag'), closeTo(0.2, 1e-9));
+    inst.play('march');
+    inst.advance(0);
+    expect(shown('flag/cloth') && shown('banner/cloth'), isTrue);
+    for (var i = 0; i < 8; i++) {
+      inst.advance(0.1); // t = 0.8: the banner's host slot is keyed off
+    }
+    expect(shown('banner/cloth'), isFalse);
+    expect(shown('banner/star/star'), isFalse);
+    expect(shown('flag/cloth'), isTrue);
+    expect(inst.nestedTime('flag'), closeTo(0.2 + 0.8 * 1.5, 1e-9));
+    inst.setNestedAnimation('flag', 'rest');
+    expect(inst.nestedTime('flag'), 0);
+    inst.setNestedTime('flag', 0.3);
+    inst.setNestedAnimation('flag', null, restart: false);
+    expect(inst.nestedTime('flag'), 0.3);
+    expect(
+        () => inst.setNestedAnimation('flag', 'march'),
+        throwsA(isA<OpenBoneException>()
+            .having((e) => e.message, 'message', '"march" is not an animation of the nested skeleton "flag"')));
+    expect(() => inst.nestedTime('nope'), throwsA(isA<OpenBoneException>()));
+    final state = inst.saveState();
+    final copy = d.createInstance()..restoreState(state);
+    expect(copy.nestedTime('flag'), 0.3);
+    copy.dispose();
+    inst.dispose();
+    d.dispose();
+  });
+
+  test('bounding circles', () {
+    final d = OpenBoneDocument.file('$repoRoot/conformance/fixtures/foldersAndCircles.obone');
+    final inst = d.createInstance()..advance(0);
+    final b = inst.boundingBoxes();
+    final circles = b.boxes.where((x) => x.circle != null).toList();
+    expect(circles.length, 3);
+    expect(b.boxes.length, 4);
+    for (final box in circles) {
+      final c = box.circle!;
+      expect(box.vertices, isEmpty);
+      expect(box.minX, closeTo(c.x - c.radius, 1e-9));
+      expect(b.containsPointAll(c.x, c.y + c.radius * 0.99).map((x) => x.index), contains(box.index));
+      expect(b.containsPointAll(c.x + c.radius * 0.75, c.y + c.radius * 0.75).map((x) => x.index), isNot(contains(box.index)));
+    }
+    b.dispose();
+    inst.dispose();
+    d.dispose();
+  });
+
   test('textureFilter and atlas sampling', () {
     OpenBoneDocument load(String extra, [String atlas = '']) => OpenBoneDocument.bytes(Uint8List.fromList(
         ('{"format":"openbone","version":1,"name":"t","width":8,"height":8,"originX":0,"originY":0,"background":null,"fps":30$extra,'
@@ -129,5 +197,72 @@ void main() {
     for (final d in [smooth, pixel, own]) {
       d.dispose();
     }
+  });
+
+  group('playback state', () {
+    List<double> frame(OpenBoneInstance inst) => [
+          for (final b in inst.bones) ...[b.a, b.b, b.c, b.d, b.x, b.y],
+          for (final it in inst.drawList().items) ...[it.vertices.length.toDouble(), ...it.vertices],
+        ];
+
+    for (final (path, machine) in [('conformance/fixtures/dynamics.obone', null), ('examples/windswept.obone', 'scene')]) {
+      test('save, restore and clone give the same frames: $path', () {
+        final d = OpenBoneDocument.file('$repoRoot/$path');
+        final a = d.createInstance(scripts: false);
+        if (machine != null) {
+          a.useStateMachine(machine);
+        } else {
+          a.play(d.animations.first.name);
+        }
+        a.advance(0);
+        for (var i = 0; i < 40; i++) {
+          a.advance(1 / 60);
+        }
+        final saved = a.saveState();
+        final b = d.createInstance(scripts: false)..restoreState(saved);
+        expect(frame(b), frame(a));
+        // JSON round trip: the restored instance saves the same snapshot.
+        expect(b.saveState(), saved);
+        expect(b.stateMachine == null, machine == null);
+        final c = a.clone();
+        for (var i = 0; i < 60; i++) {
+          a.advance(1 / 60);
+          b.advance(1 / 60);
+          c.advance(1 / 60);
+          expect(frame(b), frame(a), reason: 'frame $i');
+          expect(frame(c), frame(a), reason: 'frame $i (clone)');
+        }
+        for (final x in [a, b, c]) {
+          x.dispose();
+        }
+        d.dispose();
+      });
+    }
+
+    test('rejects other formats and newer versions', () {
+      final inst = doc.createInstance(scripts: false);
+      expect(() => inst.restoreState('{"format":"openbone-playback","version":2,"skeleton":{}}'),
+          throwsA(isA<OpenBoneException>().having((e) => e.message, 'message', contains('needs a newer runtime'))));
+      expect(() => inst.restoreState('{"format":"x","version":1,"skeleton":{}}'),
+          throwsA(isA<OpenBoneException>().having((e) => e.message, 'message', contains('Not an OpenBone playback state'))));
+      inst.dispose();
+    });
+
+    test('atlas pages for skins', () {
+      const json = '{"format":"openbone","version":1,"name":"a","width":10,"height":10,"images":[],'
+          '"skeleton":{"bones":[],"slots":[],"skins":[{"id":"sk_d","name":"default","attachments":{}},'
+          '{"id":"sk_r","name":"red","attachments":{}},{"id":"sk_b","name":"blue","attachments":{}}]},"animations":[],"stateMachines":[],'
+          '"atlas":{"perSkin":true,"pages":[{"id":"p0","name":"1","src":"a.png","width":8,"height":8},'
+          '{"id":"p1","name":"2","src":"b.png","width":8,"height":8,"skin":"sk_r"},'
+          '{"id":"p2","name":"3","src":"c.png","width":8,"height":8,"skin":"sk_b"}],"regions":[]}}';
+      final d = OpenBoneDocument.bytes(Uint8List.fromList(json.codeUnits));
+      expect([for (final t in d.textures) if (t.isAtlasPage) t.skin], [null, 'sk_r', 'sk_b']);
+      List<String> ids(List<String?> skins) => [for (final t in d.atlasPagesForSkins(skins)) t.id];
+      expect(ids([]), ['p0']);
+      expect(ids([null, 'nope', 'default']), ['p0']);
+      expect(ids(['blue']), ['p0', 'p2']);
+      expect(ids(['sk_b', 'red']), ['p0', 'p1', 'p2']);
+      d.dispose();
+    });
   });
 }

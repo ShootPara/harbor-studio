@@ -49,10 +49,14 @@ public final class OpenBoneInstance {
 
     /// - Parameter scripts: run the document's scripts in the embedded QuickJS sandbox (ignored when the package
     ///   was built without QuickJS, see `OpenBoneRuntime.hasScripts`).
-    public init(document: OpenBoneDocument, scripts: Bool = true) throws {
+    public convenience init(document: OpenBoneDocument, scripts: Bool = true) throws {
         guard let h = ob_instance_create(document.handle, scripts ? OB_INSTANCE_SCRIPTS : 0) else {
             throw OpenBoneError.last("cannot create instance")
         }
+        self.init(document: document, handle: h)
+    }
+
+    private init(document: OpenBoneDocument, handle h: OpaquePointer) {
         self.document = document
         handle = h
         let user = Unmanaged.passUnretained(callbacks).toOpaque()
@@ -225,10 +229,58 @@ public final class OpenBoneInstance {
         try check(r, "cannot set text of \(slot)")
     }
 
+    // MARK: Nested skeletons
+
+    /// Plays another of a nested skeleton's animations (docs/runtime-spec.md §7.6): `nested` is its name or id,
+    /// `animation` an id, the full name or the name without the `nested/` prefix, or nil to hold its setup pose.
+    /// With `restart` its clock goes back to 0.
+    public func setNestedAnimation(_ nested: String, _ animation: String?, restart: Bool = true) throws {
+        let r = nested.withCString { n in
+            animation.map { a in a.withCString { ob_instance_set_nested_animation(handle, n, $0, restart ? 1 : 0) } }
+                ?? ob_instance_set_nested_animation(handle, n, nil, restart ? 1 : 0)
+        }
+        try check(r, "cannot set the animation of nested skeleton \(nested)")
+    }
+
+    /// A nested skeleton's clock in seconds.
+    public func nestedTime(_ nested: String) throws -> Double {
+        var t = 0.0
+        try check(nested.withCString { ob_instance_get_nested_time(handle, $0, &t) }, "no nested skeleton \(nested)")
+        return t
+    }
+
+    /// Sets a nested skeleton's clock (seconds), e.g. 0 to play its animation from the start again.
+    public func setNestedTime(_ nested: String, _ time: Double) throws {
+        try check(nested.withCString { ob_instance_set_nested_time(handle, $0, time) }, "no nested skeleton \(nested)")
+    }
+
     // MARK: Time
 
     /// Steps time by `dt` seconds and poses the skeleton (fires callbacks). `advance(0)` poses without moving time.
     public func advance(_ dt: Double) { ob_instance_advance(handle, dt) }
+
+    // MARK: Playback state
+
+    /// A snapshot of the playback (docs/runtime-spec.md §13): the animation tracks or the state machine, physics,
+    /// particles, skin and placement, as JSON text. The same format in every OpenBone runtime: store it in a save
+    /// game or send it over the network, and `restoreState` it here or in an instance of the same document anywhere.
+    public func saveState() throws -> String {
+        guard let s = ob_instance_save_state(handle) else { throw OpenBoneError.last("cannot save the playback state") }
+        return String(cString: s)
+    }
+
+    /// Puts back a snapshot from `saveState` and poses the skeleton from it (no advance). A state machine snapshot
+    /// starts that machine (its scripts start again); an animation snapshot stops any state machine. No sounds start.
+    /// Throws for something that isn't a playback state or needs a newer runtime.
+    public func restoreState(_ json: String) throws {
+        try check(json.withCString { ob_instance_restore_state(handle, $0) }, "cannot restore the playback state")
+    }
+
+    /// A second instance of the same document at exactly the same point of its playback. Callbacks are not copied.
+    public func clone() throws -> OpenBoneInstance {
+        guard let h = ob_instance_clone(handle) else { throw OpenBoneError.last("cannot clone the instance") }
+        return OpenBoneInstance(document: document, handle: h)
+    }
 
     // MARK: Pose
 

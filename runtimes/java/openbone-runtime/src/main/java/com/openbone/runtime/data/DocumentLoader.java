@@ -16,7 +16,8 @@ import java.util.Map;
 public final class DocumentLoader {
   private DocumentLoader() {}
 
-  public static final int FORMAT_VERSION = 1;
+  /** The highest document format version this runtime reads (see {@link Requirements}). */
+  public static final int FORMAT_VERSION = Requirements.MAX_VERSION;
 
   /** Load from file bytes, whichever format they are in. */
   public static OpenBoneDocument load(byte[] bytes) {
@@ -35,9 +36,10 @@ public final class DocumentLoader {
     Map<String, Object> m = (Map<String, Object>) tree;
     if (!"openbone".equals(m.get("format"))) throw new IllegalArgumentException("Not an OpenBone document (missing format: \"openbone\")");
     double version = num(m, "version", 1);
-    if (version > FORMAT_VERSION) throw new IllegalArgumentException("Document version " + JsNum.toString(version) + " is newer than supported " + FORMAT_VERSION);
+    Requirements.check(m.get("version"), m.get("requires"));
     OpenBoneDocument d = new OpenBoneDocument();
     d.version = (int) version;
+    if (m.get("requires") instanceof List) for (Object f : (List<?>) m.get("requires")) if (f instanceof String) d.requires.add((String) f);
     d.name = str(m, "name", "");
     d.width = num(m, "width", 0);
     d.height = num(m, "height", 0);
@@ -102,6 +104,7 @@ public final class DocumentLoader {
       p.src = str(x, "src", "");
       p.width = num(x, "width", 0);
       p.height = num(x, "height", 0);
+      p.skin = x.get("skin") instanceof String ? (String) x.get("skin") : null;
       a.pages.add(p);
     }
     for (Map<String, Object> x : maps(m.get("regions"))) {
@@ -134,6 +137,7 @@ public final class DocumentLoader {
     a.premultipliedAlpha = bool(m, "premultipliedAlpha", false);
     a.stripWhitespace = bool(m, "stripWhitespace", false);
     a.polygons = bool(m, "polygons", false);
+    a.perSkin = bool(m, "perSkin", false);
     a.filterMin = str(m, "filterMin", null);
     a.filterMag = str(m, "filterMag", null);
     a.wrapX = str(m, "wrapX", null);
@@ -285,6 +289,22 @@ public final class DocumentLoader {
       sk.sliders.add(s);
     }
     sk.referenceScale = optNum(m, "referenceScale");
+    for (Map<String, Object> x : maps(m.get("nested"))) {
+      NestedSkeletonData n = new NestedSkeletonData();
+      n.id = str(x, "id", "");
+      n.name = str(x, "name", "");
+      n.slot = str(x, "slot", "");
+      n.root = str(x, "root", "");
+      n.bones.addAll(strs(x.get("bones")));
+      n.slots.addAll(strs(x.get("slots")));
+      n.constraints.addAll(strs(x.get("constraints")));
+      n.animations.addAll(strs(x.get("animations")));
+      n.animation = str(x, "animation", null);
+      n.loop = bool(x, "loop", true);
+      n.speed = num(x, "speed", 1);
+      n.offset = num(x, "offset", 0);
+      sk.nested.add(n);
+    }
   }
 
   private static void base(ConstraintData c, Map<String, Object> x) {
@@ -379,6 +399,10 @@ public final class DocumentLoader {
         BoundingBoxAttachment a = new BoundingBoxAttachment();
         a.vertices = numsOr(x.get("vertices"));
         a.weights = weights(x.get("weights"));
+        if (x.get("circle") instanceof Map) {
+          Map<String, Object> c = map(x.get("circle"));
+          a.circle = new BoundingBoxAttachment.Circle(num(c, "x", 0), num(c, "y", 0), num(c, "radius", 0));
+        }
         out = a;
         break;
       }
@@ -528,6 +552,8 @@ public final class DocumentLoader {
       tl.id = str(t, "id", "");
       tl.property = str(t, "property", "");
       tl.attachment = str(t, "attachment", null);
+      // A drawOrder timeline with a slot list is a draw order folder.
+      if (tl.target.equals("drawOrder") && t.get("slots") instanceof List) tl.slots = strs(t.get("slots")).toArray(new String[0]);
       List<Map<String, Object>> keys = maps(t.get("keys"));
       tl.keys = new Key[keys.size()];
       boolean forceStep = tl.target.equals("bone") && tl.property.equals("inherit");

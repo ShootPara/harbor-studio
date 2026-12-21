@@ -123,6 +123,7 @@ class Conformance {
 		if (files.length == 0)
 			throw "No expected files in " + dir;
 		var passed = 0, failed = 0, skipped = 0;
+		var restorePassed = 0, restoreFailed = 0, restoreSkipped = 0;
 		var failures:Array<String> = [];
 		var skips:Array<String> = [];
 		var t0 = Platform.now();
@@ -138,8 +139,11 @@ class Conformance {
 			for (c in cases) {
 				var cm:JObject = c;
 				var caseName:String = cm.get("name");
-				if (host == null && cm.get("kind") == "stateMachine" && needsScripts(doc, cm.get("stateMachine"))) {
+				var ck:String = cm.get("kind");
+				if (host == null && (ck == "stateMachine" || ck == "restore") && cm.get("stateMachine") != null && needsScripts(doc, cm.get("stateMachine"))) {
 					skipped++;
+					if (ck == "restore")
+						restoreSkipped++;
 					skips.push(name + " " + caseName);
 					continue;
 				}
@@ -147,10 +151,14 @@ class Conformance {
 					runCase(name, doc, host, cm, queries);
 					passed++;
 					filePass++;
+					if (ck == "restore")
+						restorePassed++;
 					if (verbose)
 						Platform.println("  ok   " + name + " " + caseName);
 				} catch (e:Dynamic) {
 					failed++;
+					if (ck == "restore")
+						restoreFailed++;
 					var msg = Std.string(e);
 					failures.push(msg);
 					Platform.println("  FAIL " + msg);
@@ -165,7 +173,8 @@ class Conformance {
 				Platform.println("  - " + s);
 		}
 		Platform.println("Haxe (" + Platform.target() + ") conformance: " + passed + "/" + total + " passed, " + skipped + " skipped, " + failed + " failed ("
-			+ Math.round((Platform.now() - t0) * 10) / 10 + " s)");
+			+ Math.round((Platform.now() - t0) * 10) / 10 + " s); restore cases: " + restorePassed + " passed, " + restoreSkipped + " skipped, "
+			+ restoreFailed + " failed");
 		Platform.exit(failed > 0 ? 1 : 0);
 	}
 
@@ -205,6 +214,33 @@ class Conformance {
 		var errors = new ErrorLog();
 		var machine:StateMachineInstance = null;
 		var actions:Array<JObject> = [];
+		if (kind == "restore") {
+			// A playback state the reference saved at `at`: restore it into a fresh instance, sample at once, step on.
+			var rec = new Recorder();
+			inst.addListener(rec);
+			inst.restoreState(c.get("state"));
+			machine = inst.stateMachine;
+			if (machine != null)
+				machine.addListener(errors);
+			if (c.get("actions") != null)
+				for (a in (c.get("actions") : Array<Dynamic>))
+					actions.push(a);
+			var mid = Math.round((c.get("at") : Float) / DT);
+			var si = 0;
+			compare(file + " " + name, mid * DT, inst, rec, samples[si++], queries);
+			for (i in mid + 1...steps + 1) {
+				runActions(inst, machine, actions, (i - 1) * DT);
+				inst.advance(DT);
+				if (i % SAMPLE_EVERY == 0)
+					compare(file + " " + name, i * DT, inst, rec, samples[si++], queries);
+			}
+			inst.dispose();
+			if (si != samples.length)
+				throw file + " " + name + ": produced " + si + " samples, expected " + samples.length;
+			if (errors.errors.length > 0)
+				throw file + " " + name + ": script errors " + errors.errors;
+			return;
+		}
 		if (kind == "stateMachine") {
 			machine = inst.useStateMachine(c.get("stateMachine"));
 			for (a in (c.get("actions") : Array<Dynamic>))
@@ -221,17 +257,7 @@ class Conformance {
 		inst.advance(0);
 		compare(file + " " + name, 0, inst, rec, samples[si++], queries);
 		for (i in 1...steps + 1) {
-			var t = (i - 1) * DT;
-			for (a in actions) {
-				if (Math.abs((a.get("t") : Float) - t) > DT / 2)
-					continue;
-				if (a.exists("fire"))
-					machine.fire(a.get("fire"));
-				else if (a.exists("input"))
-					machine.setInput(a.get("input"), a.get("value"));
-				else
-					inst.pointer(a.get("pointer"), a.get("x"), a.get("y"));
-			}
+			runActions(inst, machine, actions, (i - 1) * DT);
 			inst.advance(DT);
 			if (i % SAMPLE_EVERY == 0)
 				compare(file + " " + name, i * DT, inst, rec, samples[si++], queries);
@@ -241,6 +267,22 @@ class Conformance {
 			throw file + " " + name + ": produced " + si + " samples, expected " + samples.length;
 		if (errors.errors.length > 0)
 			throw file + " " + name + ": script errors " + errors.errors;
+	}
+
+	/** Apply the actions due at time t (within dt/2). */
+	static function runActions(inst:OpenBoneInstance, machine:StateMachineInstance, actions:Array<JObject>, t:Float):Void {
+		if (machine == null)
+			return;
+		for (a in actions) {
+			if (Math.abs((a.get("t") : Float) - t) > DT / 2)
+				continue;
+			if (a.exists("fire"))
+				machine.fire(a.get("fire"));
+			else if (a.exists("input"))
+				machine.setInput(a.get("input"), a.get("value"));
+			else
+				inst.pointer(a.get("pointer"), a.get("x"), a.get("y"));
+		}
 	}
 
 	static function compare(caseName:String, t:Float, inst:OpenBoneInstance, rec:Recorder, exp:JObject, queries:BoundsQueries):Void {
@@ -382,6 +424,10 @@ class Conformance {
 			eq(w + " slot", box.slot.data.name, o.get("slot"));
 			eq(w + " attachment", box.attachment, o.get("attachment"));
 			nums(w + " vertices", box.vertices, o.get("vertices"), TOL_VERT, -1);
+			if ((box.circle != null) != o.exists("circle"))
+				throw w + " circle presence: got " + (box.circle != null) + " expected " + o.exists("circle");
+			if (box.circle != null)
+				nums(w + " circle", box.circle, o.get("circle"), TOL_VERT, -1);
 		}
 		var ea:Array<Dynamic> = e.get("aabb");
 		if (ea == null) {

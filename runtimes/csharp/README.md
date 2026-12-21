@@ -7,7 +7,7 @@ and state-machine states, frame by frame, within the suite's tolerances.
 
 | Project | Target | What |
 |---|---|---|
-| `src/OpenBone.Runtime` | netstandard2.1, net8.0, net10.0 | Loading (`.obone` JSON and `.obonb` binary), skeleton, skins and skin bones, every attachment type, animations and mixing (`AnimationState`), IK / transform / path / physics constraints in custom order, reference scale, sliders, particles (same seeded RNG), sprite sequences, text templates, packed atlases (trimmed, rotated, polygon), the draw list (clipping, two-colour tint, blend modes), state machines (inputs, blend states, transitions, listeners, bindings), events and audio commands. No dependencies. |
+| `src/OpenBone.Runtime` | netstandard2.1, net8.0, net10.0 | Loading (`.obone` JSON and `.obonb` binary), skeleton, skins and skin bones, every attachment type, animations and mixing (`AnimationState`), IK / transform / path / physics constraints in custom order, reference scale, sliders, nested skeletons, draw order folders, bounding circles, the version / `requires` check, particles (same seeded RNG), sprite sequences, text templates, packed atlases (trimmed, rotated, polygon), the draw list (clipping, two-colour tint, blend modes), state machines (inputs, blend states, transitions, listeners, bindings), events and audio commands. No dependencies. |
 | `src/OpenBone.Scripting.Jint` | netstandard2.1, net8.0, net10.0 | Script host: state-machine scripts run in [Jint](https://github.com/sebastienros/jint) (BSD-2-Clause) with the same `ob` API, hooks and limits as the QuickJS host. |
 | `tests/OpenBone.Runtime.Tests` | net10.0 | xUnit: the conformance suite, `.obonb` decoding, JS number formatting, earcut. |
 | `unity/com.openbone.runtime` | Unity 2022.3+ | Unity package: importer, components, mesh generator, shader, audio bridge. See its [README](unity/com.openbone.runtime/README.md). |
@@ -75,12 +75,27 @@ foreach (var item in hero.DrawList())
 State machines: `sm.SetInput("speed", 0.5)`, `sm.Fire("jump")`, `hero.Pointer("down", x, y)` (skeleton space, y up),
 `sm.ActiveStates`, events `StateChanged`, `InputChanged`, `Error`, `Log`.
 
+Nested skeletons (a whole skeleton in a slot, on its own clock; shown while its host slot has an attachment):
+`hero.Skeleton.SetNestedAnimation("sword", "glow")` (name or id; the animation by id, full name or without the
+`sword/` prefix; `null` holds the setup pose; restarts its clock unless `restart: false`), `GetNestedTime` /
+`SetNestedTime`. Draw order folders (`drawOrder` timelines with `slots`) need nothing from you. Version 2 files list
+the features they use in `requires`; `DocumentLoader` refuses one naming a feature not in `DocumentLoader.KnownFeatures`
+("This OpenBone runtime is too old for this file: it uses …").
+
+Playback state (docs/runtime-spec.md §13): `var snap = hero.SaveState()` (a `JsonValue`, `snap.ToString()` for text: the
+tracks or state machine, physics, particles, skin and placement), `other.RestoreState(snap)` (or the JSON text, from any
+runtime) to carry on with the same frames, `hero.Clone()` for a copy at the same point. `Skeleton`, `AnimationState` and
+`StateMachineInstance` have their own `SaveState` / `RestoreState`. Atlas per skin: `doc.AtlasPagesForSkins("red")` lists
+the pages to load for those skins (shared pages plus the skins' own; `AtlasPage.Skin`).
+
 ### Bounding-box queries
 
 `Skeleton.BoundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (like Spine's SkeletonBounds;
 docs/runtime-spec.md §8.10): `Boxes` (each a `BoundingBoxPolygon` with `Slot`, `Attachment` name, world `Vertices`
 as float x,y pairs and its own `MinX`..`MaxY`) for every slot in draw order whose bone is active and whose current
-attachment is a bounding box, plus the overall `MinX`, `MinY`, `MaxX`, `MaxY` (all 0 with no box). Call
+attachment is a bounding box, plus the overall `MinX`, `MinY`, `MaxX`, `MaxY` (all 0 with no box). A bounding circle
+(`circle: {x, y, radius}`) is a box with empty `Vertices` and `Circle = [cx, cy, r]` in the world (radius scaled by
+√|det| of the bone); every query tests it exactly, as do listeners (`Skeleton.BoundingCircle(slot, att)`). Call
 `Update(skeleton)` on it, or take a new one, after the pose changes.
 
 ```csharp
@@ -95,6 +110,20 @@ var pair = bounds.IntersectsBounds(enemy.Skeleton.BoundingBoxes());   // (Mine, 
 Everything is in skeleton space (y up, the draw list's coordinates): convert engine positions first
 (`OpenBoneBehaviour.WorldToSkeleton` in Unity, `OpenBoneMonoGame.ScreenToSkeleton` in MonoGame). Bounding boxes may
 carry `weights` and deform keys and are posed like meshes and paths.
+
+### Root motion
+
+```csharp
+var rm = new RootMotion(instance.Skeleton, "hip") { Y = false };   // null bone = the first root bone
+instance.Skeleton.RootMotion = rm;
+instance.Advance(dt);
+var (dx, dy) = rm.TakeInSkeleton(instance.Skeleton);              // skeleton space, y up; Take() = bone parent space
+hero.Position += new Vector2((float)dx, (float)-dy);
+```
+
+The bone is held at its setup position on the axes taken, and the translation animations key on it comes out of
+`Take()` instead: each animation adds its own movement over the time step (loop wraps included), mixed in the order
+the tracks and state machine layers apply, at their weights. The Unity components expose it as **Root Motion**.
 
 ### Path constant speed
 

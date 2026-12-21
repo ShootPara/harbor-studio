@@ -267,6 +267,17 @@ typedef struct ob_texture_sampling {
   int wrap_x, wrap_y; /* ob_texture_wrap */
   int nearest;
 } ob_texture_sampling;
+/**
+ * Atlas per skin: the skin id of atlas page `index` (pages come first in ob_document_texture's order), or NULL for a
+ * shared page (or when `index` is not a page). A page with a skin holds only images that skin uses.
+ */
+OB_API const char* ob_document_atlas_page_skin(const ob_document* doc, int index);
+/**
+ * The atlas pages a game needs to show these skins (names or ids; NULL entries, unknown names and the default skin add
+ * nothing): every shared page and the pages of the given skins, in file order. Writes up to `capacity` texture indices
+ * (ob_document_texture) to `out` (may be NULL) and returns the full count, or -1 on bad arguments.
+ */
+OB_API int ob_document_atlas_pages_for_skins(const ob_document* doc, const char* const* skins, int skin_count, int* out, int capacity);
 /** Sampling of texture `index` (same order as ob_document_texture). */
 OB_API int ob_document_texture_sampling(const ob_document* doc, int index, ob_texture_sampling* out);
 /** 1 when the document's textureFilter is "nearest" (pixel art), else 0. */
@@ -311,6 +322,32 @@ OB_API int ob_instance_active_state(const ob_instance* inst, int layer, const ch
 /** Show fixed text (or a {template}) in a slot's text attachment; NULL restores the attachment's own text. */
 OB_API int ob_instance_set_text(ob_instance* inst, const char* slot, const char* text);
 
+/* ---------- Nested skeletons (docs/runtime-spec.md §7.6) ----------
+ * `nested` is the nested skeleton's name or id. Each returns 0 on failure (see ob_last_error), else 1. */
+
+/** Play another of the nested skeleton's animations (id, full name, or the name without the `nested/` prefix), or NULL
+ *  to hold its setup pose. With `restart` non-zero its clock goes back to 0. */
+OB_API int ob_instance_set_nested_animation(ob_instance* inst, const char* nested, const char* animation, int restart);
+/** The nested skeleton's clock in seconds. */
+OB_API int ob_instance_get_nested_time(const ob_instance* inst, const char* nested, double* out);
+OB_API int ob_instance_set_nested_time(ob_instance* inst, const char* nested, double time);
+
+/* ---------- Playback state (docs/runtime-spec.md §13) ----------
+ * A snapshot of everything that moves while an instance plays (animation tracks or the state machine, physics,
+ * particles, skin, placement) as JSON text, the same in every OpenBone runtime: save games, network sync, undo. */
+
+/** The playback state as JSON (valid until the next call on this instance), or NULL on failure. */
+OB_API const char* ob_instance_save_state(ob_instance* inst);
+/**
+ * Put back a playback state (from any runtime, for the same document) and pose the skeleton from it, without advancing.
+ * A state machine snapshot starts that machine (its scripts start again); an animation snapshot stops any state
+ * machine. No sounds are started. Returns 1, or 0 with ob_last_error() ("Not an OpenBone playback state", or
+ * "... needs a newer runtime").
+ */
+OB_API int ob_instance_restore_state(ob_instance* inst, const char* json);
+/** A new instance of the same document at exactly the same point of its playback (same flags; callbacks are not copied). */
+OB_API ob_instance* ob_instance_clone(const ob_instance* inst);
+
 /** Step time by dt seconds and pose the skeleton (fires callbacks). advance(0) poses without moving time. */
 OB_API void ob_instance_advance(ob_instance* inst, double dt);
 
@@ -340,7 +377,7 @@ OB_API void ob_instance_bounds(ob_instance* inst, double out[4]);
 
 /* ---------- Bounding-box queries (docs/runtime-spec.md §8.10, like Spine's SkeletonBounds) ----------
  * An ob_bounds is a snapshot of an instance's active bounding boxes: every slot, in draw order, whose bone is active
- * and whose current attachment is a bounding box. Take it with ob_bounds_update after advancing; it does not follow
+ * and whose current attachment is a bounding box (a polygon, or a circle: see ob_bounds_box_circle). Take it with ob_bounds_update after advancing; it does not follow
  * the pose by itself. It keeps the document alive and does not reference the instance, so it may outlive it.
  * Box indices are 0..ob_bounds_count-1 in draw order; with no box every query returns nothing. */
 
@@ -359,6 +396,9 @@ OB_API void ob_bounds_free(ob_bounds* bounds);
 OB_API int ob_bounds_update(ob_bounds* bounds, const ob_instance* inst);
 OB_API int ob_bounds_count(const ob_bounds* bounds);
 OB_API int ob_bounds_box(const ob_bounds* bounds, int index, ob_bounding_box* out);
+/** A bounding circle (its box has no vertices): writes world centre x, y and radius to `out` and returns 1; returns 0
+ *  for a polygon box (or a bad index, see ob_last_error). */
+OB_API int ob_bounds_box_circle(const ob_bounds* bounds, int index, double out[3]);
 /** Overall AABB (min x, min y, max x, max y); returns 0 (and writes zeros) when there is no box. */
 OB_API int ob_bounds_aabb(const ob_bounds* bounds, double out[4]);
 /** 1 when the point is inside the overall AABB (edges included). */

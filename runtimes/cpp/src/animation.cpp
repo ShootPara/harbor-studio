@@ -111,6 +111,8 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
   const double own = chain ? base * chain->weight : base;
   // Sequences follow the dominant animation's time.
   if (own >= 0.5 || !sk.animationTime) sk.animationTime = time;
+  // Draw order folders apply after the skeleton-wide draw order, which would otherwise replace them.
+  std::vector<std::pair<const Timeline*, const Key*>> folders;
   for (const Timeline& tl : anim.timelines) {
     if (tl.keys.empty()) continue;
     if (filter == 1 && tl.target != TimelineTarget::Bone) continue;
@@ -217,6 +219,10 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
       case TimelineTarget::DrawOrder: {
         if (alpha < 0.5) break;
         const Key& k = sampleStep(tl.keys, time);
+        if (tl.folder) {
+          folders.push_back({&tl, &k});
+          break;
+        }
         std::vector<Slot*> listed;
         for (const auto& id : k.ids)
           if (Slot* s = sk.slotById(id)) listed.push_back(s);
@@ -235,6 +241,33 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
       default: break;
     }
   }
+  for (const auto& f : folders) applyFolderOrder(sk, f.first->slots, f.second->ids);
+}
+
+void applyFolderOrder(Skeleton& sk, const std::vector<Id>& slots, const std::vector<Id>& order) {
+  const std::unordered_set<Id> inFolder(slots.begin(), slots.end());
+  std::vector<size_t> places;
+  for (size_t i = 0; i < sk.drawOrder.size(); i++)
+    if (inFolder.count(sk.drawOrder[i]->data->id)) places.push_back(i);
+  if (places.size() < 2) return;
+  // The folder's slots in setup (document) order.
+  std::unordered_map<const Slot*, size_t> setup;
+  for (size_t i = 0; i < sk.slots.size(); i++) setup[sk.slots[i].get()] = i;
+  std::vector<Slot*> members;
+  for (size_t p : places) members.push_back(sk.drawOrder[p]);
+  std::stable_sort(members.begin(), members.end(), [&](const Slot* a, const Slot* b) { return setup[a] < setup[b]; });
+  std::vector<Slot*> listed;
+  for (const Id& id : order) {
+    Slot* s = sk.slotById(id);
+    if (s && inFolder.count(id) && std::find(listed.begin(), listed.end(), s) == listed.end()) listed.push_back(s);
+  }
+  const std::unordered_set<Slot*> placed(listed.begin(), listed.end());
+  std::vector<Slot*> out;
+  for (Slot* m : members) out.push_back(placed.count(m) ? nullptr : m);
+  size_t next = 0;
+  for (size_t i = 0; i < out.size() && next < listed.size(); i++)
+    if (!out[i]) out[i] = listed[next++];
+  for (size_t i = 0; i < places.size(); i++) sk.drawOrder[places[i]] = out[i];
 }
 
 void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha) { applyTimelines(sk, anim, time, alpha, 0, nullptr); }
@@ -611,6 +644,7 @@ void AnimationState::apply(Skeleton& sk) {
   for (const auto& e : tracks) {
     if (!e) continue;
     if (!e->mixingFrom) {
+      if (sk.rootMotion) sk.rootMotion->record(e->animation, e->prevTime, e->time, e->loop, e->alpha);
       applyAnimation(sk, *e->animation, e->localTime(), e->alpha);
       continue;
     }
@@ -624,9 +658,83 @@ void AnimationState::apply(Skeleton& sk) {
       MixChain mc;
       mc.newer.assign(links.begin(), links.begin() + (std::ptrdiff_t)i);
       mc.weight = links[i].weight;
+      if (sk.rootMotion) sk.rootMotion->record(chain[i]->animation, chain[i]->prevTime, chain[i]->time, chain[i]->loop, e->alpha * (i == chain.size() - 1 ? 1 : links[i].weight));
       applyAnimation(sk, *chain[i]->animation, chain[i]->localTime(), e->alpha, mc);
     }
   }
+}
+
+// ---------------- Root motion ----------------
+
+RootMotion::RootMotion(const Skeleton& skeleton, const std::string& ref) {
+  const Bone* b = nullptr;
+  if (ref.empty()) {
+    for (const auto& x : skeleton.bones)
+      if (!x->data->parent) {
+        b = x.get();
+        break;
+      }
+    if (!b) throw std::runtime_error("The skeleton has no bones");
+  } else {
+    b = skeleton.findBone(ref);
+    if (!b) throw std::runtime_error("Bone \"" + ref + "\" not found");
+  }
+  bone = b->data->id;
+}
+
+std::pair<double, double> RootMotion::take() {
+  std::pair<double, double> r{totalX + frameX, totalY + frameY};
+  totalX = totalY = frameX = frameY = 0;
+  return r;
+}
+
+std::pair<double, double> RootMotion::takeInSkeleton(const Skeleton& skeleton) {
+  auto [dx, dy] = take();
+  const Bone* b = skeleton.boneById(bone);
+  if (b && b->parent) {
+    const Affine& w = b->parent->world;
+    return {w.a * dx + w.b * dy, w.c * dx + w.d * dy};
+  }
+  return {skeleton.scaleX * dx, skeleton.scaleY * dy};
+}
+
+void RootMotion::beginFrame() {
+  totalX += frameX;
+  totalY += frameY;
+  frameX = frameY = 0;
+}
+
+void RootMotion::record(const AnimationData* anim, double from, double to, bool loop, double weight) {
+  if (!anim || weight <= 0) return;
+  const Timeline *tx = nullptr, *ty = nullptr;
+  for (const auto& tl : anim->timelines) {
+    if (tl.target != TimelineTarget::Bone || tl.id != bone || tl.keys.empty()) continue;
+    if (tl.property == "x") tx = &tl;
+    else if (tl.property == "y") ty = &tl;
+  }
+  const double w = std::min(1.0, weight);
+  if (tx && takeX) frameX += (displacement(*anim, *tx, from, to, loop) - frameX) * w;
+  if (ty && takeY) frameY += (displacement(*anim, *ty, from, to, loop) - frameY) * w;
+}
+
+void RootMotion::hold(Skeleton& skeleton) const {
+  Bone* b = skeleton.boneById(bone);
+  if (!b) return;
+  if (takeX) b->x = b->data->x;
+  if (takeY) b->y = b->data->y;
+}
+
+double RootMotion::displacement(const AnimationData& anim, const Timeline& tl, double from, double to, bool loop) {
+  const double d = anim.computedDuration;
+  from = std::max(0.0, from);
+  to = std::max(0.0, to);
+  if (d <= 0 || to == from) return 0;
+  auto at = [&](double t) { return sampleNumber(tl.keys, t); };
+  if (!loop) return at(std::min(to, d)) - at(std::min(from, d));
+  // Loop count and time in the loop from the same floor, so a time a hair under a loop's end can't land on both sides.
+  const double kf = std::floor(from / d), kt = std::floor(to / d);
+  const double lf = std::min(d, std::max(0.0, from - kf * d)), lt = std::min(d, std::max(0.0, to - kt * d));
+  return at(lt) - at(lf) + (kt - kf) * (at(d) - at(0));
 }
 
 }  // namespace openbone

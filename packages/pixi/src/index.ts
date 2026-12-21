@@ -40,12 +40,14 @@ export interface OpenBoneAsset {
 export interface LoadOptions extends FetchOptions {
   /** Map an image path from the document to the URL to load (overrides baseUrl). */
   resolveImageUrl?: (src: string) => string;
+  /** Atlas per skin: load only the pages these skins need (names or ids; null = the shared pages). Default: every page. */
+  skins?: readonly (string | null)[];
 }
 
 /** Load a .obone / .obonb document and its images (atlas pages when packed) as Pixi textures. */
 export async function loadOpenBone(src: OpenBoneSource, opts: LoadOptions = {}): Promise<OpenBoneAsset> {
   const { doc, baseUrl } = await loadDocument(src, opts);
-  const images = await loadTextures(doc, baseUrl, { resolveImageUrl: opts.resolveImageUrl });
+  const images = await loadTextures(doc, baseUrl, { resolveImageUrl: opts.resolveImageUrl, skins: opts.skins });
   const textures = new Map<string, Texture>();
   // Premultiplied atlas pages are uploaded as they are; straight-alpha images are premultiplied on upload.
   const pma = premultipliedTextures(doc);

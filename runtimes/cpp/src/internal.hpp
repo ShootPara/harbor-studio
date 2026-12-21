@@ -125,17 +125,30 @@ class ParticleEmitter {
   void restart();
   void step(double h, const Affine& m, const EmitterValues* values);
   ParticleGeometry geometry(double frac, const Affine& m, const RGBA& tint) const;
-
- private:
+  // Saved and restored with the playback state (spec §13).
   double acc = 0;
   bool wasEmitting = false;
+  /** The random generator's 32-bit state. */
   uint32_t rngState;
   double lastX = NAN, lastY = NAN;
+
+ private:
   double next();
   double range(const Range& r);
   double between(double a, double b) { return a + (b - a) * next(); }
   void advance(double h, const Affine& m, bool emitting, double rate);
   void spawn(const Affine& m, double preAge, double ox, double oy);
+};
+
+// ---------- Physics (skeleton.cpp) ----------
+struct PhysParticle {
+  double x, y, vx, vy, px, py;
+};
+struct PhysicsState {
+  PhysParticle origin, tip;
+  double lastO[2], lastT[2];
+  double time = 0;
+  double steps = 0;
 };
 
 /** UTF-8 → UTF-16 code units (FNV hash input, JS string semantics). */

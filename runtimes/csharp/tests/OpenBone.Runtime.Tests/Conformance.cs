@@ -144,18 +144,26 @@ namespace OpenBone.Tests
                 int steps = (int)Math.Round(c.GetProperty("duration").GetDouble() / Dt);
                 var inst = new OpenBoneInstance(doc, new StateMachineOptions { ScriptHost = host });
                 Action<int, double> before = null;
+                StateMachineInstance sm = null;
                 if (kind == "setup" || kind == "animation")
                 {
                     var skin = c.GetProperty("skin");
                     inst.Skeleton.SetSkin(skin.ValueKind == JsonValueKind.String ? skin.GetString() : null);
                     if (kind == "animation") inst.Play(c.GetProperty("animation").GetString(), true);
                 }
-                else
+                else if (kind == "stateMachine") sm = inst.UseStateMachine(c.GetProperty("stateMachine").GetString());
+                else if (kind != "restore")
                 {
-                    var sm = inst.UseStateMachine(c.GetProperty("stateMachine").GetString());
-                    var actions = c.GetProperty("actions").EnumerateArray().ToList();
+                    errors.Add($"{file} {name}: unknown case kind \"{kind}\"");
+                    continue;
+                }
+                if (c.TryGetProperty("actions", out var actionsJson) && actionsJson.ValueKind == JsonValueKind.Array)
+                {
+                    var actions = actionsJson.EnumerateArray().ToList();
                     before = (i, t) =>
                     {
+                        // A restore case's machine comes from the snapshot.
+                        if (sm == null) return;
                         foreach (var a in actions)
                         {
                             if (Math.Abs(a.GetProperty("t").GetDouble() - t) > Dt / 2) continue;
@@ -169,9 +177,22 @@ namespace OpenBone.Tests
                 var samples = new List<Sample>();
                 try
                 {
-                    inst.Advance(0);
-                    samples.Add(Take(inst, rec, 0, queries));
-                    for (int i = 1; i <= steps; i++)
+                    int first = 1;
+                    if (kind == "restore")
+                    {
+                        // Put back the reference's snapshot (saved at `at`) and sample right away, with no advance.
+                        inst.RestoreState(c.GetProperty("state").GetRawText());
+                        sm = inst.StateMachine;
+                        int mid = (int)Math.Round(c.GetProperty("at").GetDouble() / Dt);
+                        samples.Add(Take(inst, rec, mid * Dt, queries));
+                        first = mid + 1;
+                    }
+                    else
+                    {
+                        inst.Advance(0);
+                        samples.Add(Take(inst, rec, 0, queries));
+                    }
+                    for (int i = first; i <= steps; i++)
                     {
                         before?.Invoke(i, (i - 1) * Dt);
                         inst.Advance(Dt);
@@ -269,6 +290,13 @@ namespace OpenBone.Tests
                 if (x.GetProperty("slot").GetString() != m.Slot.Name || x.GetProperty("attachment").GetString() != m.Attachment)
                     errors.Add($"{w}: expected {x.GetProperty("slot").GetString()}/{x.GetProperty("attachment").GetString()}");
                 Nums($"{w} vertices", D(m.Vertices), x.GetProperty("vertices"), 1e-3, errors, max);
+                // Circles carry `circle: [cx, cy, r]` (and empty vertices); polygons have no `circle`.
+                if (x.TryGetProperty("circle", out var xc))
+                {
+                    if (m.Circle == null) errors.Add($"{w}: polygon, expected a circle");
+                    else Nums($"{w} circle", m.Circle, xc, 1e-3, errors, max);
+                }
+                else if (m.Circle != null) errors.Add($"{w}: circle, expected a polygon");
             }
             var aabb = be.GetProperty("aabb");
             if (aabb.ValueKind == JsonValueKind.Null) { if (b.Boxes.Count > 0) errors.Add($"{where}: aabb present, expected null"); }

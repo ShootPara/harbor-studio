@@ -1,6 +1,6 @@
 {
   "format": "openbone",
-  "version": 1,
+  "version": 2,
   "name": "skinsAndFades",
   "width": 400,
   "height": 400,
@@ -585,5 +585,9 @@
       "scripts": []
     }
   ],
-  "scripts": []
+  "scripts": [],
+  "requires": [
+    "skinKeys",
+    "attachmentFades"
+  ]
 }

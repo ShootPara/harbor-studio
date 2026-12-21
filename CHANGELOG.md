@@ -41,9 +41,63 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
   `skinsAndFades` fixture. Files without either draw as before.
 - MCP and ops: `set_keys` and `paste_keys` take `target: "skin"` (skin names or ids, or null) and `fade` on attachment
   keys.
+- **Atlas per skin.** Packing with "pages per skin" puts the images only one skin uses on pages of that skin's own
+  (`pages[].skin`, `atlas.perSkin`); the rest stay on shared pages. `atlasPagesForSkins(doc, skins)` lists the pages a
+  game needs for the skins it shows, and the Pixi, Phaser, Three.js and CanvasKit loaders take `skins` to load only
+  those. Every native runtime reads the page skin and has the same lookup. CLI `--per-skin`, MCP `pack_atlas` /
+  `export_file` `perSkin`.
+- **Save and restore playback.** `instance.saveState()` returns the whole playback as plain JSON (animation tracks and
+  their fades and queue, or the state machine's inputs, states and fades, plus physics, particles with their random
+  sequence, skin and placement); `restoreState(state)` puts it back, in the same runtime or any other, and the next
+  frames are exactly those the original would have drawn. For save games, rollback netcode and handing a character from
+  one scene to another. `instance.clone()` copies an instance at the same point. Scripts start again on restore;
+  sounds are the host's (runtime spec §13). Every runtime supports it, and the conformance suite has new `restore`
+  cases: a snapshot saved halfway through each state machine case (and one animation) that every runtime restores and
+  continues.
+
+- **Draw order folders.** A draw order timeline can key just the slots of one folder (`id`: the folder, `slots`: its
+  slots): they are reordered among the places they hold, separately from the skeleton-wide draw order and from other
+  folders, so a hand going in front of or behind the body doesn't need a key for the whole skeleton. Applied after the
+  skeleton-wide order. The conformance suite has a new `foldersAndCircles` fixture.
+- **Bounding circles.** A bounding box with `circle: {x, y, radius}` is a circle (scaled by the bone's average scale),
+  cheaper to test than a polygon. Point, segment and skeleton-overlap queries and listeners test it exactly; every
+  runtime supports it.
+- MCP and ops: `set_keys` / `paste_keys` take a draw order folder (`id` and `slots`, which default to the slots in that
+  editor folder); `add_bounding_box` takes `radius`, and `update_attachment` sets or clears `circle`.
+- **Root motion** in Unity and Godot: tick *Root Motion* (Unity components) or set `root_motion` (Godot
+  `OpenBoneSprite`) and the object moves by what the animations key on the root bone (or a bone you pick), with the
+  bone held in place; loops keep going forward, fades and blend states mix the movement, flips apply. Each frame's
+  movement is also sent as an event / signal, to drive a rigid body or character controller instead. Underneath is
+  `RootMotion` in the C# and C++ runtimes.
+- **Jetpack Compose** for Android: the new `io.openbone:openbone-compose` library has an `OpenBone(...)` composable
+  (document, sources, state machine or animation, inputs, skin, fit, speed) and an `OpenBoneState` handle for inputs,
+  triggers and animations, next to the existing `OpenBoneView`.
+- **Runtime version check.** A file that uses a feature older runtimes can't draw (inverse masks, vertex colours,
+  skin keys, attachment fades, draw order folders, bounding circles, nested skeletons) is written as version 2 and
+  lists what it `requires`. Every runtime refuses such a file with an error that names the missing feature, instead
+  of drawing part of it; runtimes from before this reject version 2 outright. Files without them stay version 1.
+- **Nested skeletons.** Put a whole skeleton from another project in a slot (a character holding an animated prop):
+  its bones, parts and animations come in named `name/…`, under the slot's bone, and it plays its own animation on
+  its own clock (speed, start, loop). It shows while the slot has an attachment, so keying the slot hides it. Every
+  runtime plays it; games switch what it plays with `setNestedAnimation`. Inspector: **+ Nested skeleton…** on a slot.
+  MCP: `add_nested_skeleton` (a project path), `update_nested_skeleton`, `delete_nested_skeleton`. New conformance
+  fixture `nested`.
+- **Mirror a pose or animation** by bone names (armL ↔ armR, left_leg ↔ right_leg, frontHand ↔ backHand): swap the
+  sides or copy one onto the other, reflected for front views or as is for side views, with a time shift for walk
+  cycles. Timeline **Mirror…** button; ops `mirrorKeys` and `applyPose` `mirror`; MCP `mirror_keys`.
+- **Mesh shapes.** Remesh a mesh as a rectangle grid, an ellipse or a strip (for tails and ropes) laid over its image,
+  keeping its weights; `addMesh` takes `shape`. Rotate and scale the selected vertices, and add vertices mirrored
+  (Ctrl-click adds both sides, or copy the selected ones across).
+- **Motion blur** in image and video exports: each frame averages several renders over the time the shutter is open
+  before it (colour weighted by coverage, so transparent backgrounds stay clean). Export dialog, CLI
+  `--motion-blur 8 --shutter 0.5`, MCP `export_file` `motionBlur`.
 
 ### Editor
 - Mask Inspector: an **Inverse** checkbox.
+- Animate mode, part Inspector: **In "folder"** buttons key the part one place back or forward among the parts of its
+  folder, on that folder's draw order timeline. The dopesheet shows it as **Draw order: folder**.
+- **Hit circle** button for parts, and a **Circle** preset on bounding boxes; a circle's Inspector has X, Y and Radius
+  and **Make polygon**.
 - **Mute timelines** in the dopesheet: a row's speaker button (or a group's, for all its rows) skips that timeline in
   the editor's preview. Not saved; Play and exports always use every timeline.
 - **Eyedropper** in colour fields: picks a colour from the screen where the browser supports it (Chromium, the Windows

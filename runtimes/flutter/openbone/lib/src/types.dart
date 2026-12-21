@@ -85,6 +85,7 @@ class OpenBoneTexture {
     required this.isAtlasPage,
     required this.premultipliedAlpha,
     this.sampling = const OpenBoneTextureSampling(),
+    this.skin,
   });
   final String id, name, src;
   final double width, height;
@@ -95,6 +96,9 @@ class OpenBoneTexture {
 
   /// How to sample it: the document's `textureFilter` and the atlas's own filters and wraps.
   final OpenBoneTextureSampling sampling;
+
+  /// Atlas per skin: the skin id whose images this page holds (null = shared, or not a page).
+  final String? skin;
 }
 
 /// Texture filters; mipmap filters name the texel part first, then the level part.

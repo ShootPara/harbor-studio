@@ -1,5 +1,5 @@
 # Publishes the Java/Kotlin/Android libraries to Maven Central (Sonatype Central Portal) as io.openbone:
-# openbone-runtime, openbone-scripting, openbone-gdx (jars) and openbone-android (AAR), each with sources, javadoc,
+# openbone-runtime, openbone-scripting, openbone-gdx (jars), openbone-android and openbone-compose (AARs), each with sources, javadoc,
 # Gradle module metadata, POM and PGP signatures. Built with com.vanniktech.maven.publish (runtimes/java/build.gradle.kts).
 #
 # - On a published GitHub release (tag v<version>, matching `version` in runtimes/java/build.gradle.kts) it tests,
@@ -98,8 +98,8 @@ jobs:
           ./gradlew publishToMavenLocal --no-daemon
           dir="$HOME/.m2/repository/io/openbone"
           version="${{ steps.version.outputs.version }}"
-          for m in openbone-runtime openbone-scripting openbone-gdx openbone-android; do
-            ext=jar; [ "$m" = openbone-android ] && ext=aar
+          for m in openbone-runtime openbone-scripting openbone-gdx openbone-android openbone-compose; do
+            ext=jar; case "$m" in openbone-android|openbone-compose) ext=aar;; esac
             for f in "$m-$version.$ext" "$m-$version-sources.jar" "$m-$version-javadoc.jar" "$m-$version.pom" "$m-$version.module"; do
               test -f "$dir/$m/$version/$f" || { echo "::error::missing $m/$version/$f"; exit 1; }
             done
@@ -117,12 +117,12 @@ jobs:
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        # One deployment for all four modules; released automatically once the Central Portal has validated it.
+        # One deployment for all five modules; released automatically once the Central Portal has validated it.
         run: |
           ./gradlew publishToMavenCentral --no-daemon
           {
             echo "### Uploaded to Maven Central"
-            for m in openbone-runtime openbone-scripting openbone-gdx openbone-android; do
+            for m in openbone-runtime openbone-scripting openbone-gdx openbone-android openbone-compose; do
               echo "- [io.openbone:$m:${{ steps.version.outputs.version }}](https://central.sonatype.com/artifact/io.openbone/$m/${{ steps.version.outputs.version }})"
             done
             echo "Validated deployments are released automatically; they reach repo1.maven.org within about 30 minutes."

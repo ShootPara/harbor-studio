@@ -38,8 +38,11 @@ struct BoundsQueries {
     const SkeletonBounds b = sk.boundingBoxes();
     json r;
     json boxes = json::array();
-    for (const auto& x : b.boxes)
-      boxes.push_back({{"slot", x.slot->name}, {"attachment", x.attachment->name}, {"vertices", std::vector<double>(x.vertices.begin(), x.vertices.end())}});
+    for (const auto& x : b.boxes) {
+      json box = {{"slot", x.slot->name}, {"attachment", x.attachment->name}, {"vertices", std::vector<double>(x.vertices.begin(), x.vertices.end())}};
+      if (x.isCircle) box["circle"] = {x.cx, x.cy, x.radius};
+      boxes.push_back(std::move(box));
+    }
     r["boxes"] = boxes;
     r["aabb"] = b.boxes.empty() ? json(nullptr) : json({b.minX, b.minY, b.maxX, b.maxY});
     json points = json::array(), segments = json::array(), aabbs = json::array(), others = json::array();
@@ -265,6 +268,8 @@ struct Compare {
           exact(q + ".slot", mx[i]["slot"], rx[i]["slot"]);
           exact(q + ".attachment", mx[i]["attachment"], rx[i]["attachment"]);
           nums(q + ".vertices", mx[i]["vertices"], rx[i]["vertices"], 1e-3);
+          if (rx[i].contains("circle") != mx[i].contains("circle")) fail(q + ".circle", mx[i].contains("circle") ? "unexpected" : "missing");
+          else if (rx[i].contains("circle")) nums(q + ".circle", mx[i]["circle"], rx[i]["circle"], 1e-3);
         }
       if (rb2["aabb"].is_null() || mb2["aabb"].is_null()) exact(p + ".bounds.aabb", mb2["aabb"], rb2["aabb"]);
       else nums(p + ".bounds.aabb", mb2["aabb"], rb2["aabb"], 1e-3);
@@ -282,16 +287,26 @@ std::vector<json> runCase(const std::shared_ptr<const Document>& doc, const json
   auto inst = std::make_unique<Instance>(doc, host);
   Recorder rec;
   rec.bounds = bounds;
-  if (kind != "stateMachine" && c["skin"].is_string()) inst->skeleton->setSkin(c["skin"].get<std::string>());
+  if (kind != "stateMachine" && kind != "restore" && c["skin"].is_string()) inst->skeleton->setSkin(c["skin"].get<std::string>());
   StateMachineInstance* machine = nullptr;
   if (kind == "animation") inst->play(c["animation"].get<std::string>(), true);
   if (kind == "stateMachine") machine = &inst->useStateMachine(c["stateMachine"].get<std::string>());
   rec.attach(*inst);
   std::vector<json> out;
-  inst->advance(0);
-  out.push_back(rec.sample(*inst, 0));
+  // kind "restore": put back the reference's snapshot (saved at `at`) and sample right away, with no advance.
+  int first = 1;
+  if (kind == "restore") {
+    inst->restoreState(c["state"].dump());
+    machine = inst->stateMachine.get();
+    const int mid = (int)std::lround(c["at"].get<double>() / DT);
+    out.push_back(rec.sample(*inst, mid * DT));
+    first = mid + 1;
+  } else {
+    inst->advance(0);
+    out.push_back(rec.sample(*inst, 0));
+  }
   const json actions = c.contains("actions") ? c["actions"] : json::array();
-  for (int i = 1; i <= steps; i++) {
+  for (int i = first; i <= steps; i++) {
     const double t = (i - 1) * DT;
     for (const auto& a : actions) {
       if (std::fabs(a["t"].get<double>() - t) > DT / 2) continue;

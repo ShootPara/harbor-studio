@@ -2,6 +2,7 @@ import { type AnimationData, type Curve, animationDuration, evalCurve } from "@o
 import { type FiredEvent, type MixLink, applyAnimation, eventsBetween, localTime } from "./animation.ts";
 import { type AudioCommand, AudioDirector, playAudioKeys } from "./audio.ts";
 import { Emitter } from "./emitter.ts";
+import type { AnimationStateState, TrackEntryState } from "./playback-state.ts";
 import type { Skeleton } from "./skeleton.ts";
 
 let entryCounter = 0;
@@ -172,6 +173,50 @@ export class AnimationState extends Emitter<Events> {
         this.emit("start", q.entry, track);
       }
     });
+  }
+
+  /** A snapshot of the tracks, their fades and the queue (see PlaybackState). */
+  saveState(): AnimationStateState {
+    const entry = (e: TrackEntry): TrackEntryState => ({
+      animation: e.animation.id,
+      loop: e.loop,
+      time: e.time,
+      prevTime: e.prevTime,
+      speed: e.speed,
+      alpha: e.alpha,
+      mixTime: e.mixTime,
+      mixDuration: e.mixDuration,
+      mixCurve: e.mixCurve,
+      completedLoops: e.completedLoops,
+      mixingFrom: e.mixingFrom ? entry(e.mixingFrom) : null,
+    });
+    return {
+      defaultMix: this.defaultMix,
+      defaultMixCurve: this.defaultMixCurve,
+      tracks: this.tracks.map((e) => (e ? entry(e) : null)),
+      queue: this.queue.map((q) => ({ track: q.track, entry: entry(q.entry), delay: q.delay, mix: q.mix })),
+    };
+  }
+
+  /** Put back a snapshot from `saveState`. Sounds already playing are left to the host; none are started. */
+  restoreState(st: AnimationStateState) {
+    const entry = (s: TrackEntryState): TrackEntry => {
+      const e = new TrackEntry(this.resolve(s.animation), s.loop);
+      e.time = s.time;
+      e.prevTime = s.prevTime;
+      e.speed = s.speed;
+      e.alpha = s.alpha;
+      e.mixTime = s.mixTime;
+      e.mixDuration = s.mixDuration;
+      e.mixCurve = s.mixCurve;
+      e.completedLoops = s.completedLoops;
+      e.mixingFrom = s.mixingFrom ? entry(s.mixingFrom) : null;
+      return e;
+    };
+    this.defaultMix = st.defaultMix;
+    this.defaultMixCurve = st.defaultMixCurve;
+    this.tracks = st.tracks.map((t) => (t ? entry(t) : null));
+    this.queue = st.queue.map((q) => ({ track: q.track, entry: entry(q.entry), delay: q.delay, mix: q.mix }));
   }
 
   apply(sk: Skeleton = this.skeleton) {

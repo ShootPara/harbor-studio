@@ -574,22 +574,27 @@ class StateMachineInstance implements ScriptApi {
 			for (x in state.inputs)
 				if (input(x.input) != null)
 					setInput(x.input, x.value);
-			for (id in state.scripts) {
-				var s = doc.scriptById(id);
-				if (s == null || scriptHost == null)
-					continue;
-				try {
-					var h = scriptHost.load(s, this);
-					inst.scripts.push(h);
-					safeCall(h, "onStart", []);
-				} catch (e:Dynamic) {
-					reportError(e);
-				}
-			}
+			startStateScripts(inst);
 		}
 		var from = prev != null ? prev.data.name : null;
 		for (li in listeners.copy())
 			li.stateChange(l.data.name, from, state.name);
+	}
+
+	/** Load a state's scripts and run their `onStart` (on entering it, and on restoring a playback state). */
+	function startStateScripts(inst:StateInstance):Void {
+		for (id in inst.data.scripts) {
+			var s = doc.scriptById(id);
+			if (s == null || scriptHost == null)
+				continue;
+			try {
+				var h = scriptHost.load(s, this);
+				inst.scripts.push(h);
+				safeCall(h, "onStart", []);
+			} catch (e:Dynamic) {
+				reportError(e);
+			}
+		}
 	}
 
 	static function disposeQuietly(h:ScriptHandle):Void {
@@ -891,6 +896,25 @@ class StateMachineInstance implements ScriptApi {
 			}
 		}
 
+		pose(dt);
+
+		var evs = pendingEvents;
+		pendingEvents = [];
+		for (e in evs) {
+			for (l in listeners.copy())
+				l.event(e);
+			var em = e.toObject();
+			for (h in scripts.copy())
+				safeCall(h, "onEvent", [em]);
+			for (l in layers)
+				if (l.current != null)
+					for (h in l.current.scripts.copy())
+						safeCall(h, "onEvent", [em]);
+		}
+	}
+
+	/** Pose the skeleton from the layers' states, overrides, inputs and bindings, passing `dt` to physics and particles. */
+	function pose(dt:Float):Void {
 		var sk = skeleton;
 		sk.setToSetupPose();
 		for (l in layers) {
@@ -938,20 +962,206 @@ class StateMachineInstance implements ScriptApi {
 		applyBindings();
 		sk.update(dt);
 		sk.updateWorldTransform();
+	}
 
-		var evs = pendingEvents;
+	// ---------------- Playback state ----------------
+
+	/** A snapshot of the machine: inputs, each layer's states and fades, pointer and overrides (see `PlaybackState`). */
+	public function saveState():JObject {
+		var ins = new JObject();
+		for (id in inputs.keys) {
+			var v:Dynamic = inputs.get(id);
+			if (v != null)
+				ins.set(id, v);
+		}
+		var firedIds:Array<Dynamic> = [];
+		for (i in data.inputs)
+			if (fired.exists(i.id))
+				firedIds.push(i.id);
+		var ls:Array<Dynamic> = [];
+		for (l in layers) {
+			var fades:Array<Dynamic> = [];
+			for (f in l.fades) {
+				var o = new JObject();
+				o.set("state", f.state != null ? f.state.data.id : null);
+				o.set("time", f.state != null ? f.state.time : 0.0);
+				o.set("prevTime", f.state != null ? f.state.prevTime : 0.0);
+				o.set("mixTime", f.mixTime);
+				o.set("mixDuration", f.mixDuration);
+				o.set("curve", PlaybackState.curveToJson(f.curve));
+				fades.push(o);
+			}
+			var o = new JObject();
+			o.set("id", l.data.id);
+			o.set("exited", l.exited);
+			o.set("fades", fades);
+			ls.push(o);
+		}
+		var ptr = new JObject();
+		ptr.set("x", pointerX);
+		ptr.set("y", pointerY);
+		ptr.set("down", pointerDown);
+		var hov:Array<Dynamic> = [], pre:Array<Dynamic> = [];
+		for (li in data.listeners) {
+			if (hovered.exists(li.id) && hov.indexOf(li.id) < 0)
+				hov.push(li.id);
+			if (pressed.exists(li.id) && pre.indexOf(li.id) < 0)
+				pre.push(li.id);
+		}
+		var bones = new JObject();
+		for (id in boneOverrides.keys) {
+			var src = boneOverrides.get(id);
+			var b = new JObject();
+			for (k in src.keys)
+				b.set(k, src.get(k));
+			bones.set(id, b);
+		}
+		var slotsO = new JObject();
+		for (id in slotOverrides.keys) {
+			var src = slotOverrides.get(id);
+			var x = new JObject();
+			var color:Dynamic = src.get("color");
+			if (src.exists("color") && color != null)
+				x.set("color", JsNum.str(color));
+			if (src.exists("attachment")) {
+				var a:Dynamic = src.get("attachment");
+				x.set("attachment", a == null ? null : JsNum.str(a));
+			}
+			slotsO.set(id, x);
+		}
+		var ems = new JObject();
+		for (id in emitterOverrides.keys)
+			ems.set(id, emitterOverrides.get(id));
+		var o = new JObject();
+		o.set("id", data.id);
+		o.set("started", started);
+		o.set("elapsed", elapsedTime);
+		o.set("inputs", ins);
+		o.set("fired", firedIds);
+		o.set("layers", ls);
+		o.set("pointer", ptr);
+		o.set("hovered", hov);
+		o.set("pressed", pre);
+		o.set("boneOverrides", bones);
+		o.set("slotOverrides", slotsO);
+		o.set("emitterOverrides", ems);
+		return o;
+	}
+
+	/**
+	 * Put back a snapshot from `saveState` (of this state machine) and pose the skeleton from it. Scripts start again
+	 * (`onStart` runs; their own variables are not saved); no sounds are started and no state changes are reported.
+	 */
+	public function restoreState(st:JObject):Void {
+		var id = PlaybackState.getStr(st, "id");
+		if (id != data.id)
+			throw "Playback state is for state machine \"" + (id != null ? id : "undefined") + "\", not \"" + data.id + "\"";
+		for (l in layers)
+			if (l.current != null) {
+				for (h in l.current.scripts)
+					disposeQuietly(h);
+				l.current.scripts.resize(0);
+			}
+		started = PlaybackState.getBool(st, "started");
+		elapsedTime = PlaybackState.getNum(st, "elapsed");
+		var ins = PlaybackState.obj(st.get("inputs"));
+		for (i in data.inputs) {
+			if (!ins.exists(i.id))
+				continue;
+			var v:Dynamic = ins.get(i.id);
+			inputs.set(i.id, JsNum.isNum(v) ? (PlaybackState.num(v) : Dynamic) : v);
+			// An input that owns a bus's mute keeps the bus in step.
+			if (i.type == "bool" && i.ownsMute)
+				audio.setMute(i.mutes, v == true);
+		}
+		fired.clear();
+		for (f in PlaybackState.ids(st.get("fired")))
+			fired.set(f, true);
+		for (x in PlaybackState.arr(st.get("layers"))) {
+			var ls = PlaybackState.obj(x);
+			var lid = PlaybackState.getStr(ls, "id");
+			var l:LayerInstance = null;
+			for (y in layers)
+				if (y.data.id == lid) {
+					l = y;
+					break;
+				}
+			if (l == null)
+				continue;
+			l.exited = PlaybackState.getBool(ls, "exited");
+			var fades:Array<Fade> = [];
+			for (fv in PlaybackState.arr(ls.get("fades"))) {
+				var f = PlaybackState.obj(fv);
+				var sid:Dynamic = f.get("state");
+				var inst:StateInstance = null;
+				if (sid != null) {
+					var d = Std.isOfType(sid, String) ? stateById(l, sid) : null;
+					if (d == null)
+						continue;
+					inst = new StateInstance(d);
+					inst.time = PlaybackState.getNum(f, "time");
+					inst.prevTime = PlaybackState.getNum(f, "prevTime");
+				}
+				var fade = new Fade(inst, PlaybackState.getNum(f, "mixDuration"), PlaybackState.curveFromJson(f.get("curve")));
+				fade.mixTime = PlaybackState.getNum(f, "mixTime");
+				fades.push(fade);
+			}
+			l.fades = fades;
+			l.current = l.exited || fades.length == 0 ? null : fades[0].state;
+		}
+		var ptr = PlaybackState.obj(st.get("pointer"));
+		pointerX = PlaybackState.getNum(ptr, "x");
+		pointerY = PlaybackState.getNum(ptr, "y");
+		pointerDown = PlaybackState.getBool(ptr, "down");
+		hovered.clear();
+		for (k in PlaybackState.ids(st.get("hovered")))
+			hovered.set(k, true);
+		pressed.clear();
+		for (k in PlaybackState.ids(st.get("pressed")))
+			pressed.set(k, true);
+		boneOverrides.clear();
+		var bones = PlaybackState.obj(st.get("boneOverrides"));
+		for (k in bones.keys) {
+			var src = PlaybackState.obj(bones.get(k));
+			var o = new OrderedMap<Float>();
+			for (p in BONE_PROPS)
+				if (JsNum.isNum(src.get(p)))
+					o.set(p, PlaybackState.num(src.get(p)));
+			boneOverrides.set(k, o);
+		}
+		slotOverrides.clear();
+		var slotsO = PlaybackState.obj(st.get("slotOverrides"));
+		for (k in slotsO.keys) {
+			var src = PlaybackState.obj(slotsO.get(k));
+			var o = new OrderedMap<Dynamic>();
+			var color = PlaybackState.getStr(src, "color");
+			if (color != null)
+				o.set("color", color);
+			if (src.exists("attachment"))
+				o.set("attachment", PlaybackState.getStr(src, "attachment"));
+			slotOverrides.set(k, o);
+		}
+		emitterOverrides.clear();
+		var ems = PlaybackState.obj(st.get("emitterOverrides"));
+		for (k in ems.keys)
+			emitterOverrides.set(k, ems.get(k) == true);
+		pending = [];
 		pendingEvents = [];
-		for (e in evs) {
-			for (l in listeners.copy())
-				l.event(e);
-			var em = e.toObject();
-			for (h in scripts.copy())
-				safeCall(h, "onEvent", [em]);
+		if (started) {
+			// Scripts start over: the machine's own, then the current states' (as on entering them).
+			if (scripts.length == 0)
+				for (sid in data.scripts) {
+					var h = scriptFor(sid);
+					if (h != null) {
+						scripts.push(h);
+						safeCall(h, "onStart", []);
+					}
+				}
 			for (l in layers)
 				if (l.current != null)
-					for (h in l.current.scripts.copy())
-						safeCall(h, "onEvent", [em]);
+					startStateScripts(l.current);
 		}
+		pose(0);
 	}
 
 	/** Drive bound properties from their inputs (after animations and script overrides). */

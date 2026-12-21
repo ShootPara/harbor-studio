@@ -1,6 +1,7 @@
 package openbone;
 
 import haxe.Int32;
+import openbone.Json;
 import openbone.MathUtil;
 import openbone.data.Model;
 
@@ -10,6 +11,17 @@ class Rng {
 
 	public function new(seed:Int) {
 		s = seed;
+	}
+
+	/** The 32-bit state as an unsigned value (0..2^32-1), to save and restore the sequence. */
+	public function getState():Float {
+		var v:Int = s;
+		return v < 0 ? v + 4294967296.0 : v;
+	}
+
+	/** Set the 32-bit state (any number; taken mod 2^32 like `>>> 0`). */
+	public function setState(v:Float):Void {
+		s = ParticleEmitter.toInt32(v);
 	}
 
 	public function next():Float {
@@ -149,6 +161,54 @@ class ParticleEmitter {
 
 	public inline function alive():Int {
 		return particles.length;
+	}
+
+	/** A snapshot of the simulation (see PlaybackState); `attachment` is the name the slot shows it under. */
+	public function saveState(attachment:String):JObject {
+		var o = new JObject();
+		o.set("attachment", attachment);
+		o.set("cycle", cycle);
+		o.set("steps", steps);
+		o.set("pending", pending);
+		o.set("acc", acc);
+		o.set("wasEmitting", wasEmitting);
+		o.set("rng", rng.getState());
+		o.set("lastX", Math.isNaN(lastX) ? null : PlaybackState.jnum(lastX));
+		o.set("lastY", Math.isNaN(lastY) ? null : PlaybackState.jnum(lastY));
+		o.set("particles", [
+			for (p in particles)
+				([p.x, p.y, p.vx, p.vy, p.age, p.life, p.size0, p.size1, p.rot0, p.rot1, p.spin] : Dynamic)
+		]);
+		return o;
+	}
+
+	/** Put back a snapshot from `saveState`. */
+	public function restoreState(st:JObject):Void {
+		cycle = PlaybackState.getNum(st, "cycle");
+		steps = Std.int(PlaybackState.getNum(st, "steps"));
+		pending = PlaybackState.getNum(st, "pending");
+		acc = PlaybackState.getNum(st, "acc");
+		wasEmitting = PlaybackState.getBool(st, "wasEmitting");
+		rng.setState(PlaybackState.getNum(st, "rng"));
+		lastX = PlaybackState.getNum(st, "lastX", Math.NaN);
+		lastY = PlaybackState.getNum(st, "lastY", Math.NaN);
+		particles.resize(0);
+		for (q in PlaybackState.arr(st.get("particles"))) {
+			var v = PlaybackState.nums(q, 11);
+			var p = new Particle();
+			p.x = v[0];
+			p.y = v[1];
+			p.vx = v[2];
+			p.vy = v[3];
+			p.age = v[4];
+			p.life = v[5];
+			p.size0 = v[6];
+			p.size1 = v[7];
+			p.rot0 = v[8];
+			p.rot1 = v[9];
+			p.spin = v[10];
+			particles.push(p);
+		}
 	}
 
 	/** Restart the emitter cycle (bursts at time 0 fire again on the next step). */

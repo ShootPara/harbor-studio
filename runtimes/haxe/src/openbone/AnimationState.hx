@@ -1,6 +1,7 @@
 package openbone;
 
 import openbone.AudioDirector;
+import openbone.Json;
 import openbone.data.Model;
 
 /** An animation playing on a track of an `AnimationState`. */
@@ -275,6 +276,82 @@ class AnimationState {
 					l.start(q.entry, track);
 			}
 		}
+	}
+
+	// ---------------- Playback state ----------------
+
+	static function saveEntry(e:TrackEntry):JObject {
+		var o = new JObject();
+		o.set("animation", e.animation.id);
+		o.set("loop", e.loop);
+		o.set("time", e.time);
+		o.set("prevTime", e.prevTime);
+		o.set("speed", e.speed);
+		o.set("alpha", e.alpha);
+		o.set("mixTime", e.mixTime);
+		o.set("mixDuration", e.mixDuration);
+		o.set("mixCurve", PlaybackState.curveToJson(e.mixCurve));
+		o.set("completedLoops", e.completedLoops);
+		o.set("mixingFrom", e.mixingFrom != null ? saveEntry(e.mixingFrom) : null);
+		return o;
+	}
+
+	function restoreEntry(s:JObject):TrackEntry {
+		var id = PlaybackState.getStr(s, "animation");
+		var e = new TrackEntry(resolve(id != null ? id : ""), PlaybackState.getBool(s, "loop"));
+		e.time = PlaybackState.getNum(s, "time");
+		e.prevTime = PlaybackState.getNum(s, "prevTime");
+		e.speed = PlaybackState.getNum(s, "speed", 1);
+		e.alpha = PlaybackState.getNum(s, "alpha", 1);
+		e.mixTime = PlaybackState.getNum(s, "mixTime");
+		e.mixDuration = PlaybackState.getNum(s, "mixDuration");
+		e.mixCurve = PlaybackState.curveFromJson(s.get("mixCurve"));
+		e.completedLoops = PlaybackState.getNum(s, "completedLoops");
+		var from:Dynamic = s.get("mixingFrom");
+		e.mixingFrom = Std.isOfType(from, JObject) ? restoreEntry(from) : null;
+		return e;
+	}
+
+	/** A snapshot of the tracks, their fades and the queue (see `PlaybackState`). */
+	public function saveState():JObject {
+		var o = new JObject();
+		o.set("defaultMix", defaultMix);
+		o.set("defaultMixCurve", PlaybackState.curveToJson(defaultMixCurve));
+		o.set("tracks", [for (e in tracks) (e != null ? saveEntry(e) : null : Dynamic)]);
+		o.set("queue", [
+			for (q in queue) {
+				var x = new JObject();
+				x.set("track", q.track);
+				x.set("entry", saveEntry(q.entry));
+				x.set("delay", q.delay);
+				x.set("mix", q.mix);
+				(x : Dynamic);
+			}
+		]);
+		return o;
+	}
+
+	/** Put back a snapshot from `saveState`. Sounds already playing are left to the host; none are started, and no start events. */
+	public function restoreState(st:JObject):Void {
+		var ts = [
+			for (t in PlaybackState.arr(st.get("tracks")))
+				Std.isOfType(t, JObject) ? restoreEntry(t) : null
+		];
+		var qs = [
+			for (q in PlaybackState.arr(st.get("queue"))) {
+				var o = PlaybackState.obj(q);
+				new Queued(Std.int(PlaybackState.getNum(o, "track")), restoreEntry(PlaybackState.obj(o.get("entry"))), PlaybackState.getNum(o, "delay"),
+					PlaybackState.getNum(o, "mix"));
+			}
+		];
+		defaultMix = PlaybackState.getNum(st, "defaultMix", 0.2);
+		defaultMixCurve = PlaybackState.curveFromJson(st.get("defaultMixCurve"));
+		tracks.resize(0);
+		for (t in ts)
+			tracks.push(t);
+		queue.resize(0);
+		for (q in qs)
+			queue.push(q);
 	}
 
 	public function apply():Void {

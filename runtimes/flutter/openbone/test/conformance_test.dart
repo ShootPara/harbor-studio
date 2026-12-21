@@ -65,7 +65,13 @@ class BoundsProbe {
       final aabb = b.aabb;
       return {
         'boxes': [
-          for (final x in b.boxes) {'slot': x.slot, 'attachment': x.attachment, 'vertices': x.vertices},
+          for (final x in b.boxes)
+            {
+              'slot': x.slot,
+              'attachment': x.attachment,
+              'vertices': x.vertices,
+              if (x.circle != null) 'circle': [x.circle!.x, x.circle!.y, x.circle!.radius],
+            },
         ],
         'aabb': aabb == null ? null : [aabb.$1, aabb.$2, aabb.$3, aabb.$4],
         'points': [
@@ -354,6 +360,11 @@ class Compare {
           exact('$q.slot', mx[i]['slot'], rx[i]['slot']);
           exact('$q.attachment', mx[i]['attachment'], rx[i]['attachment']);
           numbers('$q.vertices', mx[i]['vertices'], rx[i]['vertices'], 1e-3);
+          if ((mx[i] as Map).containsKey('circle') != (rx[i] as Map).containsKey('circle')) {
+            fail('$q.circle', (mx[i] as Map).containsKey('circle') ? 'unexpected' : 'missing');
+          } else if ((rx[i] as Map).containsKey('circle')) {
+            numbers('$q.circle', mx[i]['circle'], rx[i]['circle'], 1e-3);
+          }
         }
       }
       if (rb['aabb'] == null || mb['aabb'] == null) {
@@ -376,15 +387,25 @@ List<Map<String, Object?>> runCase(OpenBoneDocument doc, Map<String, dynamic> c,
   final inst = doc.createInstance(scripts: true);
   try {
     final rec = Recorder(inst, bounds);
-    if (kind != 'stateMachine' && c['skin'] is String) inst.setSkin(c['skin'] as String);
+    final restore = kind == 'restore';
+    if (kind != 'stateMachine' && !restore && c['skin'] is String) inst.setSkin(c['skin'] as String);
     if (kind == 'animation') inst.play(c['animation'] as String, loop: true);
-    final machine = kind == 'stateMachine';
-    if (machine) inst.useStateMachine(c['stateMachine'] as String);
+    final machine = kind == 'stateMachine' || (restore && (c['state'] as Map).containsKey('stateMachine'));
+    if (kind == 'stateMachine') inst.useStateMachine(c['stateMachine'] as String);
     final out = <Map<String, Object?>>[];
-    inst.advance(0);
-    out.add(rec.sample(inst, 0, machine));
+    var first = 1;
+    if (restore) {
+      // Put back the reference's snapshot (saved at `at`) and sample right away, with no advance.
+      inst.restoreState(jsonEncode(c['state']));
+      final mid = ((c['at'] as num) / dt).round();
+      out.add(rec.sample(inst, mid * dt, machine));
+      first = mid + 1;
+    } else {
+      inst.advance(0);
+      out.add(rec.sample(inst, 0, machine));
+    }
     final actions = (c['actions'] as List?) ?? const [];
-    for (var i = 1; i <= steps; i++) {
+    for (var i = first; i <= steps; i++) {
       final t = (i - 1) * dt;
       for (final a in actions.cast<Map<String, dynamic>>()) {
         if (((a['t'] as num) - t).abs() > dt / 2) continue;
@@ -464,8 +485,8 @@ void main() {
     });
   }
 
-  test('suite has 28 files / 128 cases', () {
-    expect(files.length, 28);
-    expect(total, 128);
+  test('suite has 30 files / 192 cases', () {
+    expect(files.length, 30);
+    expect(total, 192);
   });
 }

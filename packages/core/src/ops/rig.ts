@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { attachmentOwner, defaultSkin, descendantIds, get, getAttachment, newId, sortBones } from "../document.ts";
-import { distToSegmentSq, gridMesh, shapeOutline, triangulate } from "../geometry.ts";
+import { pruneNested } from "../nested.ts";
+import { distToSegmentSq, ellipseMesh, gridMesh, shapeOutline, stripMesh, triangulate } from "../geometry.ts";
 import { smoothKnots } from "../path.ts";
 import { apply as applyM, invert, lerpColor, parseHex, toHex, worldRotation } from "../math.ts";
 import { setupWorld } from "../setup.ts";
@@ -109,6 +110,7 @@ defineOp({
     if (sk.sliders) sk.sliders = sk.sliders.filter((c) => !c.bone || !ids.has(c.bone));
     for (const pose of sk.poses ?? []) for (const id of ids) delete pose.bones[id];
     dropConstraintTimelines(doc);
+    pruneNested(doc);
     for (const anim of doc.animations)
       anim.timelines = anim.timelines.filter(
         (t) => !(t.target === "bone" && ids.has(t.id)) && !((t.target === "slot" || t.target === "deform" || t.target === "sequence") && slotIds.has(t.id)),
@@ -196,8 +198,17 @@ defineOp({
     }
     doc.skeleton.path = doc.skeleton.path.filter((c) => c.target !== s.id);
     dropConstraintTimelines(doc);
+    pruneNested(doc);
     for (const anim of doc.animations)
-      anim.timelines = anim.timelines.filter((t) => !((t.target === "slot" || t.target === "deform" || t.target === "sequence" || t.target === "particles") && t.id === s.id));
+      anim.timelines = anim.timelines.filter((t) => {
+        if ((t.target === "slot" || t.target === "deform" || t.target === "sequence" || t.target === "particles") && t.id === s.id) return false;
+        if (t.target !== "drawOrder") return true;
+        // Draw order keys forget the slot; a folder left with fewer than two slots has nothing to order.
+        for (const k of t.keys) k.value = k.value.filter((id) => id !== s.id);
+        if (!("slots" in t)) return true;
+        t.slots = t.slots.filter((id) => id !== s.id);
+        return t.slots.length >= 2;
+      });
     for (const sm of doc.stateMachines) {
       for (const li of sm.listeners) li.actions = li.actions.filter((x) => !("slot" in x) || x.slot !== s.id);
       for (const l of sm.layers) for (const st of l.states) if (st.emitters) st.emitters = st.emitters.filter((e) => e.slot !== s.id);
@@ -254,6 +265,8 @@ defineOp({
     // Skin keys that switched to it go back to the game's skin.
     for (const anim of doc.animations)
       for (const tl of anim.timelines) if (tl.target === "skin") for (const k of tl.keys) if (k.value === skin.id) k.value = null;
+    // Its own atlas pages become shared ones.
+    for (const p of doc.atlas?.pages ?? []) if (p.skin === skin.id) delete p.skin;
     return {};
   },
 });
@@ -452,7 +465,7 @@ defineOp({
   name: "addMesh",
   group: "attachment",
   description:
-    "Attach a deformable mesh. Either give a grid (cols x rows over the image, centred at x,y) or explicit vertices/uvs/triangles.",
+    "Attach a deformable mesh. Either give a shape over the image (centred at x,y): grid (cols x rows, default), ellipse (`segments` round the edge, `rings` inside) or strip (one row of `segments` quads along the longer side, for tails and ropes), or explicit vertices/uvs/triangles.",
   schema: z.object({
     ...attTarget,
     image: ref("Image"),
@@ -460,8 +473,11 @@ defineOp({
     y: z.number().default(0),
     width: z.number().positive().optional(),
     height: z.number().positive().optional(),
+    shape: z.enum(["grid", "ellipse", "strip"]).default("grid"),
     cols: z.number().int().min(1).max(64).default(4),
     rows: z.number().int().min(1).max(64).default(4),
+    segments: z.number().int().min(1).max(128).optional().describe("ellipse: hull vertices (default 16); strip: quads (default 8)"),
+    rings: z.number().int().min(1).max(16).default(2).describe("ellipse: rings of vertices inside (1 = only the centre)"),
     vertices: z.array(z.number()).optional(),
     uvs: z.array(z.number()).optional(),
     triangles: z.array(z.number().int()).optional(),
@@ -476,7 +492,14 @@ defineOp({
       mesh = { vertices: a.vertices, uvs: a.uvs, triangles: a.triangles, hull: a.hull ?? a.vertices.length / 2 };
       if (a.uvs.length !== a.vertices.length) throw new Error("uvs and vertices must have the same length");
     } else {
-      mesh = gridMesh(a.width ?? img.width, a.height ?? img.height, a.cols, a.rows, a.x, a.y);
+      const w = a.width ?? img.width;
+      const h = a.height ?? img.height;
+      mesh =
+        a.shape === "ellipse"
+          ? ellipseMesh(w, h, a.segments ?? 16, a.rings, a.x, a.y)
+          : a.shape === "strip"
+            ? stripMesh(w, h, a.segments ?? 8, a.x, a.y)
+            : gridMesh(w, h, a.cols, a.rows, a.x, a.y);
     }
     return putAttachment(
       doc,
@@ -524,7 +547,8 @@ defineOp({
 defineOp({
   name: "addBoundingBox",
   group: "attachment",
-  description: "Attach a bounding-box polygon (hit area for listeners/pointer events). Give vertices or a rect.",
+  description:
+    "Attach a bounding box (hit area for listeners, pointer events and the game's collision queries): a polygon (vertices, or a rect of width x height), or a bounding circle (radius), centred at x,y in the slot bone's space.",
   schema: z.object({
     ...attTarget,
     activate: z.boolean().default(false),
@@ -533,8 +557,11 @@ defineOp({
     y: z.number().default(0),
     width: z.number().positive().optional(),
     height: z.number().positive().optional(),
+    radius: z.number().positive().optional().describe("A bounding circle of this radius instead of a polygon (cheaper to test)"),
   }),
   apply(doc, a) {
+    if (a.radius !== undefined)
+      return putAttachment(doc, a.slot, a.skin, { type: "boundingBox", name: a.name ?? "hitcircle", vertices: [], circle: { x: a.x, y: a.y, radius: a.radius } }, a.activate);
     let v = a.vertices;
     if (!v) {
       const w = (a.width ?? 100) / 2;
@@ -667,6 +694,20 @@ defineOp({
           delete props.inverse;
           delete att.inverse;
         }
+      }
+    }
+    if (att.type === "boundingBox" && "circle" in props) {
+      const c = props.circle as { x?: unknown; y?: unknown; radius?: unknown } | null | undefined;
+      if (c == null) {
+        // circle: null turns a bounding circle back into a polygon.
+        delete props.circle;
+        delete att.circle;
+      } else {
+        if (typeof c !== "object" || !(typeof c.radius === "number" && c.radius > 0)) throw new Error("circle needs a radius above 0");
+        props.circle = { x: Number(c.x ?? att.circle?.x ?? 0), y: Number(c.y ?? att.circle?.y ?? 0), radius: c.radius };
+        // A circle has no polygon to weight.
+        if (!("vertices" in props)) props.vertices = [];
+        delete att.weights;
       }
     }
     if (att.type === "path" && "weights" in props && props.weights == null) {
@@ -1611,6 +1652,7 @@ defineOp({
     sk.physics = sk.physics.filter((c) => !match(c));
     if (count() === before) throw new Error(`Constraint "${a.constraint}" not found`);
     dropConstraintTimelines(doc);
+    pruneNested(doc);
     return {};
   },
 });

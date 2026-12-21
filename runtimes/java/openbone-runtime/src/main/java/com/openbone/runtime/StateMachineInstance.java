@@ -546,20 +546,25 @@ public final class StateMachineInstance {
       stateSounds(state, "enter", inst.uid);
       for (StateMachineData.Emitter e : state.emitters) setEmitter(e.slot, e.emitting);
       for (StateMachineData.StateInput x : state.inputs) if (input(x.input) != null) setInput(x.input, x.value);
-      for (String id : state.scripts) {
-        ScriptData s = doc.scriptById(id);
-        if (s == null || scriptHost == null) continue;
-        try {
-          ScriptHandle h = scriptHost.load(s, api);
-          inst.scripts.add(h);
-          safeCall(h, "onStart");
-        } catch (Throwable e) {
-          error(e);
-        }
-      }
+      startStateScripts(inst);
     }
     String from = prev != null ? prev.data.name : null;
     for (EventListener li : listeners) li.stateChange(l.data.name, from, state.name);
+  }
+
+  /** Load a state's scripts into its instance and run their onStart (as on entering it). */
+  private void startStateScripts(StateInstance inst) {
+    for (String id : inst.data.scripts) {
+      ScriptData s = doc.scriptById(id);
+      if (s == null || scriptHost == null) continue;
+      try {
+        ScriptHandle h = scriptHost.load(s, api);
+        inst.scripts.add(h);
+        safeCall(h, "onStart");
+      } catch (Throwable e) {
+        error(e);
+      }
+    }
   }
 
   private static void disposeQuietly(ScriptHandle h) {
@@ -823,6 +828,20 @@ public final class StateMachineInstance {
       }
     }
 
+    pose(dt);
+
+    List<FiredEvent> evs = pendingEvents;
+    pendingEvents = new ArrayList<>();
+    for (FiredEvent e : evs) {
+      for (EventListener l : listeners) l.event(e);
+      Map<String, Object> em = e.toMap();
+      for (ScriptHandle h : new ArrayList<>(scripts)) safeCall(h, "onEvent", em);
+      for (LayerInstance l : layers) if (l.current != null) for (ScriptHandle h : new ArrayList<>(l.current.scripts)) safeCall(h, "onEvent", em);
+    }
+  }
+
+  /** Pose the skeleton from the layers' states, overrides and bindings, passing {@code dt} to physics and particles. */
+  private void pose(double dt) {
     Skeleton sk = skeleton;
     sk.setToSetupPose();
     for (LayerInstance l : layers) {
@@ -857,15 +876,6 @@ public final class StateMachineInstance {
     applyBindings();
     sk.update(dt);
     sk.updateWorldTransform();
-
-    List<FiredEvent> evs = pendingEvents;
-    pendingEvents = new ArrayList<>();
-    for (FiredEvent e : evs) {
-      for (EventListener l : listeners) l.event(e);
-      Map<String, Object> em = e.toMap();
-      for (ScriptHandle h : new ArrayList<>(scripts)) safeCall(h, "onEvent", em);
-      for (LayerInstance l : layers) if (l.current != null) for (ScriptHandle h : new ArrayList<>(l.current.scripts)) safeCall(h, "onEvent", em);
-    }
   }
 
   /** Drive bound properties from their inputs (after animations and script overrides). */
@@ -906,6 +916,144 @@ public final class StateMachineInstance {
   public void clearOverrides() {
     boneOverrides.clear();
     slotOverrides.clear();
+  }
+
+  // ---------------- Playback state (spec §13) ----------------
+
+  /** A snapshot of the machine: inputs, each layer's states and fades, pointer and overrides (see {@link PlaybackState}). */
+  public Map<String, Object> saveState() {
+    Map<String, Object> ins = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> e : inputs.entrySet()) if (e.getValue() != null) ins.put(e.getKey(), e.getValue());
+    List<Object> ls = new ArrayList<>();
+    for (LayerInstance l : layers) {
+      List<Object> fades = new ArrayList<>();
+      for (Fade f : l.fades) {
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("state", f.state != null ? f.state.data.id : null);
+        o.put("time", f.state != null ? f.state.time : 0.0);
+        o.put("prevTime", f.state != null ? f.state.prevTime : 0.0);
+        o.put("mixTime", f.mixTime);
+        o.put("mixDuration", f.mixDuration);
+        o.put("curve", PlaybackState.curveJson(f.curve));
+        fades.add(o);
+      }
+      Map<String, Object> o = new LinkedHashMap<>();
+      o.put("id", l.data.id);
+      o.put("exited", l.exited);
+      o.put("fades", fades);
+      ls.add(o);
+    }
+    Map<String, Object> ptr = new LinkedHashMap<>();
+    ptr.put("x", pointerX);
+    ptr.put("y", pointerY);
+    ptr.put("down", pointerDown);
+    Map<String, Object> bones = new LinkedHashMap<>();
+    for (Map.Entry<String, Map<String, Double>> e : boneOverrides.entrySet()) bones.put(e.getKey(), new LinkedHashMap<String, Object>(e.getValue()));
+    Map<String, Object> slots = new LinkedHashMap<>();
+    for (Map.Entry<String, Map<String, Object>> e : slotOverrides.entrySet()) slots.put(e.getKey(), new LinkedHashMap<String, Object>(e.getValue()));
+    Map<String, Object> o = new LinkedHashMap<>();
+    o.put("id", data.id);
+    o.put("started", started);
+    o.put("elapsed", elapsed);
+    o.put("inputs", ins);
+    o.put("fired", new ArrayList<Object>(fired));
+    o.put("layers", ls);
+    o.put("pointer", ptr);
+    o.put("hovered", new ArrayList<Object>(hovered));
+    o.put("pressed", new ArrayList<Object>(pressed));
+    o.put("boneOverrides", bones);
+    o.put("slotOverrides", slots);
+    o.put("emitterOverrides", new LinkedHashMap<String, Object>(emitterOverrides));
+    return o;
+  }
+
+  /**
+   * Put back a snapshot from {@link #saveState()} (of this state machine; another id throws) and pose the skeleton from
+   * it. Scripts start again ({@code onStart} runs; their own variables are not saved); no sounds are started and no
+   * state changes are reported.
+   */
+  public void restoreState(Map<String, Object> st) {
+    String id = PlaybackState.str(st, "id");
+    if (!data.id.equals(id)) throw new IllegalArgumentException("Playback state is for state machine \"" + id + "\", not \"" + data.id + "\"");
+    for (LayerInstance l : layers) if (l.current != null) for (ScriptHandle h : l.current.scripts) disposeQuietly(h);
+    started = PlaybackState.bool(st, "started");
+    elapsed = PlaybackState.num(st, "elapsed", 0);
+    Map<String, Object> ins = PlaybackState.map(st.get("inputs"));
+    for (Input i : data.inputs) {
+      if (!ins.containsKey(i.id)) continue;
+      Object v = ins.get(i.id);
+      inputs.put(i.id, v);
+      // An input that owns a bus's mute keeps the bus in step.
+      if (i.type.equals("bool") && i.ownsMute) audio.setMute(i.mutes, Boolean.TRUE.equals(v));
+    }
+    fired.clear();
+    for (Object f : PlaybackState.list(st.get("fired"))) if (f instanceof String) fired.add((String) f);
+    for (Object x : PlaybackState.list(st.get("layers"))) {
+      Map<String, Object> ls = PlaybackState.map(x);
+      String lid = PlaybackState.str(ls, "id");
+      LayerInstance l = null;
+      for (LayerInstance y : layers)
+        if (y.data.id.equals(lid)) {
+          l = y;
+          break;
+        }
+      if (l == null) continue;
+      l.exited = PlaybackState.bool(ls, "exited");
+      List<Fade> fades = new ArrayList<>();
+      for (Object y : PlaybackState.list(ls.get("fades"))) {
+        Map<String, Object> f = PlaybackState.map(y);
+        Object sid = f.get("state");
+        StateInstance inst = null;
+        if (sid != null) {
+          State sd = sid instanceof String ? stateById(l, (String) sid) : null;
+          if (sd == null) continue;
+          inst = new StateInstance(sd);
+          inst.time = PlaybackState.num(f, "time", 0);
+          inst.prevTime = PlaybackState.num(f, "prevTime", 0);
+        }
+        Fade fade = new Fade(inst, PlaybackState.num(f, "mixDuration", 0), PlaybackState.curveFrom(f.get("curve")));
+        fade.mixTime = PlaybackState.num(f, "mixTime", 0);
+        fades.add(fade);
+      }
+      l.fades = fades;
+      l.current = l.exited || fades.isEmpty() ? null : fades.get(0).state;
+    }
+    Map<String, Object> ptr = PlaybackState.map(st.get("pointer"));
+    pointerX = PlaybackState.num(ptr, "x", 0);
+    pointerY = PlaybackState.num(ptr, "y", 0);
+    pointerDown = PlaybackState.bool(ptr, "down");
+    hovered.clear();
+    for (Object h : PlaybackState.list(st.get("hovered"))) if (h instanceof String) hovered.add((String) h);
+    pressed.clear();
+    for (Object h : PlaybackState.list(st.get("pressed"))) if (h instanceof String) pressed.add((String) h);
+    boneOverrides.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(st.get("boneOverrides")).entrySet()) {
+      Map<String, Double> o = new LinkedHashMap<>();
+      for (Map.Entry<String, Object> p : PlaybackState.map(e.getValue()).entrySet())
+        if (p.getValue() instanceof Number) o.put(p.getKey(), ((Number) p.getValue()).doubleValue());
+      boneOverrides.put(e.getKey(), o);
+    }
+    slotOverrides.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(st.get("slotOverrides")).entrySet())
+      slotOverrides.put(e.getKey(), new LinkedHashMap<>(PlaybackState.map(e.getValue())));
+    emitterOverrides.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(st.get("emitterOverrides")).entrySet())
+      emitterOverrides.put(e.getKey(), Boolean.TRUE.equals(e.getValue()));
+    pending = new ArrayList<>();
+    pendingEvents = new ArrayList<>();
+    if (started) {
+      // Scripts start over: the machine's own, then the current states' (as on entering them).
+      if (scripts.isEmpty())
+        for (String sid : data.scripts) {
+          ScriptHandle h = scriptFor(sid);
+          if (h != null) {
+            scripts.add(h);
+            safeCall(h, "onStart");
+          }
+        }
+      for (LayerInstance l : layers) if (l.current != null) startStateScripts(l.current);
+    }
+    pose(0);
   }
 
   /** Stop every sound and release scripts. */

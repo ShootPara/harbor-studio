@@ -49,6 +49,8 @@ export interface OpenBoneAsset {
 
 export interface LoadOptions extends FetchOptions {
   resolveImageUrl?: (src: string) => string;
+  /** Atlas per skin: load only the pages these skins need (names or ids; null = the shared pages). Default: every page. */
+  skins?: readonly (string | null)[];
 }
 
 /** Load a .obone / .obonb document and decode its images with CanvasKit (works in browsers and Node). */
@@ -58,6 +60,7 @@ export async function loadOpenBone(ck: CanvasKit, src: OpenBoneSource, opts: Loa
   const pma = premultipliedTextures(doc);
   const images = await loadTextures<Image>(doc, baseUrl, {
     resolveImageUrl: opts.resolveImageUrl,
+    skins: opts.skins,
     load: async (url, req) => {
       try {
         const res = await fetchFn(url);

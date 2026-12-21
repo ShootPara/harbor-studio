@@ -1,0 +1,1259 @@
+{
+  "format": "openbone",
+  "version": 2,
+  "name": "nested",
+  "width": 400,
+  "height": 400,
+  "originX": 200,
+  "originY": 300,
+  "background": null,
+  "fps": 30,
+  "images": [
+    {
+      "id": "img_body",
+      "name": "body",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 40,
+      "height": 90
+    },
+    {
+      "id": "img_arm",
+      "name": "arm",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 14,
+      "height": 50
+    },
+    {
+      "id": "img_hvsyp8i",
+      "name": "flag/pole",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 6,
+      "height": 90
+    },
+    {
+      "id": "img_l0kx98j",
+      "name": "flag/cloth",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 50,
+      "height": 30
+    },
+    {
+      "id": "img_5eu1l8k",
+      "name": "flag/cloth2",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 50,
+      "height": 26
+    },
+    {
+      "id": "img_uszsl8l",
+      "name": "flag/star/star",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 12,
+      "height": 12
+    }
+  ],
+  "skeleton": {
+    "bones": [
+      {
+        "id": "bone_dmbox7o",
+        "name": "root",
+        "parent": null,
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_m0oa27p",
+        "name": "body",
+        "parent": "bone_dmbox7o",
+        "length": 90,
+        "x": 0,
+        "y": 100,
+        "rotation": 90,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_n12j57q",
+        "name": "arm",
+        "parent": "bone_m0oa27p",
+        "length": 50,
+        "x": 75,
+        "y": 0,
+        "rotation": -100,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_gxo427r",
+        "name": "hand",
+        "parent": "bone_n12j57q",
+        "length": 50,
+        "x": 50,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_ez8pa8m",
+        "name": "flag",
+        "parent": "bone_gxo427r",
+        "x": 0,
+        "y": 0,
+        "rotation": 30,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "length": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_8vzkn8n",
+        "name": "flag/root",
+        "parent": "bone_ez8pa8m",
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_8ysjt8o",
+        "name": "flag/pole",
+        "parent": "bone_8vzkn8n",
+        "length": 90,
+        "x": 0,
+        "y": 0,
+        "rotation": 90,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_haq738p",
+        "name": "flag/cloth1",
+        "parent": "bone_8ysjt8o",
+        "length": 25,
+        "x": 90,
+        "y": 0,
+        "rotation": -90,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_wvhbd8q",
+        "name": "flag/cloth2",
+        "parent": "bone_haq738p",
+        "length": 25,
+        "x": 25,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_q7dab8r",
+        "name": "flag/tip",
+        "parent": "bone_8vzkn8n",
+        "length": 50,
+        "x": 50,
+        "y": 85,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_1lel58s",
+        "name": "flag/star",
+        "parent": "bone_wvhbd8q",
+        "x": 25,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "length": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_rw81a8t",
+        "name": "flag/star/root",
+        "parent": "bone_1lel58s",
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_r8my28u",
+        "name": "flag/star/spin",
+        "parent": "bone_rw81a8t",
+        "length": 50,
+        "x": 4,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_373449r",
+        "name": "banner",
+        "parent": "bone_m0oa27p",
+        "x": 60,
+        "y": -10,
+        "rotation": -90,
+        "scaleX": 0.6,
+        "scaleY": 0.6,
+        "shearX": 0,
+        "shearY": 0,
+        "length": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_daf3s9s",
+        "name": "banner/root",
+        "parent": "bone_373449r",
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_mj0p49t",
+        "name": "banner/pole",
+        "parent": "bone_daf3s9s",
+        "length": 90,
+        "x": 0,
+        "y": 0,
+        "rotation": 90,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_pyd939u",
+        "name": "banner/cloth1",
+        "parent": "bone_mj0p49t",
+        "length": 25,
+        "x": 90,
+        "y": 0,
+        "rotation": -90,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_jloys9v",
+        "name": "banner/cloth2",
+        "parent": "bone_pyd939u",
+        "length": 25,
+        "x": 25,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_s2xcd9w",
+        "name": "banner/tip",
+        "parent": "bone_daf3s9s",
+        "length": 50,
+        "x": 50,
+        "y": 85,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_vuuhr9x",
+        "name": "banner/star",
+        "parent": "bone_jloys9v",
+        "x": 25,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "length": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_36e9c9y",
+        "name": "banner/star/root",
+        "parent": "bone_vuuhr9x",
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_m5qup9z",
+        "name": "banner/star/spin",
+        "parent": "bone_36e9c9y",
+        "length": 50,
+        "x": 4,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      }
+    ],
+    "slots": [
+      {
+        "id": "slot_trw547s",
+        "name": "back",
+        "bone": "bone_m0oa27p",
+        "color": "#ffffff",
+        "attachment": "banner",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_1lhfra0",
+        "name": "banner/cloth",
+        "bone": "bone_pyd939u",
+        "color": "#ffffff",
+        "attachment": "cloth",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_owijda1",
+        "name": "banner/pole",
+        "bone": "bone_mj0p49t",
+        "color": "#ffffff",
+        "attachment": "pole",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_cbmuja2",
+        "name": "banner/starHost",
+        "bone": "bone_jloys9v",
+        "color": "#ffffff",
+        "attachment": "star",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_ae1x7a3",
+        "name": "banner/star/star",
+        "bone": "bone_m5qup9z",
+        "color": "#ffffff",
+        "attachment": "star",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_2vj2q7t",
+        "name": "body",
+        "bone": "bone_m0oa27p",
+        "color": "#ffffff",
+        "attachment": "body",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_fd0um7u",
+        "name": "hand",
+        "bone": "bone_gxo427r",
+        "color": "#ffffff",
+        "attachment": "flag",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_z8d868v",
+        "name": "flag/cloth",
+        "bone": "bone_haq738p",
+        "color": "#ffffff",
+        "attachment": "cloth",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_u2syg8w",
+        "name": "flag/pole",
+        "bone": "bone_8ysjt8o",
+        "color": "#ffffff",
+        "attachment": "pole",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_mffyl8x",
+        "name": "flag/starHost",
+        "bone": "bone_wvhbd8q",
+        "color": "#ffffff",
+        "attachment": "star",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_exkff8y",
+        "name": "flag/star/star",
+        "bone": "bone_r8my28u",
+        "color": "#ffffff",
+        "attachment": "star",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_fanam7v",
+        "name": "arm",
+        "bone": "bone_n12j57q",
+        "color": "#ffffff",
+        "attachment": "arm",
+        "blend": "normal"
+      }
+    ],
+    "skins": [
+      {
+        "id": "skin_default",
+        "name": "default",
+        "attachments": {
+          "slot_2vj2q7t": {
+            "body": {
+              "type": "region",
+              "name": "body",
+              "image": "img_body",
+              "x": 45,
+              "y": 0,
+              "rotation": -90,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 40,
+              "height": 90,
+              "color": "#ffffff"
+            }
+          },
+          "slot_fanam7v": {
+            "arm": {
+              "type": "region",
+              "name": "arm",
+              "image": "img_arm",
+              "x": 25,
+              "y": 0,
+              "rotation": -90,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 14,
+              "height": 50,
+              "color": "#ffffff"
+            }
+          },
+          "slot_z8d868v": {
+            "cloth": {
+              "type": "region",
+              "name": "cloth",
+              "image": "img_l0kx98j",
+              "x": 25,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 50,
+              "height": 30,
+              "color": "#ffffff"
+            },
+            "cloth2": {
+              "type": "region",
+              "name": "cloth2",
+              "image": "img_5eu1l8k",
+              "x": 25,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 50,
+              "height": 26,
+              "color": "#ffffff"
+            }
+          },
+          "slot_u2syg8w": {
+            "pole": {
+              "type": "region",
+              "name": "pole",
+              "image": "img_hvsyp8i",
+              "x": 45,
+              "y": 0,
+              "rotation": -90,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 6,
+              "height": 90,
+              "color": "#ffffff"
+            }
+          },
+          "slot_exkff8y": {
+            "star": {
+              "type": "region",
+              "name": "star",
+              "image": "img_uszsl8l",
+              "x": 0,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 12,
+              "height": 12,
+              "color": "#ffffff"
+            }
+          },
+          "slot_mffyl8x": {
+            "star": {
+              "type": "point",
+              "name": "star",
+              "x": 0,
+              "y": 0,
+              "rotation": 0
+            }
+          },
+          "slot_fd0um7u": {
+            "flag": {
+              "type": "point",
+              "name": "flag",
+              "x": 0,
+              "y": 0,
+              "rotation": 0
+            }
+          },
+          "slot_1lhfra0": {
+            "cloth": {
+              "type": "region",
+              "name": "cloth",
+              "image": "img_l0kx98j",
+              "x": 25,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 50,
+              "height": 30,
+              "color": "#ffffff"
+            },
+            "cloth2": {
+              "type": "region",
+              "name": "cloth2",
+              "image": "img_5eu1l8k",
+              "x": 25,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 50,
+              "height": 26,
+              "color": "#ffffff"
+            }
+          },
+          "slot_owijda1": {
+            "pole": {
+              "type": "region",
+              "name": "pole",
+              "image": "img_hvsyp8i",
+              "x": 45,
+              "y": 0,
+              "rotation": -90,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 6,
+              "height": 90,
+              "color": "#ffffff"
+            }
+          },
+          "slot_ae1x7a3": {
+            "star": {
+              "type": "region",
+              "name": "star",
+              "image": "img_uszsl8l",
+              "x": 0,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 12,
+              "height": 12,
+              "color": "#ffffff"
+            }
+          },
+          "slot_cbmuja2": {
+            "star": {
+              "type": "point",
+              "name": "star",
+              "x": 0,
+              "y": 0,
+              "rotation": 0
+            }
+          },
+          "slot_trw547s": {
+            "banner": {
+              "type": "point",
+              "name": "banner",
+              "x": 0,
+              "y": 0,
+              "rotation": 0
+            }
+          }
+        }
+      }
+    ],
+    "ik": [
+      {
+        "id": "ik_xt2f98z",
+        "name": "flag/pull",
+        "bones": [
+          "bone_haq738p",
+          "bone_wvhbd8q"
+        ],
+        "target": "bone_q7dab8r",
+        "mix": 0.8,
+        "bendPositive": true,
+        "softness": 0,
+        "stretch": false,
+        "compress": false
+      },
+      {
+        "id": "ik_gspgwa4",
+        "name": "banner/pull",
+        "bones": [
+          "bone_pyd939u",
+          "bone_jloys9v"
+        ],
+        "target": "bone_s2xcd9w",
+        "mix": 0.8,
+        "bendPositive": true,
+        "softness": 0,
+        "stretch": false,
+        "compress": false
+      }
+    ],
+    "transform": [],
+    "path": [],
+    "physics": [],
+    "nested": [
+      {
+        "id": "nested_k1pk694",
+        "name": "flag",
+        "slot": "slot_fd0um7u",
+        "root": "bone_ez8pa8m",
+        "bones": [
+          "bone_ez8pa8m",
+          "bone_8vzkn8n",
+          "bone_8ysjt8o",
+          "bone_haq738p",
+          "bone_wvhbd8q",
+          "bone_q7dab8r",
+          "bone_1lel58s",
+          "bone_rw81a8t",
+          "bone_r8my28u"
+        ],
+        "slots": [
+          "slot_z8d868v",
+          "slot_u2syg8w",
+          "slot_mffyl8x",
+          "slot_exkff8y"
+        ],
+        "constraints": [
+          "ik_xt2f98z"
+        ],
+        "animations": [
+          "anim_fjko890",
+          "anim_762bg91",
+          "anim_k5osd92"
+        ],
+        "animation": "anim_762bg91",
+        "loop": true,
+        "speed": 1.5,
+        "offset": 0.2
+      },
+      {
+        "id": "nested_p47hn93",
+        "name": "flag/star",
+        "slot": "slot_mffyl8x",
+        "root": "bone_1lel58s",
+        "bones": [
+          "bone_1lel58s",
+          "bone_rw81a8t",
+          "bone_r8my28u"
+        ],
+        "slots": [
+          "slot_exkff8y"
+        ],
+        "constraints": [],
+        "animations": [
+          "anim_fjko890"
+        ],
+        "animation": "anim_fjko890",
+        "loop": true,
+        "speed": 0.5,
+        "offset": 0
+      },
+      {
+        "id": "nested_yuziia9",
+        "name": "banner",
+        "slot": "slot_trw547s",
+        "root": "bone_373449r",
+        "bones": [
+          "bone_373449r",
+          "bone_daf3s9s",
+          "bone_mj0p49t",
+          "bone_pyd939u",
+          "bone_jloys9v",
+          "bone_s2xcd9w",
+          "bone_vuuhr9x",
+          "bone_36e9c9y",
+          "bone_m5qup9z"
+        ],
+        "slots": [
+          "slot_1lhfra0",
+          "slot_owijda1",
+          "slot_cbmuja2",
+          "slot_ae1x7a3"
+        ],
+        "constraints": [
+          "ik_gspgwa4"
+        ],
+        "animations": [
+          "anim_jf2xoa5",
+          "anim_gk12ba6",
+          "anim_rppv9a7"
+        ],
+        "animation": "anim_gk12ba6",
+        "loop": false,
+        "speed": 1,
+        "offset": 0
+      },
+      {
+        "id": "nested_2afzla8",
+        "name": "banner/star",
+        "slot": "slot_cbmuja2",
+        "root": "bone_vuuhr9x",
+        "bones": [
+          "bone_vuuhr9x",
+          "bone_36e9c9y",
+          "bone_m5qup9z"
+        ],
+        "slots": [
+          "slot_ae1x7a3"
+        ],
+        "constraints": [],
+        "animations": [
+          "anim_jf2xoa5"
+        ],
+        "animation": "anim_jf2xoa5",
+        "loop": true,
+        "speed": 0.5,
+        "offset": 0
+      }
+    ]
+  },
+  "events": [],
+  "animations": [
+    {
+      "id": "anim_fjko890",
+      "name": "flag/star/turn",
+      "duration": 0.8,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_r8my28u",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": 0,
+              "curve": "linear"
+            },
+            {
+              "time": 0.8,
+              "value": -360,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "slot",
+          "id": "slot_exkff8y",
+          "property": "color",
+          "keys": [
+            {
+              "time": 0,
+              "value": "#ffffffff",
+              "curve": "linear"
+            },
+            {
+              "time": 0.4,
+              "value": "#ffd04080",
+              "curve": "linear"
+            },
+            {
+              "time": 0.8,
+              "value": "#ffffffff",
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": [],
+      "export": false
+    },
+    {
+      "id": "anim_762bg91",
+      "name": "flag/wave",
+      "duration": 1.2,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_q7dab8r",
+          "property": "y",
+          "keys": [
+            {
+              "time": 0,
+              "value": 85,
+              "curve": "linear"
+            },
+            {
+              "time": 0.6,
+              "value": 60,
+              "curve": [
+                0.4,
+                0,
+                0.6,
+                1
+              ]
+            },
+            {
+              "time": 1.2,
+              "value": 85,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "drawOrder",
+          "id": "flag",
+          "property": "order",
+          "keys": [
+            {
+              "time": 0,
+              "value": [],
+              "curve": "linear"
+            },
+            {
+              "time": 0.6,
+              "value": [
+                "slot_u2syg8w",
+                "slot_z8d868v"
+              ],
+              "curve": "linear"
+            }
+          ],
+          "slots": [
+            "slot_z8d868v",
+            "slot_u2syg8w",
+            "slot_mffyl8x",
+            "slot_exkff8y"
+          ]
+        },
+        {
+          "target": "slot",
+          "id": "slot_z8d868v",
+          "property": "attachment",
+          "keys": [
+            {
+              "time": 0,
+              "value": "cloth",
+              "curve": "linear"
+            },
+            {
+              "time": 0.9,
+              "value": "cloth2",
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": [],
+      "export": false
+    },
+    {
+      "id": "anim_k5osd92",
+      "name": "flag/rest",
+      "duration": 1,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_q7dab8r",
+          "property": "x",
+          "keys": [
+            {
+              "time": 0,
+              "value": 40,
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": [],
+      "export": false
+    },
+    {
+      "id": "anim_jf2xoa5",
+      "name": "banner/star/turn",
+      "duration": 0.8,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_m5qup9z",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": 0,
+              "curve": "linear"
+            },
+            {
+              "time": 0.8,
+              "value": -360,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "slot",
+          "id": "slot_ae1x7a3",
+          "property": "color",
+          "keys": [
+            {
+              "time": 0,
+              "value": "#ffffffff",
+              "curve": "linear"
+            },
+            {
+              "time": 0.4,
+              "value": "#ffd04080",
+              "curve": "linear"
+            },
+            {
+              "time": 0.8,
+              "value": "#ffffffff",
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": [],
+      "export": false
+    },
+    {
+      "id": "anim_gk12ba6",
+      "name": "banner/wave",
+      "duration": 1.2,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_s2xcd9w",
+          "property": "y",
+          "keys": [
+            {
+              "time": 0,
+              "value": 85,
+              "curve": "linear"
+            },
+            {
+              "time": 0.6,
+              "value": 60,
+              "curve": [
+                0.4,
+                0,
+                0.6,
+                1
+              ]
+            },
+            {
+              "time": 1.2,
+              "value": 85,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "drawOrder",
+          "id": "banner",
+          "property": "order",
+          "keys": [
+            {
+              "time": 0,
+              "value": [],
+              "curve": "linear"
+            },
+            {
+              "time": 0.6,
+              "value": [
+                "slot_owijda1",
+                "slot_1lhfra0"
+              ],
+              "curve": "linear"
+            }
+          ],
+          "slots": [
+            "slot_1lhfra0",
+            "slot_owijda1",
+            "slot_cbmuja2",
+            "slot_ae1x7a3"
+          ]
+        },
+        {
+          "target": "slot",
+          "id": "slot_1lhfra0",
+          "property": "attachment",
+          "keys": [
+            {
+              "time": 0,
+              "value": "cloth",
+              "curve": "linear"
+            },
+            {
+              "time": 0.9,
+              "value": "cloth2",
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": [],
+      "export": false
+    },
+    {
+      "id": "anim_rppv9a7",
+      "name": "banner/rest",
+      "duration": 1,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_s2xcd9w",
+          "property": "x",
+          "keys": [
+            {
+              "time": 0,
+              "value": 40,
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": [],
+      "export": false
+    },
+    {
+      "id": "anim_pixh0aa",
+      "name": "march",
+      "duration": 2,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_n12j57q",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": -100,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": -60,
+              "curve": "linear"
+            },
+            {
+              "time": 2,
+              "value": -100,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "bone",
+          "id": "bone_m0oa27p",
+          "property": "x",
+          "keys": [
+            {
+              "time": 0,
+              "value": 0,
+              "curve": "linear"
+            },
+            {
+              "time": 2,
+              "value": 40,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "slot",
+          "id": "slot_trw547s",
+          "property": "attachment",
+          "keys": [
+            {
+              "time": 0,
+              "value": "banner",
+              "curve": "linear"
+            },
+            {
+              "time": 0.7,
+              "value": null,
+              "curve": "linear"
+            },
+            {
+              "time": 1.4,
+              "value": "banner",
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "anim_xtgv9ae",
+      "name": "drop",
+      "duration": 1,
+      "timelines": [
+        {
+          "target": "slot",
+          "id": "slot_fd0um7u",
+          "property": "attachment",
+          "keys": [
+            {
+              "time": 0,
+              "value": null,
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": []
+    }
+  ],
+  "stateMachines": [
+    {
+      "id": "sm_c05yaab",
+      "name": "parade",
+      "inputs": [
+        {
+          "id": "in_aevq7ac",
+          "name": "drop",
+          "type": "trigger",
+          "default": false
+        }
+      ],
+      "bindings": [],
+      "layers": [
+        {
+          "id": "sm_c05yaab_layer1",
+          "name": "Layer 1",
+          "entry": "st_shc1kad",
+          "states": [
+            {
+              "id": "st_shc1kad",
+              "name": "march",
+              "type": "animation",
+              "animation": "anim_pixh0aa",
+              "loop": true,
+              "speed": 1,
+              "x": 160,
+              "y": 80
+            },
+            {
+              "id": "st_3f7uyaf",
+              "name": "drop",
+              "type": "animation",
+              "animation": "anim_xtgv9ae",
+              "loop": true,
+              "speed": 1,
+              "x": 340,
+              "y": 80
+            }
+          ],
+          "transitions": [
+            {
+              "id": "tr_wffj4ag",
+              "from": "st_shc1kad",
+              "to": "st_3f7uyaf",
+              "conditions": [
+                {
+                  "input": "in_aevq7ac",
+                  "op": "==",
+                  "value": true
+                }
+              ],
+              "duration": 0,
+              "exitTime": null
+            }
+          ]
+        }
+      ],
+      "listeners": [],
+      "scripts": []
+    }
+  ],
+  "scripts": [],
+  "requires": [
+    "drawOrderFolders",
+    "nestedSkeletons"
+  ]
+}

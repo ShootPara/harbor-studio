@@ -406,6 +406,13 @@ class Importer {
         return t;
       }
       case "drawOrder": {
+        if ("slots" in t) {
+          // A folder: keep the slots this project has; keys order only those.
+          t.slots = t.slots.map((s) => this.slot.get(s)).filter((s): s is Id => !!s);
+          if (t.slots.length < 2) return null;
+          for (const k of t.keys) k.value = k.value.map((s) => this.slot.get(s)).filter((s): s is Id => !!s);
+          return t;
+        }
         const setup = this.doc.skeleton.slots.map((s) => s.id);
         for (const k of t.keys) {
           // Mapped slots take the key's relative order; the others stay where the setup pose has them.

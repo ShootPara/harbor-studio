@@ -74,7 +74,7 @@ export function registerExtraTools(server: McpServer, session: ProjectSession, s
     "export_file",
     {
       description:
-        "Export the project like the editor's Export dialog (same code as `openbone export`). Formats: obone (whole project; embed: true makes it self-contained), json / obonb (runtime data: picked animations, state machines; obonb is binary; pack: true embeds a texture atlas), atlas (ZIP: runtime JSON + atlas pages as PNG/JPEG files; atlas.scales gives one data file + page set per scale), png / jpeg (one frame, or a ZIP of every frame with sequence: true), apng, gif, psd (one layer per frame), avi / mov (Motion-JPEG video with the run's sound), mp4 (H.264 + AAC) / webm (VP9 + Opus) through ffmpeg on the PATH, spritesheet (engine packs: engine unity | godot | flutter | generic; one clip per animation), web (the <openbone-player> library + animation + demo page as a ZIP, or one self-contained HTML file with singleFile). Atlas settings (`atlas`, same as pack_atlas): padding, maxSize / maxWidth / maxHeight, minWidth / minHeight, powerOfTwo, square, multipleOf4, rotate, scale or scales, stripWhitespace, polygons, premultipliedAlpha, alias, ignoreBlank, alphaThreshold, edgePadding, duplicatePadding, bleed, filterMin / filterMag, wrapX / wrapY, pixelFormat, pageFormat (png | jpeg) + jpegQuality, resample, debug. Frames come from `animation` (default the first) or a state machine run (`stateMachine` + `steps`). Writes to `out` (default next to the project) and returns the path and size.",
+        "Export the project like the editor's Export dialog (same code as `openbone export`). Formats: obone (whole project; embed: true makes it self-contained), json / obonb (runtime data: picked animations, state machines; obonb is binary; pack: true embeds a texture atlas), atlas (ZIP: runtime JSON + atlas pages as PNG/JPEG files; atlas.scales gives one data file + page set per scale), png / jpeg (one frame, or a ZIP of every frame with sequence: true), apng, gif, psd (one layer per frame), avi / mov (Motion-JPEG video with the run's sound), mp4 (H.264 + AAC) / webm (VP9 + Opus) through ffmpeg on the PATH, spritesheet (engine packs: engine unity | godot | flutter | generic; one clip per animation), web (the <openbone-player> library + animation + demo page as a ZIP, or one self-contained HTML file with singleFile). Atlas settings (`atlas`, same as pack_atlas): padding, maxSize / maxWidth / maxHeight, minWidth / minHeight, powerOfTwo, square, multipleOf4, rotate, scale or scales, stripWhitespace, polygons, premultipliedAlpha, alias, ignoreBlank, alphaThreshold, edgePadding, duplicatePadding, bleed, filterMin / filterMag, wrapX / wrapY, pixelFormat, pageFormat (png | jpeg) + jpegQuality, resample, debug, perSkin (pages of their own for images only one skin uses). Frames come from `animation` (default the first) or a state machine run (`stateMachine` + `steps`). Writes to `out` (default next to the project) and returns the path and size.",
       inputSchema: {
         format: z.enum(EXPORT_FORMATS),
         out: z.string().optional().describe("Output path (default <project>.<ext> next to the project)"),
@@ -100,6 +100,13 @@ export function registerExtraTools(server: McpServer, session: ProjectSession, s
         pack: z.boolean().default(false).describe("json/obonb/web: pack images into an embedded texture atlas"),
         audio: z.boolean().default(true).describe("avi/mov/mp4/webm: include the sound the run plays (WAV decodes always; MP3/OGG/FLAC and the mp4/webm encoders need ffmpeg on the PATH)"),
         quality: z.number().min(0).max(1).optional().describe("mp4/webm: quality 0..1 (default 0.85)"),
+        motionBlur: z
+          .object({
+            samples: z.number().int().min(1).max(64).optional().describe("renders averaged per frame (default 8)"),
+            shutter: z.number().min(0).max(1).optional().describe("shutter time as a fraction of a frame (default 0.5)"),
+          })
+          .optional()
+          .describe("png/jpeg/apng/gif/psd/video/spritesheet: motion blur, averaging several renders over the shutter time before each frame"),
         embed: z
           .boolean()
           .default(false)

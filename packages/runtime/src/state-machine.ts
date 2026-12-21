@@ -24,6 +24,7 @@ import {
 import { type FiredEvent, type MixChain, type MixLink, applyAnimation, eventsBetween, localTime } from "./animation.ts";
 import { type AudioCommand, AudioDirector, playAudioKeys } from "./audio.ts";
 import { Emitter } from "./emitter.ts";
+import type { StateMachineState } from "./playback-state.ts";
 import type { ScriptApi, ScriptHandle, ScriptHost } from "./scripting.ts";
 import type { Skeleton } from "./skeleton.ts";
 
@@ -647,6 +648,19 @@ export class StateMachineInstance extends Emitter<SMEvents> {
       }
     }
 
+    this.pose(dt);
+
+    const evs = this.pendingEvents;
+    this.pendingEvents = [];
+    for (const e of evs) {
+      this.emit("event", e);
+      for (const h of this.scripts) this.safeCall(h, "onEvent", e);
+      for (const l of this.layers) for (const h of l.current?.scripts ?? []) this.safeCall(h, "onEvent", e);
+    }
+  }
+
+  /** Pose the skeleton from the layers' states, overrides and bindings, passing `dt` to physics and particles. */
+  private pose(dt: number) {
     const sk = this.skeleton;
     sk.setToSetupPose();
     for (const l of this.layers) {
@@ -687,14 +701,109 @@ export class StateMachineInstance extends Emitter<SMEvents> {
     this.applyBindings();
     sk.update(dt);
     sk.updateWorldTransform();
+  }
 
-    const evs = this.pendingEvents;
-    this.pendingEvents = [];
-    for (const e of evs) {
-      this.emit("event", e);
-      for (const h of this.scripts) this.safeCall(h, "onEvent", e);
-      for (const l of this.layers) for (const h of l.current?.scripts ?? []) this.safeCall(h, "onEvent", e);
+  // ---------------- Playback state ----------------
+
+  /** A snapshot of the machine: inputs, each layer's states and fades, pointer and overrides (see PlaybackState). */
+  saveState(): StateMachineState {
+    return {
+      id: this.data.id,
+      started: this.started,
+      elapsed: this.elapsed,
+      inputs: Object.fromEntries(this.inputs),
+      fired: [...this.fired],
+      layers: this.layers.map((l) => ({
+        id: l.data.id,
+        exited: l.exited,
+        fades: l.fades.map((f) => ({
+          state: f.state?.data.id ?? null,
+          time: f.state?.time ?? 0,
+          prevTime: f.state?.prevTime ?? 0,
+          mixTime: f.mixTime,
+          mixDuration: f.mixDuration,
+          curve: f.curve,
+        })),
+      })),
+      pointer: { ...this.pointerState },
+      hovered: [...this.hovered],
+      pressed: [...this.pressed],
+      boneOverrides: Object.fromEntries([...this.boneOverrides].map(([k, v]) => [k, { ...v }])),
+      slotOverrides: Object.fromEntries([...this.slotOverrides].map(([k, v]) => [k, { ...v }])),
+      emitterOverrides: Object.fromEntries(this.emitterOverrides),
+    };
+  }
+
+  /**
+   * Put back a snapshot from `saveState` (of this state machine) and pose the skeleton from it. Scripts start again
+   * (`onStart` runs; their own variables are not saved); no sounds are started and no state changes are reported.
+   */
+  restoreState(st: StateMachineState) {
+    if (st.id !== this.data.id) throw new Error(`Playback state is for state machine "${st.id}", not "${this.data.id}"`);
+    for (const l of this.layers) for (const h of l.current?.scripts ?? []) this.disposeStateScript(h);
+    this.started = st.started;
+    this.elapsed = st.elapsed;
+    for (const i of this.data.inputs) {
+      const v = st.inputs[i.id];
+      if (v === undefined) continue;
+      this.inputs.set(i.id, v);
+      // An input that owns a bus's mute keeps the bus in step.
+      if (i.type === "bool" && i.mutes !== undefined) this.audio.setMute(i.mutes, v === true);
     }
+    this.fired = new Set(st.fired);
+    for (const ls of st.layers) {
+      const l = this.layers.find((x) => x.data.id === ls.id);
+      if (!l) continue;
+      l.exited = ls.exited;
+      l.fades = [];
+      for (const f of ls.fades) {
+        const data = f.state === null ? null : l.data.states.find((x) => x.id === f.state);
+        if (data === undefined) continue;
+        let inst: StateInstance | null = null;
+        if (data) {
+          inst = new StateInstance(data);
+          inst.time = f.time;
+          inst.prevTime = f.prevTime;
+        }
+        l.fades.push({ state: inst, mixTime: f.mixTime, mixDuration: f.mixDuration, curve: f.curve });
+      }
+      l.current = l.exited ? null : (l.fades[0]?.state ?? null);
+    }
+    this.pointerState = { ...st.pointer };
+    this.hovered = new Set(st.hovered);
+    this.pressed = new Set(st.pressed);
+    this.boneOverrides = new Map(Object.entries(st.boneOverrides).map(([k, v]) => [k, { ...v }]));
+    this.slotOverrides = new Map(Object.entries(st.slotOverrides).map(([k, v]) => [k, { ...v }]));
+    this.emitterOverrides = new Map(Object.entries(st.emitterOverrides));
+    this.pending = [];
+    this.pendingEvents = [];
+    if (this.started) {
+      // Scripts start over: the machine's own, then the current states' (as on entering them).
+      if (!this.scripts.length)
+        for (const id of this.data.scripts) {
+          const h = this.scriptFor(id);
+          if (h) {
+            this.scripts.push(h);
+            this.safeCall(h, "onStart");
+          }
+        }
+      for (const l of this.layers) {
+        const cur = l.current;
+        if (!cur) continue;
+        for (const id of cur.data.scripts ?? []) {
+          const s = this.doc.scripts.find((x) => x.id === id);
+          if (!s || !this.opts.scriptHost) continue;
+          try {
+            const h = this.opts.scriptHost.load(s, this.api());
+            cur.scripts.push(h);
+            this.safeCall(h, "onStart");
+          } catch (e) {
+            this.emit("error", e as Error);
+          }
+        }
+      }
+    }
+    this.pose(0);
   }
 
   /** Drive bound properties from their inputs (after animations and script overrides). */

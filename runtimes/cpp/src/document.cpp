@@ -254,6 +254,12 @@ std::unique_ptr<Attachment> attachment(const std::string& key, const json& a) {
   } else if (type == "boundingBox") {
     t.type = AttachmentType::BoundingBox;
     t.weights = weights(a, t.weighted);
+    if (const json* c = get(a, "circle"); c && c->is_object()) {
+      t.hasCircle = true;
+      t.circleX = num(*c, "x");
+      t.circleY = num(*c, "y");
+      t.circleRadius = num(*c, "radius");
+    }
   }
   else if (type == "point") t.type = AttachmentType::Point;
   else if (type == "clipping") {
@@ -439,9 +445,28 @@ PointerEvent pointerEvent(const std::string& s) {
   return PointerEvent::Down;
 }
 
+// Runtime version check (runtime spec §2 step 1, core/requirements.ts).
+void checkRequirements(const json& j) {
+  const std::string runtime = "This OpenBone runtime";
+  if (const json* v = get(j, "version"); v && v->is_number() && v->get<double>() > MAX_FORMAT_VERSION) {
+    throw std::runtime_error(runtime + " is too old for this file (format version " + jsNumberToString(v->get<double>()) +
+                             "; it reads up to 2). Update the OpenBone runtime.");
+  }
+  std::string missing;
+  if (const json* r = get(j, "requires"); r && r->is_array())
+    for (const auto& f : *r) {
+      if (!f.is_string()) continue;
+      const std::string name = f.get<std::string>();
+      if (std::find(KNOWN_FEATURES.begin(), KNOWN_FEATURES.end(), name) != KNOWN_FEATURES.end()) continue;
+      if (!missing.empty()) missing += ", ";
+      missing += name;
+    }
+  if (!missing.empty()) throw std::runtime_error(runtime + " is too old for this file: it uses " + missing + ". Update the OpenBone runtime.");
+}
+
 std::shared_ptr<const Document> build(const json& j) {
   if (!j.is_object() || str(j, "format") != "openbone") throw std::runtime_error("Not an OpenBone document (missing format: \"openbone\")");
-  if (num(j, "version", 1) > 1) throw std::runtime_error("Document version is newer than supported 1");
+  checkRequirements(j);
   auto doc = std::make_shared<Document>();
   Document& d = *doc;
   d.name = str(j, "name");
@@ -458,7 +483,10 @@ std::shared_ptr<const Document> build(const json& j) {
   if (const json* at = get(j, "atlas")) {
     AtlasData a;
     if (const json* ps = get(*at, "pages"))
-      for (const auto& p : *ps) a.pages.push_back({str(p, "id"), str(p, "name"), str(p, "src"), num(p, "width"), num(p, "height")});
+      for (const auto& p : *ps) {
+        a.pages.push_back({str(p, "id"), str(p, "name"), str(p, "src"), num(p, "width"), num(p, "height"), std::nullopt});
+        if (p.contains("skin") && p["skin"].is_string()) a.pages.back().skin = p["skin"].get<std::string>();
+      }
     if (const json* rs = get(*at, "regions"))
       for (const auto& r : *rs) {
         AtlasRegion x;
@@ -485,6 +513,7 @@ std::shared_ptr<const Document> build(const json& j) {
       a.whiteHeight = num(*w, "height");
     }
     a.premultipliedAlpha = boolean(*at, "premultipliedAlpha");
+    a.perSkin = boolean(*at, "perSkin");
     a.filterMin = str(*at, "filterMin");
     a.filterMag = str(*at, "filterMag");
     a.wrapX = str(*at, "wrapX");
@@ -662,6 +691,23 @@ std::shared_ptr<const Document> build(const json& j) {
       x.additive = boolean(c, "additive");
       s.sliders.push_back(std::move(x));
     }
+  if (const json* ns = get(sk, "nested"); ns && ns->is_array())
+    for (const auto& n : *ns) {
+      NestedSkeletonData x;
+      x.id = str(n, "id");
+      x.name = str(n, "name");
+      x.slot = str(n, "slot");
+      x.root = str(n, "root");
+      x.bones = strs(n, "bones");
+      x.slots = strs(n, "slots");
+      x.constraints = strs(n, "constraints");
+      x.animations = strs(n, "animations");
+      x.animation = optStr(n, "animation");
+      x.loop = boolean(n, "loop", true);
+      x.speed = num(n, "speed", 1);
+      x.offset = num(n, "offset", 0);
+      s.nested.push_back(std::move(x));
+    }
   s.referenceScale = optNum(sk, "referenceScale");
   if (const json* es = get(j, "events"))
     for (const auto& e : *es) {
@@ -691,6 +737,10 @@ std::shared_ptr<const Document> build(const json& j) {
           t.attachment = str(tl, "attachment");
           t.boneProp = boneProp(t.property);
           t.cprop = constraintProp(t.property);
+          if (t.target == TimelineTarget::DrawOrder && tl.is_object() && tl.contains("slots")) {
+            t.folder = true;
+            t.slots = strs(tl, "slots");
+          }
           if (const json* ks = get(tl, "keys"))
             for (const auto& k : *ks) {
               Key key;
@@ -1033,6 +1083,23 @@ std::vector<std::string> splitFontFamilies(const std::string& list) {
     if (!n.empty()) out.push_back(n);
     i = j + 1;
   }
+  return out;
+}
+
+std::vector<const AtlasPage*> Document::atlasPagesForSkins(const std::vector<std::optional<std::string>>& skins) const {
+  std::vector<Id> want;
+  for (const auto& ref : skins) {
+    if (!ref) continue;
+    for (const auto& k : skeleton.skins)
+      if (k.id == *ref || k.name == *ref) {
+        want.push_back(k.id);
+        break;
+      }
+  }
+  std::vector<const AtlasPage*> out;
+  if (atlas)
+    for (const auto& p : atlas->pages)
+      if (!p.skin || std::find(want.begin(), want.end(), *p.skin) != want.end()) out.push_back(&p);
   return out;
 }
 

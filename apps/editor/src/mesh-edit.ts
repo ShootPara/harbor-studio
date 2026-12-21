@@ -1,4 +1,4 @@
-import { type Key, type MeshAttachment, apply as applyM, invert, restoreLocked, setInfluence, setupWorld, triangulate } from "@openbone/core";
+import { type Key, type MeshAttachment, apply as applyM, ellipseMesh, gridMesh, invert, meshUvAffine, restoreLocked, setInfluence, setupWorld, stripMesh, triangulate } from "@openbone/core";
 import { apply, lockedBones, meshSel, rev, selectedAttachment, setMeshSel, store, toast } from "./state.ts";
 
 /**
@@ -448,4 +448,153 @@ function autoFree(table: WeightTable, verts: number[], world: number[], bones: s
     table[v] = new Map(top.map((t) => [t.id, t.score / total]));
   }
   return verts;
+}
+
+// ---------------- shapes, rotate / scale, mirrored add ----------------
+
+/** Setup-pose world → slot-local and back for the mesh's slot bone. */
+function slotSpace(t: MeshTarget) {
+  const m = setupWorld(store.doc).get(t.slotBone)!;
+  const inv = invert(m);
+  return { toLocal: (x: number, y: number) => applyM(inv, x, y), toWorld: (x: number, y: number) => applyM(m, x, y) };
+}
+
+export type MeshShape = "grid" | "ellipse" | "strip";
+
+/**
+ * Replace the mesh with a shape laid over its image where the image sits now (grid, ellipse or strip). Weights are
+ * taken from the nearest old vertex, deform keys start from zero for the new vertices. One undo step.
+ */
+export function remeshShape(t: MeshTarget, shape: MeshShape, a: number, b: number): boolean {
+  const affine = meshUvAffine(t.att.vertices, t.att.uvs);
+  if (!affine) return (toast("Can't tell where the image is on this mesh", "error"), false);
+  const [ma, mb, mc, md, me, mf] = affine;
+  // A strip runs along the image's longer side.
+  const vertical = Math.hypot(mc, md) > Math.hypot(ma, mb);
+  const g = shape === "ellipse" ? ellipseMesh(1, 1, a, b, 0.5, 0.5) : shape === "strip" ? stripMesh(1, 1, a, 0.5, 0.5, vertical) : gridMesh(1, 1, a, b, 0.5, 0.5);
+  // The generators work over the unit square; place each vertex by its uv over the image.
+  const { toWorld } = slotSpace(t);
+  const world: number[] = [];
+  for (let i = 0; i < g.uvs.length; i += 2) {
+    const u = g.uvs[i];
+    const v = g.uvs[i + 1];
+    world.push(...toWorld(ma * u + mc * v + me, mb * u + md * v + mf));
+  }
+  return commitGeometry(t, world, g.hull, Array(world.length / 2).fill(null), false, `mesh: ${shape}`);
+}
+
+/** Centre of the given vertices (setup-pose world). */
+function centreOf(world: number[], verts: number[]): [number, number] {
+  let x = 0;
+  let y = 0;
+  for (const v of verts) {
+    x += world[v * 2];
+    y += world[v * 2 + 1];
+  }
+  return [x / verts.length, y / verts.length];
+}
+
+/** Rotate (degrees, counter-clockwise) and scale the selected vertices about their centre. */
+export function transformSelected(rotate: number, scaleX: number, scaleY = scaleX): boolean {
+  const t = meshTarget();
+  const sel = meshSel();
+  if (!t || sel.length < 2) return false;
+  const world = setupVertices(t);
+  const [cx, cy] = centreOf(world, sel);
+  const r = (rotate * Math.PI) / 180;
+  const cos = Math.cos(r);
+  const sin = Math.sin(r);
+  const moved = new Map<number, [number, number]>();
+  for (const v of sel) {
+    const dx = (world[v * 2] - cx) * scaleX;
+    const dy = (world[v * 2 + 1] - cy) * scaleY;
+    moved.set(v, [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos]);
+  }
+  moveVertices(t, moved, meshWarpOn());
+  return true;
+}
+
+let meshWarpOn: () => boolean = () => false;
+/** The Mesh panel tells this module whether "Warp image" is on, for rotate / scale. */
+export function setMeshWarpSource(f: () => boolean) {
+  meshWarpOn = f;
+}
+
+/** The mirror line of a mesh: the vertical (or horizontal) line through the middle of its image, in world space. */
+export function mirrorLine(t: MeshTarget, axis: "x" | "y"): { p: [number, number]; d: [number, number] } {
+  const affine = meshUvAffine(t.att.vertices, t.att.uvs);
+  const { toWorld } = slotSpace(t);
+  const at = (u: number, v: number) => (affine ? toWorld(affine[0] * u + affine[2] * v + affine[4], affine[1] * u + affine[3] * v + affine[5]) : toWorld(0, 0));
+  const [p0, p1] = axis === "x" ? [at(0.5, 0), at(0.5, 1)] : [at(0, 0.5), at(1, 0.5)];
+  const dx = p1[0] - p0[0];
+  const dy = p1[1] - p0[1];
+  const len = Math.hypot(dx, dy) || 1;
+  return { p: p0 as [number, number], d: [dx / len, dy / len] };
+}
+
+/** Reflect a point across a line. */
+export function reflect(x: number, y: number, l: { p: [number, number]; d: [number, number] }): [number, number] {
+  const rx = x - l.p[0];
+  const ry = y - l.p[1];
+  const along = rx * l.d[0] + ry * l.d[1];
+  return [l.p[0] + 2 * along * l.d[0] - rx, l.p[1] + 2 * along * l.d[1] - ry];
+}
+
+/**
+ * Add vertices at world positions in one step: inside the hull as interior vertices, outside inserted into the
+ * outline at the nearest edge. Points within `snap` of an existing vertex are skipped. Returns the new indices.
+ */
+export function addVertices(t: MeshTarget, points: [number, number][], snap = 0.5): number[] {
+  const world = setupVertices(t);
+  let hull = t.att.hull;
+  const source: (number | null)[] = identity(world.length / 2);
+  const added: [number, number][] = [];
+  for (const [x, y] of points) {
+    const near = nearest(world, x, y);
+    if (near >= 0 && Math.hypot(world[near * 2] - x, world[near * 2 + 1] - y) < snap) continue;
+    if (pointInHull(world, hull, x, y)) {
+      world.push(x, y);
+      source.push(null);
+    } else {
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < hull; i++) {
+        const j = (i + 1) % hull;
+        const d = segDistSq(x, y, world[i * 2], world[i * 2 + 1], world[j * 2], world[j * 2 + 1]);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      world.splice((best + 1) * 2, 0, x, y);
+      source.splice(best + 1, 0, null);
+      hull++;
+    }
+    added.push([x, y]);
+  }
+  if (!added.length) return [];
+  if (!commitGeometry(t, world, hull, source, false, added.length > 1 ? "add vertices" : "add vertex")) return [];
+  return added.map(([x, y]) => nearest(world, x, y));
+}
+
+function pointInHull(world: number[], hull: number, x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = hull - 1; i < hull; j = i++) {
+    const xi = world[i * 2], yi = world[i * 2 + 1], xj = world[j * 2], yj = world[j * 2 + 1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Add a mirrored copy of each selected vertex across the middle of the image (left ↔ right, or top ↔ bottom). */
+export function mirrorSelectedVertices(axis: "x" | "y"): boolean {
+  const t = meshTarget();
+  const sel = meshSel();
+  if (!t || !sel.length) return false;
+  const world = setupVertices(t);
+  const line = mirrorLine(t, axis);
+  const added = addVertices(t, sel.map((v) => reflect(world[v * 2], world[v * 2 + 1], line)));
+  if (!added.length) toast("The mirrored vertices are already there", "info");
+  else setMeshSel([...new Set([...sel, ...added])]);
+  return true;
 }

@@ -3,7 +3,9 @@ package com.openbone.runtime;
 import com.openbone.runtime.data.AnimationData;
 import com.openbone.runtime.data.Curve;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Plays animations on numbered tracks with cross-fading; higher tracks layer on top (runtime/animation-state.ts). */
@@ -200,6 +202,78 @@ public final class AnimationState {
         for (Listener l : listeners) l.start(q.entry, track);
       }
     }
+  }
+
+  // ---------------- Playback state (spec §13) ----------------
+
+  /** A snapshot of the tracks, their fades and the queue (see {@link PlaybackState}). */
+  public Map<String, Object> saveState() {
+    List<Object> ts = new ArrayList<>();
+    for (TrackEntry e : tracks) ts.add(e != null ? saveEntry(e) : null);
+    List<Object> qs = new ArrayList<>();
+    for (Queued q : queue) {
+      Map<String, Object> o = new LinkedHashMap<>();
+      o.put("track", q.track);
+      o.put("entry", saveEntry(q.entry));
+      o.put("delay", q.delay);
+      o.put("mix", q.mix);
+      qs.add(o);
+    }
+    Map<String, Object> o = new LinkedHashMap<>();
+    o.put("defaultMix", defaultMix);
+    o.put("defaultMixCurve", PlaybackState.curveJson(defaultMixCurve));
+    o.put("tracks", ts);
+    o.put("queue", qs);
+    return o;
+  }
+
+  private static Map<String, Object> saveEntry(TrackEntry e) {
+    Map<String, Object> o = new LinkedHashMap<>();
+    o.put("animation", e.animation.id);
+    o.put("loop", e.loop);
+    o.put("time", e.time);
+    o.put("prevTime", e.prevTime);
+    o.put("speed", e.speed);
+    o.put("alpha", e.alpha);
+    o.put("mixTime", e.mixTime);
+    o.put("mixDuration", e.mixDuration);
+    o.put("mixCurve", PlaybackState.curveJson(e.mixCurve));
+    o.put("completedLoops", e.completedLoops);
+    o.put("mixingFrom", e.mixingFrom != null ? saveEntry(e.mixingFrom) : null);
+    return o;
+  }
+
+  private TrackEntry restoreEntry(Map<String, Object> s) {
+    String id = PlaybackState.str(s, "animation");
+    TrackEntry e = new TrackEntry(resolve(id != null ? id : ""), PlaybackState.bool(s, "loop"));
+    e.time = PlaybackState.num(s, "time", 0);
+    e.prevTime = PlaybackState.num(s, "prevTime", 0);
+    e.speed = PlaybackState.num(s, "speed", 1);
+    e.alpha = PlaybackState.num(s, "alpha", 1);
+    e.mixTime = PlaybackState.num(s, "mixTime", 0);
+    e.mixDuration = PlaybackState.num(s, "mixDuration", 0);
+    e.mixCurve = PlaybackState.curveFrom(s.get("mixCurve"));
+    e.completedLoops = PlaybackState.num(s, "completedLoops", 0);
+    Object from = s.get("mixingFrom");
+    if (from instanceof Map) e.mixingFrom = restoreEntry(PlaybackState.map(from));
+    return e;
+  }
+
+  /** Put back a snapshot from {@link #saveState()}. Sounds already playing are left to the host; none are started. */
+  public void restoreState(Map<String, Object> st) {
+    List<TrackEntry> ts = new ArrayList<>();
+    for (Object t : PlaybackState.list(st.get("tracks"))) ts.add(t instanceof Map ? restoreEntry(PlaybackState.map(t)) : null);
+    List<Queued> qs = new ArrayList<>();
+    for (Object x : PlaybackState.list(st.get("queue"))) {
+      Map<String, Object> q = PlaybackState.map(x);
+      qs.add(new Queued((int) PlaybackState.num(q, "track", 0), restoreEntry(PlaybackState.map(q.get("entry"))), PlaybackState.num(q, "delay", 0), PlaybackState.num(q, "mix", 0)));
+    }
+    defaultMix = PlaybackState.num(st, "defaultMix", 0.2);
+    defaultMixCurve = PlaybackState.curveFrom(st.get("defaultMixCurve"));
+    tracks.clear();
+    tracks.addAll(ts);
+    queue.clear();
+    queue.addAll(qs);
   }
 
   public void apply() {

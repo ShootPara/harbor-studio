@@ -14,6 +14,7 @@ import {
   padEdges,
   premultiplyPixels,
   regionPageRect,
+  skinImageGroups,
   trimLimits,
 } from "@openbone/core";
 import { type AtlasResample, type Ctx2D, drawAtlasPage, drawRegionFromPage } from "./index.ts";
@@ -39,6 +40,8 @@ export interface AtlasEnv {
 export interface BuildAtlasOptions extends AtlasLayoutOptions {
   /** Shrink only as much as needed to fit one page (ignores `scale`). */
   autoScale?: boolean;
+  /** Atlas per skin: images only one skin uses go on that skin's own pages (see `skinImageGroups`). */
+  perSkin?: boolean;
   minScale?: number;
   /** Outline polygon corners (polygon packing). Default 8. */
   maxPolygonVertices?: number;
@@ -97,6 +100,8 @@ export interface AtlasSources {
   sources: Map<string, CanvasImageSource>;
   sized: AtlasImage[];
   noRotate: Set<string>;
+  /** Atlas per skin: each image's group (see `skinImageGroups`). */
+  groups?: Map<string, string | null>;
 }
 
 /**
@@ -167,12 +172,17 @@ export async function loadAtlasSources(doc: OpenBoneDocument, opts: BuildAtlasOp
     }
     sized.push({ id: img.id, width: w, height: h, ...extra });
   }
-  return { sources, sized, noRotate: new Set<string>([...(opts.noRotate ?? []), ...particleImages(doc)]) };
+  return {
+    sources,
+    sized,
+    noRotate: new Set<string>([...(opts.noRotate ?? []), ...particleImages(doc)]),
+    ...(opts.perSkin ? { groups: skinImageGroups(doc) } : {}),
+  };
 }
 
 /** Lay out prepared images and compose the page pixels (bleed, edge padding, debug outlines, PMA, PNG or JPEG). */
 export async function composeAtlas(src: AtlasSources, opts: BuildAtlasOptions, env: AtlasEnv): Promise<BuiltAtlas> {
-  const layout = { ...opts, noRotate: src.noRotate };
+  const layout = { ...opts, noRotate: src.noRotate, ...(opts.perSkin && src.groups ? { groups: src.groups } : {}) };
   let atlas: AtlasData;
   let scale = 1;
   if (opts.autoScale) ({ atlas, scale } = layoutAtlasFit(src.sized, layout));
@@ -304,6 +314,8 @@ export interface AtlasSettings {
   jpegQuality?: number;
   resample?: AtlasResample;
   debug?: boolean;
+  /** Atlas per skin: images only one skin uses go on that skin's own pages. Default false. */
+  perSkin?: boolean;
 }
 
 /** Settings (dialog / CLI / MCP shape) → packer options, applying the defaults. */
@@ -337,6 +349,7 @@ export function atlasBuildOptions(s: AtlasSettings = {}): BuildAtlasOptions {
     jpegQuality: s.jpegQuality ?? 90,
     resample: s.resample ?? "bilinear",
     debug: !!s.debug,
+    perSkin: !!s.perSkin,
     ...(s.scale === "auto" ? { autoScale: true } : { scale: s.scale ?? 1 }),
   };
 }
@@ -349,6 +362,7 @@ export function describeAtlas(at: AtlasData): string {
     at.premultipliedAlpha && "premultiplied",
     at.stripWhitespace && "trimmed",
     at.polygons && "polygons",
+    at.perSkin && `per skin: ${at.pages.filter((p) => p.skin).length} skin page(s)`,
     at.scale && `${Math.round(at.scale * 100)}%`,
     aliased > 0 && `${aliased} aliased`,
     blank > 0 && `${blank} blank`,

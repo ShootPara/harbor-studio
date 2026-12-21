@@ -38,7 +38,9 @@ Order within the plan can change with feedback from [issues](https://github.com/
 - **Atlas per skin** (export, runtimes): pack one atlas per skin so a game loads only the skins it shows.
 - **Save and restore playback state** (runtime API): save an animation and state machine's exact position and restore it
   later, for save games and network sync.
-- **Squash and stretch that keeps volume** (format): IK and physics stretch can shrink a bone's width as it gets longer.
+- **Copy a skeleton with its playback** (runtime API): `clone()` an instance at the same point of its animation, built
+  on save and restore. (Squash and stretch that keeps volume was planned here, but IK and physics `volume` already
+  shipped.)
 
 ### Week 6: draw order and collisions
 - **Draw order folders** (format): key the draw order of a group of slots on its own timeline, separate from the rest,
@@ -59,25 +61,54 @@ Order within the plan can change with feedback from [issues](https://github.com/
   part-way.
 - **Root motion** in the engine integrations (Unity, Godot): move the game object from the animation's root bone.
 
+### Week 9: layering and editor comfort
+- **Additive animation tracks** (runtime API): a track can add its animation's change from the setup pose on top of the
+  tracks below it (breathing, a recoil, a head turn), as state-machine layers and sliders already can. All runtimes,
+  conformance case.
+- **Panel layouts and tidier rows**: save and switch panel layouts; pin rows to the top of the dopesheet; hide unkeyed
+  bones; alignment tools for bones and attachments.
+- **Weight and skin tools**: strength and brush-shape options for the mesh and weight tools; distance-based auto
+  weights; skin sets (groups of skins shown together).
+
+### Week 10: moving over and more engines
+- **Binary skeleton import**: open a binary skeleton file from another tool with its atlas, next to the JSON import, so
+  a project can move over without a JSON export first.
+- **Defold, GameMaker and Cocos Creator** integrations, each checked against the conformance suite.
+- **Construct 3** integration.
+
+### Week 11: performance
+- **Performance test**: frame time, memory and load time measured in every runtime on Ubuntu, macOS and Windows, on a
+  low-end phone and in the browser, and compared per runtime and per system. Results are published, and CI fails when
+  a release gets slower.
+  - *Many skeletons*: hundreds, then thousands, of the same character on screen, each on its own animation time.
+  - *One heavy skeleton*: several hundred bones, dense weighted meshes with deform keys, and long IK, path and physics
+    chains together.
+  - *Hard drawing*: many clipping masks (nested and inverse), mixed blend modes that break batching, two-colour tint
+    and vertex colours, several atlas pages.
+  - *Busy playback*: many tracks cross-fading at once, additive tracks, state machines with scripts running every
+    frame, particles, live text and sounds.
+  - *Large files*: load and parse time for a big project as JSON and as binary, and with one atlas per skin.
+
 ## Testing
 
-- **Load test**: many skeletons at once in every runtime, on a low-end phone and in the browser, with frame times
-  measured and compared per runtime.
-- **Production test**: build and run every engine integration on real machines, not only in CI (Unreal, Unity, Godot,
-  MonoGame, libGDX, Android, iOS and macOS, Flutter, SDL3, SDL2, SFML, GLFW, Cocos2d-x and the web engines), and fix
-  what breaks.
+After week 11, in this order:
+
+1. **Production test**: build and run every engine integration on real machines, not only in CI (Unreal, Unity, Godot,
+   MonoGame, libGDX, Android, iOS and macOS, Flutter, SDL3, SDL2, SFML, GLFW, Cocos2d-x, the web engines, and the week 10
+   engines: Defold, GameMaker, Cocos Creator and Construct 3), and fix what breaks. Every engine that runs on a Mac is
+   tested on a Mac too, not only on Linux and Windows.
+2. **Performance run**: the week 11 performance test, run in full on Ubuntu, macOS and Windows, with the results
+   compared across the three systems.
 
 ## Later
 
 Collected and not scheduled yet:
 
-- Editor: save and switch panel layouts; pin rows to the top of the dopesheet; hide unkeyed bones; fit a sprite sequence
-  to a duration; alignment tools for bones and attachments; snap to whole and half numbers; type to search the animation
-  list; tint several slots at once; strength and brush-shape options for mesh and weight tools; distance-based auto
-  weights; skin sets (groups of skins shown together).
+- Editor: fit a sprite sequence to a duration; snap to whole and half numbers; type to search the animation list; tint
+  several slots at once.
 - Export: name patterns for exported PNG/JPEG sequences; confirm before overwriting exports; export several skins as
   separate images or videos.
-- Runtimes and engines: copy a skeleton and its playback state; Construct 3 and Ren'Py integrations; WeChat mini-games;
+- Runtimes and engines: copy a skeleton and its playback state; a Ren'Py integration; WeChat mini-games;
   offscreen rendering into your own Metal/GL textures; Godot nodes that draw parts of a skeleton separately.
 
 Already in OpenBone and not listed above: sliders, transform constraints with mapping and clamping, a problems panel,

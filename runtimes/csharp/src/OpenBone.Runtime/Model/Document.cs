@@ -42,6 +42,33 @@ namespace OpenBone
 
         public SkinData DefaultSkin => Skeleton.Skins.Count > 0 ? Skeleton.Skins[0] : null;
 
+        /// <summary>
+        /// The atlas pages a game needs to show these skins (ids or names; null, unknown names and the default skin need
+        /// only the shared pages): every page without a <see cref="AtlasPage.Skin"/> plus the pages of the given skins, in
+        /// file order. Without per-skin pages that is every page. Draw items naming a page you didn't load draw nothing.
+        /// </summary>
+        public List<AtlasPage> AtlasPagesForSkins(IEnumerable<string> skins)
+        {
+            var want = new HashSet<string>();
+            if (skins != null)
+                foreach (var r in skins)
+                {
+                    if (r == null) continue;
+                    foreach (var k in Skeleton.Skins)
+                        if (k.Id == r || k.Name == r)
+                        {
+                            if (k.Id != null) want.Add(k.Id);
+                            break;
+                        }
+                }
+            var out_ = new List<AtlasPage>();
+            if (Atlas != null) foreach (var p in Atlas.Pages) if (p.Skin == null || want.Contains(p.Skin)) out_.Add(p);
+            return out_;
+        }
+
+        /// <inheritdoc cref="AtlasPagesForSkins(IEnumerable{string})"/>
+        public List<AtlasPage> AtlasPagesForSkins(params string[] skins) => AtlasPagesForSkins((IEnumerable<string>)skins);
+
         public AnimationData FindAnimation(string idOrName)
         {
             foreach (var a in Animations) if (a.Id == idOrName) return a;
@@ -152,6 +179,11 @@ namespace OpenBone
         public string Src { get; set; }
         public double Width { get; set; }
         public double Height { get; set; }
+        /// <summary>
+        /// Atlas per skin: the skin id whose own images this page holds (only that skin uses them), so a game that never
+        /// shows the skin need not load the page. Null = a shared page. See <see cref="Document.AtlasPagesForSkins(System.Collections.Generic.IEnumerable{string})"/>.
+        /// </summary>
+        public string Skin { get; set; }
     }
 
     /// <summary>A texture known only by id and size (the built-in particle dot).</summary>
@@ -186,6 +218,8 @@ namespace OpenBone
         public double Padding;
         public double? Scale;
         public bool PremultipliedAlpha, StripWhitespace, Polygons;
+        /// <summary>Packed per skin: images only one skin uses are on pages marked with that skin (<see cref="AtlasPage.Skin"/>; informational).</summary>
+        public bool PerSkin;
         /// <summary>Sampling the atlas asks for its pages; null = not set. Filters: nearest | linear | mipmap…; wraps: clamp | repeat | mirroredRepeat.</summary>
         public string FilterMin, FilterMag, WrapX, WrapY;
     }
@@ -343,6 +377,32 @@ namespace OpenBone
         public List<PhysicsConstraintData> Physics = new List<PhysicsConstraintData>();
         public List<SliderData> Sliders = new List<SliderData>();
         public double? ReferenceScale;
+        /// <summary>Nested skeletons (format.md "Nested skeletons"), in list order; empty when the document has none.</summary>
+        public List<NestedSkeletonData> Nested = new List<NestedSkeletonData>();
+    }
+
+    /// <summary>
+    /// A whole skeleton put in a slot (a character holding an animated prop). Its bones, slots, constraints and
+    /// animations are ordinary parts of the document; this record lists them and says what plays. Shown while the host
+    /// slot has an attachment; hidden, its bones are inactive (not posed, not drawn) and its constraints skipped.
+    /// </summary>
+    public sealed class NestedSkeletonData
+    {
+        public string Id, Name;
+        /// <summary>Host slot id: shows the nested skeleton while it has an attachment.</summary>
+        public string Slot;
+        /// <summary>The nested skeleton's root bone id.</summary>
+        public string Root;
+        /// <summary>Every bone (root first), slot, constraint and animation of the nested skeleton (ids).</summary>
+        public List<string> Bones = new List<string>(), Slots = new List<string>(), Constraints = new List<string>(), Animations = new List<string>();
+        /// <summary>The animation it plays (one of <see cref="Animations"/>), or null to hold its setup pose.</summary>
+        public string Animation;
+        /// <summary>Default true.</summary>
+        public bool Loop = true;
+        /// <summary>Clock speed multiplier (default 1).</summary>
+        public double Speed = 1;
+        /// <summary>Clock start, seconds (default 0).</summary>
+        public double Offset;
     }
 
     /// <summary>Insertion-ordered map with JavaScript object key order available (integer-like keys first).</summary>

@@ -6,7 +6,9 @@ import com.openbone.runtime.data.StateMachineData;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -121,6 +123,73 @@ public final class OpenBoneInstance {
     animationState.apply();
     skeleton.update(dt);
     skeleton.updateWorldTransform();
+  }
+
+  // ---------------- Playback state (spec §13) ----------------
+
+  /**
+   * A snapshot of the playback: the animation tracks or the state machine, physics, particles, skin and placement, as a
+   * plain JSON tree ({@link Json#stringify} turns it into text; see {@link #saveStateJson()}). {@link #restoreState}
+   * puts it back, here or in an instance of the same document in any runtime, and advancing from there gives exactly
+   * the same frames.
+   */
+  public Map<String, Object> saveState() {
+    Map<String, Object> o = new LinkedHashMap<>();
+    o.put("format", PlaybackState.FORMAT);
+    o.put("version", PlaybackState.VERSION);
+    o.put("skeleton", skeleton.saveState());
+    if (stateMachine != null) o.put("stateMachine", stateMachine.saveState());
+    else o.put("animationState", animationState.saveState());
+    return o;
+  }
+
+  /** {@link #saveState()} as JSON text. */
+  public String saveStateJson() {
+    return Json.stringify(saveState());
+  }
+
+  /**
+   * Put back a snapshot from {@link #saveState()} and pose the skeleton from it. A state machine snapshot starts that
+   * machine (its scripts start again); an animation snapshot stops any state machine. Sounds are left to the host.
+   *
+   * @throws IllegalArgumentException for something that isn't a playback state or needs a newer runtime.
+   */
+  public void restoreState(Map<String, Object> state) {
+    PlaybackState.check(state);
+    Map<String, Object> sk = PlaybackState.map(state.get("skeleton"));
+    Object machine = state.get("stateMachine");
+    if (machine instanceof Map) {
+      Map<String, Object> ms = PlaybackState.map(machine);
+      String id = PlaybackState.str(ms, "id");
+      StateMachineInstance sm = stateMachine != null && stateMachine.data.id.equals(id) ? stateMachine : useStateMachine(id != null ? id : "");
+      skeleton.restoreState(sk);
+      sm.restoreState(ms);
+      return;
+    }
+    if (stateMachine != null) {
+      stateMachine.dispose();
+      stateMachine = null;
+    }
+    skeleton.restoreState(sk);
+    Object anims = state.get("animationState");
+    if (anims instanceof Map) animationState.restoreState(PlaybackState.map(anims));
+    else animationState.clearTracks();
+    skeleton.setToSetupPose();
+    animationState.apply();
+    skeleton.updateWorldTransform();
+  }
+
+  /** {@link #restoreState(Map)} from JSON text. */
+  public void restoreState(String json) {
+    restoreState(PlaybackState.parse(json));
+  }
+
+  /** A second instance of the same document (and script host) at exactly the same point of its playback. Listeners are not copied. */
+  @Override
+  public OpenBoneInstance clone() {
+    OpenBoneInstance c = new OpenBoneInstance(doc, scriptHost);
+    c.restoreState(saveState());
+    return c;
   }
 
   /** A bus id for a name or id, "" for the master (null, "" or "master"); null when there is no such bus. */

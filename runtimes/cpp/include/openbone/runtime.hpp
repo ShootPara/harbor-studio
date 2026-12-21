@@ -36,7 +36,10 @@ class Bone {
   /** Local pose written by animations and scripts. */
   double x = 0, y = 0, rotation = 0, scaleX = 1, scaleY = 1, shearX = 0, shearY = 0;
   Inherit inherit = Inherit::Normal;
+  /** False while the bone is skin-only and the skin lacks it, or belongs to a hidden nested skeleton. */
   bool active = true;
+  /** The skin part of `active` (nested skeletons hide bones on top of it each frame). */
+  bool skinActive = true;
   /** Local values used for the world transform this frame (constraints may change them). */
   LocalTransform applied;
   Affine world;
@@ -194,6 +197,44 @@ struct ConstraintRef {
 
 struct PhysicsState;
 class SkeletonBounds;
+/** Reads and writes playback states (spec §13); internal. */
+struct PlaybackStateIO;
+
+/**
+ * Root motion for engine integrations: the translation that animations key on one bone (by default the first root
+ * bone) is taken out of the pose and handed to the game, so a walk cycle moves the node instead of the skeleton. Set
+ * it with Skeleton::rootMotion; after each advance, take() gives the movement since the last call in the bone's parent
+ * space (skeleton space for a root bone, y up).
+ *
+ * Each animation that keys the bone's x or y adds its own movement over the frame's time step, loop wraps included,
+ * mixed like the pose: tracks and state machine layers in the order they apply, each at its weight over what came
+ * before. The bone is held at its setup position on the axes taken, so the skeleton stays where the node is.
+ */
+class RootMotion {
+ public:
+  /** Root motion from `bone` (name or id; empty = the first root bone). Throws std::runtime_error for an unknown bone. */
+  explicit RootMotion(const Skeleton& skeleton, const std::string& bone = "");
+  /** The bone whose translation is taken (id). */
+  Id bone;
+  /** Which axes are taken; an axis left out stays in the pose. */
+  bool takeX = true, takeY = true;
+  /** The movement since the last call (bone parent space), then starts again from zero. */
+  std::pair<double, double> take();
+  /** take() turned into skeleton space: through the bone's parent's world transform, or the skeleton's scale (flip). */
+  std::pair<double, double> takeInSkeleton(const Skeleton& skeleton);
+  /** Forget movement not taken yet (after a jump in time, a restore or a teleport). */
+  void reset() { take(); }
+  /** How far a timeline's value moves from total time `from` to `to`, counting loop wraps. */
+  static double displacement(const AnimationData& anim, const Timeline& tl, double from, double to, bool loop);
+
+  // Used by the animation state, the state machine and the skeleton.
+  void beginFrame();
+  void record(const AnimationData* anim, double from, double to, bool loop, double weight);
+  void hold(Skeleton& skeleton) const;
+
+ private:
+  double frameX = 0, frameY = 0, totalX = 0, totalY = 0;
+};
 
 class Skeleton {
  public:
@@ -211,6 +252,8 @@ class Skeleton {
   std::unordered_map<Id, ConstraintValues> constraintValues;
   /** Placement of the skeleton (applied to root bones). */
   double x = 0, y = 0, scaleX = 1, scaleY = 1;
+  /** Root motion taken from a bone for the game object (null: none). See RootMotion. */
+  std::shared_ptr<RootMotion> rootMotion;
   double clock = 0;
   std::optional<double> animationTime;
   std::unordered_map<Id, double> inputValues;
@@ -256,6 +299,13 @@ class Skeleton {
   /** World polygon used for hit-testing a slot (empty when it has none). */
   std::vector<float> hitPolygon(const Slot& slot) const;
   bool hitTest(const Slot& slot, double x, double y) const;
+  /**
+   * World centre x, y and radius of a bounding circle (`att.hasCircle`): the centre through the slot bone's world
+   * transform, the radius scaled by sqrt|det| of it.
+   */
+  std::array<double, 3> boundingCircle(const Slot& slot, const Attachment& att) const;
+  /** World outline of a bounding box: its polygon, or a bounding circle as 32 points. */
+  std::vector<float> boundingOutline(const Slot& slot, const Attachment& att) const;
   /** Axis-aligned bounds of everything drawn plus bones: minX, minY, maxX, maxY. */
   std::array<double, 4> bounds() const;
   /** The active bounding boxes in the current pose (spec §8.10). A snapshot: take a new one after the pose changes. */
@@ -264,7 +314,26 @@ class Skeleton {
 
   Affine rootMatrix() const { return {scaleX, 0, 0, scaleY, x, y}; }
 
+  /** Playback state (spec §13) of what moves in this skeleton (placement, skin, physics, particles, texts), as JSON. */
+  std::string saveState() const;
+  /** Put back a snapshot from saveState (of a skeleton of the same document). Pose it again before drawing. */
+  void restoreState(const std::string& json);
+
+  // Nested skeletons (spec §7.6). `name`: the nested skeleton's name or id; unknown ones throw std::runtime_error.
+  /** A nested skeleton's clock (seconds). */
+  double getNestedTime(const std::string& name) const;
+  /** Set a nested skeleton's clock (seconds). */
+  void setNestedTime(const std::string& name, double time);
+  /**
+   * Play another of a nested skeleton's animations (id, full name, or the name without the `nested/` prefix), or
+   * nullopt to hold its setup pose. The clock restarts at 0 unless `restart` is false.
+   */
+  void setNestedAnimation(const std::string& name, const std::optional<std::string>& animation, bool restart = true);
+  /** The animation a nested skeleton plays now (id), or nullopt. */
+  std::optional<Id> nestedAnimation(const std::string& name) const;
+
  private:
+  friend struct PlaybackStateIO;
   friend void applyAnimation(Skeleton&, const AnimationData&, double, double);
   struct Packed;
   std::unordered_map<Id, Bone*> boneMap;
@@ -291,6 +360,16 @@ class Skeleton {
   bool keyedSkin = false;
   const SkinData* skinBeforeKeys = nullptr;
   std::unordered_set<Id> inactiveConstraints;
+  /** Nested skeletons, in `skeleton.nested` order: clocks (nullopt = its offset) and animation overrides. */
+  std::vector<std::optional<double>> nestedClocks;
+  std::vector<std::optional<std::optional<Id>>> nestedAnimations;
+  /** Constraints of hidden nested skeletons, skipped this frame. */
+  std::unordered_set<Id> nestedOff;
+  double nestedClock(size_t i) const;
+  const std::optional<Id>& nestedAnimationAt(size_t i) const;
+  size_t nestedIndex(const std::string& name) const;
+  void applyNested();
+  const Attachment* hitAttachment(const Slot& slot) const;
   mutable std::unordered_map<const Attachment*, std::vector<uint16_t>> triCache;
 
   ConstraintValues& values(const ConstraintRef& c);
@@ -311,12 +390,15 @@ class Skeleton {
 
 // ---------------- Bounding boxes (runtime/bounds.ts, spec §8.10) ----------------
 
-/** One active bounding box: the world polygon of a slot's current bounding-box attachment. */
+/** One active bounding box: the world polygon (or circle) of a slot's current bounding-box attachment. */
 struct BoundingBoxPolygon {
   const SlotData* slot = nullptr;
   const Attachment* attachment = nullptr;
-  /** World x,y pairs (skeleton space, y up: the draw list's coordinates), float32 like the reference. */
+  /** World x,y pairs (skeleton space, y up: the draw list's coordinates), float32 like the reference. Empty for a circle. */
   std::vector<float> vertices;
+  /** A bounding circle: world centre x, y and radius (`isCircle`). */
+  bool isCircle = false;
+  double cx = 0, cy = 0, radius = 0;
   double minX = 0, minY = 0, maxX = 0, maxY = 0;
 };
 
@@ -354,6 +436,8 @@ class SkeletonBounds {
 
 /** Closed segments p1-p2 and p3-p4 cross or touch (parallel ones never count). */
 bool segmentsIntersect(double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4);
+/** Squared distance from (px, py) to the closed segment p1-p2. */
+double segmentDistanceSq(double px, double py, double x1, double y1, double x2, double y2);
 
 // ---------------- Animation ----------------
 
@@ -398,6 +482,11 @@ void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double
 /** The same, for a member of a chain of cross-fades (see MixChain). */
 void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha, const MixChain& chain);
 double localTime(const AnimationData& anim, double total, bool loop);
+/**
+ * A draw order folder key (spec §5.1): the folder's slots keep the places they hold in the draw order now and are
+ * reordered among those places (unlisted ones keep their setup place within the folder, the listed fill the rest).
+ */
+void applyFolderOrder(Skeleton& sk, const std::vector<Id>& slots, const std::vector<Id>& order);
 std::vector<FiredEvent> eventsBetween(const Document& doc, const AnimationData& anim, double prev, double next, bool loop);
 
 // ---------------- Audio ----------------
@@ -492,8 +581,13 @@ class AnimationState {
   void update(double dt);
   void apply();
   void apply(Skeleton& sk);
+  /** Playback state (spec §13) of the tracks, their fades and the queue, as JSON. */
+  std::string saveState() const;
+  /** Put back a snapshot from saveState. Sounds already playing are left to the host; none are started. */
+  void restoreState(const std::string& json);
 
  private:
+  friend struct PlaybackStateIO;
   struct Queued { int track; std::shared_ptr<TrackEntry> entry; double delay, mix; };
   std::vector<Queued> queue;
   const AnimationData* resolve(const std::string& anim) const;
@@ -559,8 +653,16 @@ class StateMachineInstance {
   void applyBindings();
   void clearOverrides();
   void dispose();
+  /** Playback state (spec §13) of the machine (inputs, each layer's states and fades, pointer, overrides), as JSON. */
+  std::string saveState() const;
+  /**
+   * Put back a snapshot from saveState (of this state machine; another id throws) and pose the skeleton from it.
+   * Scripts start again (onStart runs); no sounds are started and no state changes are reported.
+   */
+  void restoreState(const std::string& json);
 
  private:
+  friend struct PlaybackStateIO;
   struct Impl;
   std::unique_ptr<Impl> impl;
 };
@@ -596,6 +698,21 @@ class Instance {
   std::optional<bool> isBusMuted(const std::string& bus) const;
   void dispose();
   DrawList drawList() const { return skeleton->drawList(); }
+
+  /**
+   * A snapshot of the playback (spec §13): the animation tracks or the state machine, physics, particles, skin and
+   * placement, as JSON text. Store it in a save game or send it over the network; restoreState puts it back, here or in
+   * an instance of the same document in any runtime, and advancing from there gives exactly the same frames.
+   */
+  std::string saveState() const;
+  /**
+   * Put back a snapshot from saveState and pose the skeleton from it. A state machine snapshot starts that machine
+   * (its scripts start again); an animation snapshot stops any state machine. Sounds are left to the host. Throws
+   * std::runtime_error for something that isn't a playback state or needs a newer runtime.
+   */
+  void restoreState(const std::string& json);
+  /** A second instance of the same document (and script host) at exactly the same point of its playback. Callbacks are not copied. */
+  std::unique_ptr<Instance> clone() const;
 
  private:
   std::shared_ptr<ScriptHost> host;

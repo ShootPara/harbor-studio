@@ -18,7 +18,7 @@ import type {
   StateMachineData,
   TransformConstraintData,
 } from "./types.ts";
-import { FORMAT_VERSION } from "./types.ts";
+import { checkRequirements, stampRequirements } from "./requirements.ts";
 import { defaultParticleSettings } from "./particles.ts";
 
 let counter = 0;
@@ -33,7 +33,7 @@ export function createDocument(name = "Untitled", opts: Partial<OpenBoneDocument
   const rootId = newId("bone");
   return {
     format: "openbone",
-    version: FORMAT_VERSION,
+    version: 1,
     name,
     width: 800,
     height: 600,
@@ -235,13 +235,13 @@ export function cloneDocument(d: OpenBoneDocument): OpenBoneDocument {
 }
 
 export function serialize(d: OpenBoneDocument, pretty = true): string {
-  return JSON.stringify(d, null, pretty ? 2 : undefined);
+  return JSON.stringify(stampRequirements(d), null, pretty ? 2 : undefined);
 }
 
 export function deserialize(json: string): OpenBoneDocument {
   const d = JSON.parse(json) as OpenBoneDocument;
   if (d.format !== "openbone") throw new Error("Not an OpenBone document (missing format: \"openbone\")");
-  if (d.version > FORMAT_VERSION) throw new Error(`Document version ${d.version} is newer than supported ${FORMAT_VERSION}`);
+  checkRequirements(d);
   return normalizeDocument(d);
 }
 

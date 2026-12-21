@@ -10,6 +10,10 @@ class Model {}
 class OpenBoneDocument {
 	public var format = "openbone";
 	public var version = 1;
+
+	/** Features the file needs (`requires`, version 2), as read; every one is in `DocumentLoader.KNOWN_FEATURES`. */
+	public var requires:Array<String> = [];
+
 	public var name = "";
 	public var width = 0.0;
 	public var height = 0.0;
@@ -129,6 +133,25 @@ class OpenBoneDocument {
 		return null;
 	}
 
+	/**
+	 * The atlas pages a game needs to show these skins (ids or names; null and unknown ones add nothing): every shared
+	 * page plus the pages of the given skins, in file order. Without per-skin pages, that is every page.
+	 */
+	public function atlasPagesForSkins(skins:Array<String>):Array<AtlasPage> {
+		var want = new Map<String, Bool>();
+		if (skins != null)
+			for (ref in skins) {
+				if (ref == null)
+					continue;
+				for (k in skeleton.skins)
+					if (k.id == ref || k.name == ref) {
+						want.set(k.id, true);
+						break;
+					}
+			}
+		return atlas == null ? [] : [for (p in atlas.pages) if (p.skin == null || want.exists(p.skin)) p];
+	}
+
 	/** The default skin (the first one, whatever its name). */
 	public function defaultSkin():SkinData {
 		return skeleton.skins.length == 0 ? null : skeleton.skins[0];
@@ -220,6 +243,9 @@ class AtlasData {
 	public var stripWhitespace = false;
 	public var polygons = false;
 
+	/** Packed per skin: images only one skin uses are on pages marked with that skin (informational). */
+	public var perSkin = false;
+
 	/** Sampling the atlas asks for its pages; null = not set. Filters: nearest | linear | mipmap…; wraps: clamp | repeat | mirroredRepeat. */
 	public var filterMin:String;
 
@@ -276,6 +302,9 @@ class AtlasPage {
 	public var src:String;
 	public var width = 0.0;
 	public var height = 0.0;
+
+	/** Atlas per skin: the skin id whose own images this page holds (a game that never shows it needn't load it); null = shared. */
+	public var skin:String;
 
 	public function new() {}
 }
@@ -342,6 +371,40 @@ class SkeletonData {
 
 	/** Units per 100 at which physics gravity/wind and IK softness are authored; null = 100. */
 	public var referenceScale:Null<Float>;
+
+	/** Nested skeletons (`skeleton.nested`): whole skeletons merged in and shown in a host slot. */
+	public final nested:Array<NestedSkeletonData> = [];
+
+	public function new() {}
+}
+
+/**
+ * A nested skeleton: a whole skeleton put in a slot (docs/format.md "Nested skeletons"). Its bones, slots, constraints
+ * and animations are ordinary parts of the document; this record lists them and says what plays on them.
+ */
+class NestedSkeletonData {
+	public var id:String;
+	public var name:String;
+
+	/** Host slot: the nested skeleton is shown while it has an attachment. */
+	public var slot:String;
+
+	/** The nested root bone. */
+	public var root:String;
+
+	public var bones:Array<String> = [];
+	public var slots:Array<String> = [];
+	public var constraints:Array<String> = [];
+	public var animations:Array<String> = [];
+
+	/** The animation it plays (one of `animations`), or null to hold its setup pose. */
+	public var animation:String;
+
+	public var loop = true;
+	public var speed = 1.0;
+
+	/** Clock start, seconds. */
+	public var offset = 0.0;
 
 	public function new() {}
 }
@@ -562,8 +625,20 @@ class ShapeAttachment extends Attachment {
 	}
 }
 
+/** A bounding circle: centre and radius in slot-bone space. */
+class BoundingCircleData {
+	public var x = 0.0;
+	public var y = 0.0;
+	public var radius = 0.0;
+
+	public function new() {}
+}
+
 class BoundingBoxAttachment extends Attachment {
 	public var vertices:Array<Float> = [];
+
+	/** A bounding circle instead of the polygon (then `vertices` and `weights` are ignored), or null. */
+	public var circle:BoundingCircleData;
 
 	/** Optional per-vertex bone influences (mesh layout), so the box bends with several bones. */
 	public var weights:Array<Array<VertexWeight>>;
@@ -964,6 +1039,9 @@ class Timeline {
 
 	/** Attachment name for deform and sequence timelines. */
 	public var attachment:String;
+
+	/** A draw order folder's slots (a `drawOrder` timeline with `slots`), else null. */
+	public var slots:Array<String>;
 
 	public var keys:Array<Key> = [];
 

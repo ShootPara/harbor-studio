@@ -156,6 +156,8 @@ public final class Animations {
     double own = chain != null ? full * chain.weight : full;
     // Sequences follow the dominant animation's time.
     if (own >= 0.5 || sk.animationTime == null) sk.animationTime = time;
+    // Draw order folders apply after the skeleton-wide draw order, which would otherwise replace them.
+    List<Object[]> folders = null;
     for (Timeline tl : timelines) {
       if (tl.keys.length == 0) continue;
       double alpha = chain != null && blends(tl) ? full * chainAlpha(chain, tl) : own;
@@ -266,6 +268,11 @@ public final class Animations {
           if (alpha < 0.5) break;
           Object ov = sampleStep(tl.keys, time);
           String[] order = ov instanceof String[] ? (String[]) ov : new String[0];
+          if (tl.slots != null) {
+            if (folders == null) folders = new ArrayList<>();
+            folders.add(new Object[] {tl.slots, order});
+            break;
+          }
           List<Slot> listed = new ArrayList<>();
           for (String id : order) {
             Slot s = id == null ? null : sk.slotById(id);
@@ -285,6 +292,38 @@ public final class Animations {
           break;
       }
     }
+    if (folders != null) for (Object[] f : folders) applyFolderOrder(sk, (String[]) f[0], (String[]) f[1]);
+  }
+
+  /**
+   * A draw order folder key: the folder's slots keep the places they hold in the draw order now, and are reordered
+   * among those places by the skeleton-wide rule (unlisted slots keep their setup place within the folder, the listed
+   * ones fill the rest in the key's order).
+   */
+  public static void applyFolderOrder(Skeleton sk, String[] slots, String[] order) {
+    Set<String> inFolder = new HashSet<>(java.util.Arrays.asList(slots));
+    List<Integer> places = new ArrayList<>();
+    for (int i = 0; i < sk.drawOrder.size(); i++) if (inFolder.contains(sk.drawOrder.get(i).data.id)) places.add(i);
+    if (places.size() < 2) return;
+    // The folder's slots in setup (document) order.
+    java.util.Map<Slot, Integer> setup = new java.util.HashMap<>();
+    for (int i = 0; i < sk.slots.size(); i++) setup.put(sk.slots.get(i), i);
+    List<Slot> members = new ArrayList<>();
+    for (int p : places) members.add(sk.drawOrder.get(p));
+    members.sort((a, b) -> Integer.compare(setup.get(a), setup.get(b)));
+    List<Slot> listed = new ArrayList<>();
+    for (String id : order) {
+      Slot slot = id == null ? null : sk.slotById(id);
+      if (slot != null && inFolder.contains(id) && !listed.contains(slot)) listed.add(slot);
+    }
+    Set<Slot> placed = new HashSet<>(listed);
+    Slot[] out = new Slot[members.size()];
+    for (int i = 0; i < out.length; i++) if (!placed.contains(members.get(i))) out[i] = members.get(i);
+    int next = 0;
+    for (int i = 0; i < out.length && next < listed.size(); i++) if (out[i] == null) out[i] = listed.get(next++);
+    List<Slot> drawOrder = new ArrayList<>(sk.drawOrder);
+    for (int i = 0; i < places.size(); i++) drawOrder.set(places.get(i), out[i]);
+    sk.drawOrder = drawOrder;
   }
 
   /** Event keys crossed when total time moves from prev (exclusive) to next (inclusive). */

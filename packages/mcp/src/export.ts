@@ -4,6 +4,8 @@ import { createCanvas } from "@napi-rs/canvas";
 import { FONT_MIME, type OpenBoneDocument, animationDuration, applyOp, exportDocument, serialize, serializeBinary } from "@openbone/core";
 import {
   type Frame,
+  FrameAccumulator,
+  type MotionBlur,
   type SheetEngine,
   buildSpriteSheets,
   createZip,
@@ -11,6 +13,8 @@ import {
   encodeAviMjpeg,
   encodeGif,
   encodeMovMjpeg,
+  motionBlurOffsets,
+  motionBlurSettings,
   encodePng,
   encodePsd,
   type TimedMixCommand,
@@ -74,6 +78,8 @@ export interface ExportRequest {
   /** obone/json/obonb: embed every image and audio file as data: URIs, so the file opens anywhere on its own. */
   embed?: boolean;
   atlas?: AtlasExportOptions;
+  /** Image and video formats: average several renders over the shutter time per frame. */
+  motionBlur?: MotionBlur;
 }
 
 export interface ExportResult {
@@ -89,7 +95,7 @@ export interface ExportResult {
 /** Render frames of an animation or a state machine run (RGBA, artboard size × scale). */
 export async function renderFrames(
   session: ProjectSession,
-  req: { animation?: string; stateMachine?: string; steps?: Step[]; skin?: string; duration?: number; fps: number; scale: number; background: string | null },
+  req: { animation?: string; stateMachine?: string; steps?: Step[]; skin?: string; duration?: number; fps: number; scale: number; background: string | null; motionBlur?: MotionBlur },
   scriptHost?: ScriptHost | null,
   /** Filled with the audio commands the run emits, with their time (for the sound track of a video). */
   audioOut?: TimedMixCommand[],
@@ -120,6 +126,8 @@ export async function renderFrames(
   }
   const frames: Frame[] = [];
   const count = Math.max(1, Math.round(duration * req.fps));
+  const blur = motionBlurSettings(req.motionBlur);
+  const offsets = blur && motionBlurOffsets(req.fps, blur);
   let t = 0;
   // Commands emitted while advancing to a frame are stamped with that frame's time.
   let stamp = 0;
@@ -133,11 +141,26 @@ export async function renderFrames(
         for (const n of step.fire ?? []) sm.fire(n);
         if (step.pointer) sm.pointer(step.pointer.type, ...inst.artboardToSkeleton(step.pointer.x, step.pointer.y));
       }
-    inst.advance(f === 0 ? 0 : 1 / req.fps);
+    const draw = (): Frame => {
+      ctx.clearRect(0, 0, w, h);
+      renderer.render(inst.skeleton, { view: { x: 0, y: 0, zoom: req.scale }, bones: false, background: req.background });
+      return { width: w, height: h, data: new Uint8ClampedArray(ctx.getImageData(0, 0, w, h).data) };
+    };
+    if (f === 0 || !offsets) {
+      inst.advance(f === 0 ? 0 : 1 / req.fps);
+      frames.push(draw());
+    } else {
+      // Motion blur: step through the shutter time before this frame, drawing at each sample (the last at the frame).
+      const acc = new FrameAccumulator(w, h);
+      let at = -1 / req.fps;
+      for (const o of offsets) {
+        inst.advance(o - at);
+        at = o;
+        acc.add(draw());
+      }
+      frames.push(acc.result());
+    }
     if (f) t += 1 / req.fps;
-    ctx.clearRect(0, 0, w, h);
-    renderer.render(inst.skeleton, { view: { x: 0, y: 0, zoom: req.scale }, bones: false, background: req.background });
-    frames.push({ width: w, height: h, data: new Uint8ClampedArray(ctx.getImageData(0, 0, w, h).data) });
   }
   return frames;
 }
@@ -323,7 +346,7 @@ export async function exportFile(session: ProjectSession, a: ExportRequest, scri
     if (!names.length) throw new Error("No animations to put on the sheet");
     const clips = [];
     for (const name of names) {
-      const frames = await renderFrames(session, { animation: name, skin: a.skin, fps, scale, background: bg }, await scriptHost());
+      const frames = await renderFrames(session, { animation: name, skin: a.skin, fps, scale, background: bg, motionBlur: a.motionBlur }, await scriptHost());
       clips.push({ name, fps, loop: true, frames });
     }
     const set = buildSpriteSheets(clips, { trim: true, padding: 2, maxSize: 2048 });
@@ -340,14 +363,14 @@ export async function exportFile(session: ProjectSession, a: ExportRequest, scri
         // scheduled in between, e.g. a trigger fired at 0.5 s for a frame at 2 s) and keep the last frame.
         const fr = await renderFrames(
           session,
-          { animation: a.animation, stateMachine: a.stateMachine, steps: a.steps, skin: a.skin, duration: time + 1 / fps, fps, scale, background: a.format === "jpeg" ? flat : bg },
+          { animation: a.animation, stateMachine: a.stateMachine, steps: a.steps, skin: a.skin, duration: time + 1 / fps, fps, scale, background: a.format === "jpeg" ? flat : bg, motionBlur: a.motionBlur },
           await scriptHost(),
         );
         return [fr[fr.length - 1]];
       })()
     : await renderFrames(
         session,
-        { animation: a.animation, stateMachine: a.stateMachine, steps: a.steps, skin: a.skin, duration: a.duration, fps, scale, background: a.format === "jpeg" || video ? flat : bg },
+        { animation: a.animation, stateMachine: a.stateMachine, steps: a.steps, skin: a.skin, duration: a.duration, fps, scale, background: a.format === "jpeg" || video ? flat : bg, motionBlur: a.motionBlur },
         await scriptHost(),
         timed,
       );

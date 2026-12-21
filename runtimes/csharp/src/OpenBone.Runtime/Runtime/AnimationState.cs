@@ -47,7 +47,7 @@ namespace OpenBone
     }
 
     /// <summary>Plays animations on numbered tracks with cross-fading (runtime/animation-state.ts).</summary>
-    public sealed class AnimationState
+    public sealed partial class AnimationState
     {
         sealed class Queued
         {
@@ -218,6 +218,7 @@ namespace OpenBone
                 if (e == null) continue;
                 if (e.MixingFrom == null)
                 {
+                    sk.RootMotion?.Record(e.Animation, e.PrevTime, e.Time, e.Loop, e.Alpha);
                     Animations.Apply(sk, e.Animation, e.LocalTime, e.Alpha);
                     continue;
                 }
@@ -230,6 +231,7 @@ namespace OpenBone
                 {
                     var newer = new MixLink[i];
                     Array.Copy(links, newer, i);
+                    sk.RootMotion?.Record(chain[i].Animation, chain[i].PrevTime, chain[i].Time, chain[i].Loop, e.Alpha * (i == chain.Count - 1 ? 1 : links[i].Weight));
                     Animations.Apply(sk, chain[i].Animation, chain[i].LocalTime, e.Alpha, new MixChain { Newer = newer, Weight = links[i].Weight });
                 }
             }

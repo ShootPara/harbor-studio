@@ -12,6 +12,8 @@ public class SkeletonData {
   public final List<PathConstraintData> path = new ArrayList<>();
   public final List<PhysicsConstraintData> physics = new ArrayList<>();
   public final List<SliderData> sliders = new ArrayList<>();
+  /** Nested skeletons merged into this one (applied in this order). */
+  public final List<NestedSkeletonData> nested = new ArrayList<>();
   /** Units per 100 at which physics gravity/wind and IK softness are authored; null = 100. */
   public Double referenceScale;
 }

@@ -7,7 +7,7 @@ namespace OpenBone
     /// Posed skeleton: bones, slots, constraints, particles and the draw list (runtime/skeleton.ts).
     /// The rules are in docs/runtime-spec.md; this class follows the TypeScript reference line by line.
     /// </summary>
-    public sealed class Skeleton
+    public sealed partial class Skeleton
     {
         public readonly Document Doc;
         public readonly List<Bone> Bones = new List<Bone>();
@@ -229,7 +229,7 @@ namespace OpenBone
             var sk = Doc.Skeleton;
             Constraints.SkinRequired(sk, out var reqBones, out var reqCons);
             var active = reqBones.Count > 0 ? Constraints.ActiveBones(sk, Skin) : null;
-            foreach (var b in Bones) b.Active = active == null || active.Contains(b.Data.Id);
+            foreach (var b in Bones) b.Active = b.SkinActive = active == null || active.Contains(b.Data.Id);
             _inactiveConstraints.Clear();
             var mine = new HashSet<string>();
             if (Skin?.Constraints != null) foreach (var id in Skin.Constraints) if (id != null) mine.Add(id);
@@ -261,8 +261,12 @@ namespace OpenBone
 
         public bool IsConstraintActive(string id) => !_inactiveConstraints.Contains(id);
 
+        /// <summary>Root motion taken from a bone for the game object (null: none). See <see cref="OpenBone.RootMotion"/>.</summary>
+        public RootMotion RootMotion;
+
         public void SetToSetupPose()
         {
+            RootMotion?.BeginFrame();
             if (_keyedSkin)
             {
                 _keyedSkin = false;
@@ -324,7 +328,112 @@ namespace OpenBone
                 _pendingDt += dt;
                 Clock += dt;
                 _particlePending += dt;
+                var list = Doc.Skeleton.Nested;
+                for (int i = 0; i < list.Count; i++) SetNestedClock(i, NestedClock(i) + dt * list[i].Speed);
             }
+        }
+
+        // ---------------- Nested skeletons ----------------
+
+        /// <summary>
+        /// Nested skeletons (<see cref="SkeletonData.Nested"/>, same order): each one's clock (seconds, starting at its
+        /// offset; a missing entry means the offset) and the animation it plays (its data's unless
+        /// <see cref="SetNestedAnimation"/> changed it; <see cref="_nestedAnimationSet"/> marks overrides, which may be null).
+        /// Advanced by <see cref="Update"/>.
+        /// </summary>
+        readonly List<double?> _nestedClocks = new List<double?>();
+        readonly List<string> _nestedAnimations = new List<string>();
+        readonly List<bool> _nestedAnimationSet = new List<bool>();
+        /// <summary>Constraints of hidden nested skeletons, skipped this frame.</summary>
+        readonly HashSet<string> _nestedOff = new HashSet<string>();
+
+        double NestedClock(int i) => i < _nestedClocks.Count && _nestedClocks[i].HasValue ? _nestedClocks[i].Value : Doc.Skeleton.Nested[i].Offset;
+
+        void SetNestedClock(int i, double t)
+        {
+            while (_nestedClocks.Count <= i) _nestedClocks.Add(null);
+            _nestedClocks[i] = t;
+        }
+
+        void SetNestedOverride(int i, string animation)
+        {
+            while (_nestedAnimations.Count <= i)
+            {
+                _nestedAnimations.Add(null);
+                _nestedAnimationSet.Add(false);
+            }
+            _nestedAnimations[i] = animation;
+            _nestedAnimationSet[i] = true;
+        }
+
+        /// <summary>The animation id a nested skeleton plays now (the override, else its data's), or null.</summary>
+        string NestedAnimationId(int i) => i < _nestedAnimationSet.Count && _nestedAnimationSet[i] ? _nestedAnimations[i] : Doc.Skeleton.Nested[i].Animation;
+
+        int NestedIndex(string name)
+        {
+            var list = Doc.Skeleton.Nested;
+            for (int i = 0; i < list.Count; i++) if (list[i].Name == name || list[i].Id == name) return i;
+            var names = new List<string>();
+            foreach (var n in list) names.Add(n.Name);
+            throw new ArgumentException($"Nested skeleton \"{name}\" not found. Nested skeletons: {(names.Count > 0 ? string.Join(", ", names) : "(none)")}");
+        }
+
+        /// <summary>A nested skeleton's clock (seconds), by its name or id.</summary>
+        public double GetNestedTime(string name) => NestedClock(NestedIndex(name));
+
+        /// <summary>Set a nested skeleton's clock (seconds), e.g. 0 to play its animation from the start again.</summary>
+        public void SetNestedTime(string name, double time) => SetNestedClock(NestedIndex(name), time);
+
+        /// <summary>
+        /// Play another of a nested skeleton's animations (by id, full name, or name without the <c>nested/</c> prefix),
+        /// or null to hold its setup pose. Its clock restarts at 0 unless <paramref name="restart"/> is false.
+        /// </summary>
+        public void SetNestedAnimation(string name, string animation, bool restart = true)
+        {
+            int i = NestedIndex(name);
+            var n = Doc.Skeleton.Nested[i];
+            string id = null;
+            if (animation != null)
+            {
+                AnimationData found = null;
+                foreach (var a in Doc.Animations)
+                    if (n.Animations.Contains(a.Id) && (a.Id == animation || a.Name == animation || a.Name == n.Name + "/" + animation)) { found = a; break; }
+                if (found == null) throw new ArgumentException($"\"{animation}\" is not an animation of the nested skeleton \"{n.Name}\"");
+                id = found.Id;
+            }
+            SetNestedOverride(i, id);
+            if (restart) SetNestedClock(i, 0);
+        }
+
+        /// <summary>
+        /// Show or hide each nested skeleton (shown while its host slot has an attachment) and pose the shown ones with
+        /// their animation at their clock (§7.6). Runs first in UpdateWorldTransform, before sliders.
+        /// </summary>
+        void ApplyNested()
+        {
+            var list = Doc.Skeleton.Nested;
+            _nestedOff.Clear();
+            if (list.Count == 0) return;
+            var savedTime = AnimationTime;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var n = list[i];
+                var host = SlotById(n.Slot);
+                bool shown = host != null && host.Bone.Active && GetAttachment(host) != null;
+                foreach (var id in n.Bones)
+                {
+                    var b = BoneById(id);
+                    if (b != null) b.Active = shown && b.SkinActive;
+                }
+                if (!shown)
+                {
+                    foreach (var c in n.Constraints) if (c != null) _nestedOff.Add(c);
+                    continue;
+                }
+                var anim = Doc.AnimationById(NestedAnimationId(i));
+                if (anim != null) Animations.Apply(this, anim, Animations.LocalTime(anim, NestedClock(i), n.Loop), 1);
+            }
+            AnimationTime = savedTime;
         }
 
         // ---------------- Particles ----------------
@@ -435,6 +544,8 @@ namespace OpenBone
         /// <summary>Solve world transforms, then the active constraints in update order (§3.2).</summary>
         public void UpdateWorldTransform()
         {
+            RootMotion?.Hold(this);
+            ApplyNested();
             ApplySliders();
             var root = RootMatrix;
             foreach (var b in Bones)
@@ -447,7 +558,7 @@ namespace OpenBone
             _pendingDt = 0;
             foreach (var c in _order)
             {
-                if (c.Id != null && _inactiveConstraints.Contains(c.Id)) continue;
+                if (c.Id != null && (_inactiveConstraints.Contains(c.Id) || _nestedOff.Contains(c.Id))) continue;
                 switch (c)
                 {
                     case IkConstraintData ik: ApplyIk(ik, Values(c)); break;
@@ -1544,16 +1655,12 @@ namespace OpenBone
         /// </summary>
         public float[] HitPolygon(Slot slot)
         {
-            var att = GetAttachment(slot);
-            if (!(att is BoundingBoxAttachment))
-            {
-                var found = FirstBoundingBox(slot.Data.Id);
-                if (found != null) att = found;
-            }
+            var att = HitAttachment(slot);
             if (att == null) return null;
             switch (att)
             {
-                case BoundingBoxAttachment _:
+                case BoundingBoxAttachment bb:
+                    return BoundingOutline(slot, bb);
                 case ShapeAttachment _:
                 case ClippingAttachment _:
                 case RegionAttachment _:
@@ -1570,6 +1677,47 @@ namespace OpenBone
                     }
                 default: return null;
             }
+        }
+
+        /// <summary>The attachment a slot's listeners hit-test: its current one if a bounding box, else its first bounding box in the skin, else the current one.</summary>
+        Attachment HitAttachment(Slot slot)
+        {
+            var att = GetAttachment(slot);
+            if (!(att is BoundingBoxAttachment))
+            {
+                var found = FirstBoundingBox(slot.Data.Id);
+                if (found != null) att = found;
+            }
+            return att;
+        }
+
+        /// <summary>
+        /// World centre and radius of a bounding circle, <c>[cx, cy, r]</c>: the centre through the slot bone's world
+        /// transform, the radius scaled by √|det| of it (the bone's average scale). A polygon box gives radius 0 at its
+        /// bone's origin.
+        /// </summary>
+        public double[] BoundingCircle(Slot slot, BoundingBoxAttachment att)
+        {
+            var c = att.Circle;
+            double x = c?.X ?? 0, y = c?.Y ?? 0, radius = c?.Radius ?? 0;
+            var w = slot.Bone.World;
+            w.Apply(x, y, out var cx, out var cy);
+            return new[] { cx, cy, radius * Math.Sqrt(Math.Abs(w.A * w.D - w.B * w.C)) };
+        }
+
+        /// <summary>World outline of a bounding box: its polygon, or a bounding circle as 32 points (for drawing and picking).</summary>
+        public float[] BoundingOutline(Slot slot, BoundingBoxAttachment att)
+        {
+            if (att.Circle == null) return AttachmentWorldVertices(slot, att);
+            var c = BoundingCircle(slot, att);
+            var o = new float[64];
+            for (int i = 0; i < 32; i++)
+            {
+                double t = (double)i / 32 * Math.PI * 2;
+                o[i * 2] = (float)(c[0] + Math.Cos(t) * c[2]);
+                o[i * 2 + 1] = (float)(c[1] + Math.Sin(t) * c[2]);
+            }
+            return o;
         }
 
         Attachment FirstBoundingBox(string slotId)
@@ -1594,6 +1742,11 @@ namespace OpenBone
         public bool HitTest(Slot slot, double x, double y)
         {
             if (!slot.Bone.Active) return false;
+            if (HitAttachment(slot) is BoundingBoxAttachment bb && bb.Circle != null)
+            {
+                var c = BoundingCircle(slot, bb);
+                return (x - c[0]) * (x - c[0]) + (y - c[1]) * (y - c[1]) <= c[2] * c[2];
+            }
             var poly = HitPolygon(slot);
             return poly != null && MathUtil.PointInPolygon(x, y, poly);
         }

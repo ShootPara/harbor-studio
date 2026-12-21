@@ -58,6 +58,7 @@ namespace UnityEngine
         public void SetParent(Transform parent, bool worldPositionStays) { }
         public Vector3 InverseTransformPoint(Vector3 p) => p;
         public Vector3 TransformPoint(Vector3 p) => p;
+        public Vector3 TransformVector(Vector3 v) => v;
     }
 
     public struct Vector2

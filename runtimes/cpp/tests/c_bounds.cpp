@@ -43,6 +43,12 @@ void check(const std::string& p, const ob_bounds* b, const std::vector<ob_bounds
     else
       for (int k = 0; k < box.vertex_count * 2; k++)
         if (!near(box.vertices[k], r["vertices"][k].get<double>())) fail(p, "vertex " + std::to_string(k));
+    double circle[3];
+    const int isCircle = ob_bounds_box_circle(b, i, circle);
+    if (isCircle != (int)r.contains("circle")) fail(p, "circle presence");
+    else if (isCircle)
+      for (int k = 0; k < 3; k++)
+        if (!near(circle[k], r["circle"][k].get<double>())) fail(p, "circle " + std::to_string(k));
   }
   double aabb[4];
   const int has = ob_bounds_aabb(b, aabb);

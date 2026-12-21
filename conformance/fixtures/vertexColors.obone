@@ -1,6 +1,6 @@
 {
   "format": "openbone",
-  "version": 1,
+  "version": 2,
   "name": "vertexColors",
   "width": 400,
   "height": 400,
@@ -837,5 +837,8 @@
     }
   ],
   "stateMachines": [],
-  "scripts": []
+  "scripts": [],
+  "requires": [
+    "vertexColors"
+  ]
 }

@@ -20,6 +20,7 @@ class OpenBoneBoundingBox {
     required this.minY,
     required this.maxX,
     required this.maxY,
+    this.circle,
   });
 
   /// Position in [OpenBoneSkeletonBounds.boxes] (draw order).
@@ -27,11 +28,14 @@ class OpenBoneBoundingBox {
   final String slot;
   final String attachment;
 
-  /// World x,y pairs (skeleton space, y up: the draw list's coordinates).
+  /// World x,y pairs (skeleton space, y up: the draw list's coordinates). Empty for a circle.
   final Float32List vertices;
 
-  /// The polygon's own axis-aligned bounds.
+  /// The box's own axis-aligned bounds.
   final double minX, minY, maxX, maxY;
+
+  /// A bounding circle (`circle` on the attachment): world centre and radius; null for a polygon.
+  final ({double x, double y, double radius})? circle;
 
   @override
   String toString() => 'OpenBoneBoundingBox($index, $slot/$attachment)';
@@ -71,6 +75,7 @@ class OpenBoneSkeletonBounds implements Finalizable {
         final h = _handle;
         final n = _b.ob_bounds_update(h, instance.handle);
         final box = arena<ob_bounding_box>();
+        final c = arena<Double>(3);
         _boxes = List.unmodifiable([
           for (var i = 0; i < n; i++)
             if (_b.ob_bounds_box(h, i, box) != 0)
@@ -85,6 +90,7 @@ class OpenBoneSkeletonBounds implements Finalizable {
                 minY: box.ref.min_y,
                 maxX: box.ref.max_x,
                 maxY: box.ref.max_y,
+                circle: _b.ob_bounds_box_circle(h, i, c) != 0 ? (x: c[0], y: c[1], radius: c[2]) : null,
               ),
         ]);
         return this;

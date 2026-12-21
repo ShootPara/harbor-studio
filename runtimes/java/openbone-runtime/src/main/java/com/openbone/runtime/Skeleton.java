@@ -11,6 +11,7 @@ import com.openbone.runtime.data.IkConstraintData;
 import com.openbone.runtime.data.ImageAsset;
 import com.openbone.runtime.data.Inherit;
 import com.openbone.runtime.data.MeshAttachment;
+import com.openbone.runtime.data.NestedSkeletonData;
 import com.openbone.runtime.data.OpenBoneDocument;
 import com.openbone.runtime.data.ParticlesAttachment;
 import com.openbone.runtime.data.PathAttachment;
@@ -84,6 +85,15 @@ public final class Skeleton {
   private boolean activeComputed;
   private SkinData activeFor;
   private final Set<String> inactiveConstraints = new HashSet<>();
+  /**
+   * Nested skeletons ({@code skeleton.nested}, same order): each one's clock (seconds, starting at its offset; a
+   * missing entry means the offset) and the animation it plays (absent: its data's; may be set to null). Advanced by
+   * {@link #update}.
+   */
+  public final List<Double> nestedClocks = new ArrayList<>();
+  public final Map<Integer, String> nestedAnimations = new HashMap<>();
+  /** Constraints of hidden nested skeletons, skipped this frame. */
+  private final Set<String> nestedOff = new HashSet<>();
   private final Map<Attachment, Object[]> shapeCache = new IdentityHashMap<>();
   private final Map<Attachment, Object[]> clipCache = new IdentityHashMap<>();
 
@@ -354,7 +364,7 @@ public final class Skeleton {
         if (!reqBones.contains(b.id) || mine.contains(b.id)) active.add(b.id);
       }
     }
-    for (Bone b : bones) b.active = active == null || active.contains(b.data.id);
+    for (Bone b : bones) b.active = b.skinActive = active == null || active.contains(b.data.id);
     inactiveConstraints.clear();
     Set<String> mineC = new HashSet<>();
     if (skin != null && skin.constraints != null) mineC.addAll(skin.constraints);
@@ -455,7 +465,97 @@ public final class Skeleton {
       pendingDt += dt;
       clock += dt;
       particlePending += dt;
+      List<NestedSkeletonData> list = doc.skeleton.nested;
+      for (int i = 0; i < list.size(); i++) setNestedClock(i, nestedClock(i) + dt * list.get(i).speed);
     }
+  }
+
+  // ---------------- Nested skeletons (spec §7.6) ----------------
+
+  private double nestedClock(int i) {
+    Double t = i < nestedClocks.size() ? nestedClocks.get(i) : null;
+    return t != null ? t : doc.skeleton.nested.get(i).offset;
+  }
+
+  private void setNestedClock(int i, double t) {
+    while (nestedClocks.size() <= i) nestedClocks.add(null);
+    nestedClocks.set(i, t);
+  }
+
+  private int nestedIndex(String name) {
+    List<NestedSkeletonData> list = doc.skeleton.nested;
+    for (int i = 0; i < list.size(); i++) if (list.get(i).name.equals(name) || list.get(i).id.equals(name)) return i;
+    List<String> names = new ArrayList<>();
+    for (NestedSkeletonData n : list) names.add(n.name);
+    throw new IllegalArgumentException("Nested skeleton \"" + name + "\" not found. Nested skeletons: " + (names.isEmpty() ? "(none)" : String.join(", ", names)));
+  }
+
+  /** A nested skeleton's clock (seconds); {@code name} is its name or id. */
+  public double getNestedTime(String name) {
+    return nestedClock(nestedIndex(name));
+  }
+
+  /** Set a nested skeleton's clock (seconds), e.g. 0 to play its animation from the start again. */
+  public void setNestedTime(String name, double time) {
+    setNestedClock(nestedIndex(name), time);
+  }
+
+  /** {@link #setNestedAnimation(String, String, boolean)} restarting the clock. */
+  public void setNestedAnimation(String name, String animation) {
+    setNestedAnimation(name, animation, true);
+  }
+
+  /**
+   * Play another of a nested skeleton's animations (name, with or without the {@code nested/} prefix, or id), or null
+   * to hold its setup pose. Its clock restarts at 0 unless {@code restart} is false.
+   */
+  public void setNestedAnimation(String name, String animation, boolean restart) {
+    int i = nestedIndex(name);
+    NestedSkeletonData n = doc.skeleton.nested.get(i);
+    String id = null;
+    if (animation != null) {
+      for (AnimationData a : doc.animations)
+        if (n.animations.contains(a.id) && (a.id.equals(animation) || a.name.equals(animation) || a.name.equals(n.name + "/" + animation))) {
+          id = a.id;
+          break;
+        }
+      if (id == null) throw new IllegalArgumentException("\"" + animation + "\" is not an animation of the nested skeleton \"" + n.name + "\"");
+    }
+    nestedAnimations.put(i, id);
+    if (restart) setNestedClock(i, 0);
+  }
+
+  /** The animation id nested skeleton {@code i} plays now (the override, else its data's), or null. */
+  private String nestedAnimation(int i) {
+    return nestedAnimations.containsKey(i) ? nestedAnimations.get(i) : doc.skeleton.nested.get(i).animation;
+  }
+
+  /**
+   * Show or hide each nested skeleton (shown while its host slot has an attachment) and pose the shown ones with their
+   * animation at their clock. Runs first in updateWorldTransform, before sliders.
+   */
+  private void applyNested() {
+    List<NestedSkeletonData> list = doc.skeleton.nested;
+    nestedOff.clear();
+    if (list.isEmpty()) return;
+    Double savedTime = animationTime;
+    for (int i = 0; i < list.size(); i++) {
+      NestedSkeletonData n = list.get(i);
+      Slot host = slotById.get(n.slot);
+      boolean shown = host != null && host.bone.active && getAttachment(host) != null;
+      for (String id : n.bones) {
+        Bone b = boneById.get(id);
+        if (b != null) b.active = shown && b.skinActive;
+      }
+      if (!shown) {
+        nestedOff.addAll(n.constraints);
+        continue;
+      }
+      String animId = nestedAnimation(i);
+      AnimationData anim = animId != null ? doc.animationById(animId) : null;
+      if (anim != null) Animations.apply(this, anim, Animations.localTime(anim, nestedClock(i), n.loop), 1);
+    }
+    animationTime = savedTime;
   }
 
   // ---------------- Particles ----------------
@@ -568,6 +668,7 @@ public final class Skeleton {
 
   /** Solve world transforms, then the active constraints in update order. */
   public void updateWorldTransform() {
+    applyNested();
     applySliders();
     Affine root = rootMatrix();
     for (Bone b : bones) {
@@ -578,7 +679,7 @@ public final class Skeleton {
     double dt = pendingDt;
     pendingDt = 0;
     for (ConstraintData c : constraintOrder()) {
-      if (inactiveConstraints.contains(c.id)) continue;
+      if (inactiveConstraints.contains(c.id) || nestedOff.contains(c.id)) continue;
       if (c instanceof IkConstraintData) applyIk((IkConstraintData) c, values(c));
       else if (c instanceof TransformConstraintData) applyTransform((TransformConstraintData) c, values(c));
       else if (c instanceof PathConstraintData) applyPath((PathConstraintData) c, values(c));
@@ -1230,6 +1331,159 @@ public final class Skeleton {
     return it;
   }
 
+  // ---------------- Playback state (spec §13) ----------------
+
+  /** A snapshot of what moves in this skeleton (placement, skin, physics, particles, texts); see {@link PlaybackState}. */
+  public Map<String, Object> saveState() {
+    Map<String, Object> physics = new LinkedHashMap<>();
+    for (Map.Entry<String, PhysicsState> e : physicsState.entrySet()) {
+      PhysicsState st = e.getValue();
+      Map<String, Object> o = new LinkedHashMap<>();
+      o.put("origin", particleState(st.origin));
+      o.put("tip", particleState(st.tip));
+      o.put("lastO", new double[] {st.lastOx, st.lastOy});
+      o.put("lastT", new double[] {st.lastTx, st.lastTy});
+      o.put("time", st.time);
+      o.put("steps", st.steps);
+      physics.put(e.getKey(), o);
+    }
+    Map<String, Object> ems = new LinkedHashMap<>();
+    for (Map.Entry<String, ParticleEmitter> e : emitters.entrySet()) {
+      Slot slot = slotById.get(e.getKey());
+      String name = slot != null ? attachmentNameOf(slot, e.getValue().data) : null;
+      if (name != null) ems.put(e.getKey(), e.getValue().saveState(name));
+    }
+    Map<String, Object> particles = new LinkedHashMap<>();
+    particles.put("steps", particleSteps);
+    particles.put("frac", particleFrac);
+    particles.put("emitters", ems);
+    particles.put("bursts", new LinkedHashMap<String, Object>(pendingBursts));
+    Map<String, Object> o = new LinkedHashMap<>();
+    o.put("x", x);
+    o.put("y", y);
+    o.put("scaleX", scaleX);
+    o.put("scaleY", scaleY);
+    o.put("skin", skin != null ? skin.id : null);
+    o.put("keyedSkin", keyedSkin);
+    o.put("skinBeforeKeys", skinBeforeKeys != null ? skinBeforeKeys.id : null);
+    o.put("clock", clock);
+    o.put("pendingDt", pendingDt);
+    o.put("particlePending", particlePending);
+    o.put("texts", new LinkedHashMap<String, Object>(textOverrides));
+    o.put("physics", physics);
+    o.put("particles", particles);
+    List<NestedSkeletonData> nested = doc.skeleton.nested;
+    if (!nested.isEmpty()) {
+      List<Object> ns = new ArrayList<>();
+      for (int i = 0; i < nested.size(); i++) {
+        Map<String, Object> n = new LinkedHashMap<>();
+        n.put("time", nestedClock(i));
+        n.put("animation", nestedAnimation(i));
+        ns.add(n);
+      }
+      o.put("nested", ns);
+    }
+    return o;
+  }
+
+  private static double[] particleState(Particle q) {
+    return new double[] {q.x, q.y, q.vx, q.vy, q.px, q.py};
+  }
+
+  private static Particle particleFrom(Object v) {
+    List<Object> a = PlaybackState.list(v);
+    Particle p = new Particle(0, 0);
+    if (a.size() >= 6) {
+      p.x = PlaybackState.num(a.get(0));
+      p.y = PlaybackState.num(a.get(1));
+      p.vx = PlaybackState.num(a.get(2));
+      p.vy = PlaybackState.num(a.get(3));
+      p.px = PlaybackState.num(a.get(4));
+      p.py = PlaybackState.num(a.get(5));
+    }
+    return p;
+  }
+
+  private SkinData skinById(Object id) {
+    if (!(id instanceof String)) return null;
+    for (SkinData k : doc.skeleton.skins) if (k.id.equals(id)) return k;
+    return null;
+  }
+
+  /** Put back a snapshot from {@link #saveState()} (of a skeleton of the same document). Pose it again before drawing. */
+  public void restoreState(Map<String, Object> st) {
+    x = PlaybackState.num(st, "x", 0);
+    y = PlaybackState.num(st, "y", 0);
+    scaleX = PlaybackState.num(st, "scaleX", 1);
+    scaleY = PlaybackState.num(st, "scaleY", 1);
+    skin = skinById(st.get("skin"));
+    keyedSkin = PlaybackState.bool(st, "keyedSkin");
+    skinBeforeKeys = skinById(st.get("skinBeforeKeys"));
+    updateActive();
+    clock = PlaybackState.num(st, "clock", 0);
+    pendingDt = PlaybackState.num(st, "pendingDt", 0);
+    particlePending = PlaybackState.num(st, "particlePending", 0);
+    nestedClocks.clear();
+    nestedAnimations.clear();
+    List<Object> nested = PlaybackState.list(st.get("nested"));
+    for (int i = 0; i < nested.size(); i++) {
+      Map<String, Object> n = PlaybackState.map(nested.get(i));
+      nestedClocks.add(PlaybackState.num(n, "time", 0));
+      Object a = n.get("animation");
+      String anim = a instanceof String ? (String) a : null;
+      String data = i < doc.skeleton.nested.size() ? doc.skeleton.nested.get(i).animation : null;
+      if (!java.util.Objects.equals(anim, data)) nestedAnimations.put(i, anim);
+    }
+    textOverrides.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(st.get("texts")).entrySet())
+      if (e.getValue() instanceof String) textOverrides.put(e.getKey(), (String) e.getValue());
+    physicsState.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(st.get("physics")).entrySet()) {
+      Map<String, Object> v = PlaybackState.map(e.getValue());
+      PhysicsState ps = new PhysicsState();
+      ps.origin = particleFrom(v.get("origin"));
+      ps.tip = particleFrom(v.get("tip"));
+      List<Object> lo = PlaybackState.list(v.get("lastO")), lt = PlaybackState.list(v.get("lastT"));
+      ps.lastOx = lo.size() > 0 ? PlaybackState.num(lo.get(0)) : 0;
+      ps.lastOy = lo.size() > 1 ? PlaybackState.num(lo.get(1)) : 0;
+      ps.lastTx = lt.size() > 0 ? PlaybackState.num(lt.get(0)) : 0;
+      ps.lastTy = lt.size() > 1 ? PlaybackState.num(lt.get(1)) : 0;
+      ps.time = PlaybackState.num(v, "time", 0);
+      ps.steps = PlaybackState.num(v, "steps", 0);
+      physicsState.put(e.getKey(), ps);
+    }
+    Map<String, Object> parts = PlaybackState.map(st.get("particles"));
+    particleSteps = (int) PlaybackState.num(parts, "steps", 0);
+    particleFrac = PlaybackState.num(parts, "frac", 0);
+    pendingBursts.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(parts.get("bursts")).entrySet()) pendingBursts.put(e.getKey(), PlaybackState.num(e.getValue()));
+    emitters.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(parts.get("emitters")).entrySet()) {
+      Map<String, Object> es = PlaybackState.map(e.getValue());
+      Slot slot = slotById.get(e.getKey());
+      String name = PlaybackState.str(es, "attachment");
+      Attachment att = slot != null && name != null ? getAttachment(slot, name) : null;
+      if (!(att instanceof ParticlesAttachment)) continue;
+      ParticleEmitter em = new ParticleEmitter((ParticlesAttachment) att, ParticleEmitter.hashString(slot.data.name));
+      em.restoreState(es);
+      emitters.put(e.getKey(), em);
+    }
+  }
+
+  /** The name a slot shows an attachment under (its current skin first, then the default skin, then any skin), or null. */
+  private String attachmentNameOf(Slot slot, Attachment att) {
+    String n = nameIn(skin, slot, att);
+    if (n == null) n = nameIn(doc.defaultSkin(), slot, att);
+    if (n == null) for (SkinData k : doc.skeleton.skins) if ((n = nameIn(k, slot, att)) != null) break;
+    return n;
+  }
+
+  private static String nameIn(SkinData skin, Slot slot, Attachment att) {
+    Map<String, Attachment> atts = skin != null ? skin.attachments.get(slot.data.id) : null;
+    if (atts != null) for (Map.Entry<String, Attachment> e : atts.entrySet()) if (e.getValue() == att) return e.getKey();
+    return null;
+  }
+
   // ---------------- Text ----------------
 
   /** Show fixed text (or a template) in a slot's text attachment instead of its own; null restores it. */
@@ -1612,6 +1866,20 @@ public final class Skeleton {
 
   /** World polygon used for hit tests: the current bounding box, else the slot's first bounding box, else the attachment. */
   public double[] hitPolygon(Slot slot) {
+    Attachment att = hitAttachment(slot);
+    if (att == null) return null;
+    if (att instanceof BoundingBoxAttachment) return boundingOutline(slot, (BoundingBoxAttachment) att);
+    if (att instanceof ShapeAttachment || att instanceof ClippingAttachment) return attachmentWorldVertices(slot, att);
+    if (att instanceof RegionAttachment || att instanceof SequenceAttachment || att instanceof TextAttachment) return attachmentWorldVertices(slot, att);
+    if (att instanceof MeshAttachment) {
+      double[] v = attachmentWorldVertices(slot, att);
+      return java.util.Arrays.copyOf(v, Math.min(v.length, ((MeshAttachment) att).hull * 2));
+    }
+    return null;
+  }
+
+  /** The attachment a slot's listeners hit-test: its current one, or else its bounding box in the skin. */
+  private Attachment hitAttachment(Slot slot) {
     Attachment att = getAttachment(slot);
     if (!(att instanceof BoundingBoxAttachment)) {
       Map<String, Attachment> all = new LinkedHashMap<>();
@@ -1626,14 +1894,31 @@ public final class Skeleton {
         }
       if (found != null) att = found;
     }
-    if (att == null) return null;
-    if (att instanceof BoundingBoxAttachment || att instanceof ShapeAttachment || att instanceof ClippingAttachment) return attachmentWorldVertices(slot, att);
-    if (att instanceof RegionAttachment || att instanceof SequenceAttachment || att instanceof TextAttachment) return attachmentWorldVertices(slot, att);
-    if (att instanceof MeshAttachment) {
-      double[] v = attachmentWorldVertices(slot, att);
-      return java.util.Arrays.copyOf(v, Math.min(v.length, ((MeshAttachment) att).hull * 2));
+    return att;
+  }
+
+  /**
+   * World centre and radius {cx, cy, r} of a bounding circle: the centre through the slot bone's world transform, the
+   * radius scaled by √|det| of it (the bone's average scale). A box without a circle gives radius 0.
+   */
+  public double[] boundingCircle(Slot slot, BoundingBoxAttachment att) {
+    BoundingBoxAttachment.Circle c = att.circle;
+    double cx = c != null ? c.x : 0, cy = c != null ? c.y : 0, radius = c != null ? c.radius : 0;
+    Affine w = slot.bone.world;
+    return new double[] {w.applyX(cx, cy), w.applyY(cx, cy), radius * Math.sqrt(Math.abs(w.a * w.d - w.b * w.c))};
+  }
+
+  /** World outline of a bounding box: its polygon, or a bounding circle as 32 points (for drawing and picking). */
+  public double[] boundingOutline(Slot slot, BoundingBoxAttachment att) {
+    if (att.circle == null) return attachmentWorldVertices(slot, att);
+    double[] c = boundingCircle(slot, att);
+    double[] out = new double[64];
+    for (int i = 0; i < 32; i++) {
+      double t = (double) i / 32 * Math.PI * 2;
+      out[i * 2] = (float) (c[0] + Math.cos(t) * c[2]);
+      out[i * 2 + 1] = (float) (c[1] + Math.sin(t) * c[2]);
     }
-    return null;
+    return out;
   }
 
   /** Property order of a JS object: array-index keys ascending, then the rest in insertion order. */
@@ -1662,6 +1947,11 @@ public final class Skeleton {
 
   public boolean hitTest(Slot slot, double px, double py) {
     if (!slot.bone.active) return false;
+    Attachment att = hitAttachment(slot);
+    if (att instanceof BoundingBoxAttachment && ((BoundingBoxAttachment) att).circle != null) {
+      double[] c = boundingCircle(slot, (BoundingBoxAttachment) att);
+      return (px - c[0]) * (px - c[0]) + (py - c[1]) * (py - c[1]) <= c[2] * c[2];
+    }
     double[] poly = hitPolygon(slot);
     return poly != null && MathUtil.pointInPolygon(px, py, poly);
   }

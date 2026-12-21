@@ -552,7 +552,174 @@ function skinsAndFades(): OpenBoneDocument {
   return s.doc;
 }
 
-export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix, vertexColors, skinsAndFades };
+/**
+ * Draw order folders and bounding circles: an "arms" folder reordered on its own timeline while a skeleton-wide draw
+ * order key moves the head; circles on a scaled, non-uniformly scaled and rotated bone, next to a polygon; a
+ * listener on a circle.
+ */
+function foldersAndCircles(): OpenBoneDocument {
+  const s = store("foldersAndCircles");
+  for (const [n, w, h] of [["torso", 40, 80], ["arm", 16, 60], ["head", 36, 36], ["prop", 20, 20]] as const) image(s, n, w, h);
+  s.apply("addBone", { name: "body", y: 120, rotation: 90, length: 80 });
+  s.apply("addBone", { name: "armL", parent: "body", x: 70, rotation: 120, length: 60 });
+  s.apply("addBone", { name: "armR", parent: "body", x: 70, rotation: -120, length: 60 });
+  s.apply("addBone", { name: "neck", parent: "body", x: 85, length: 30, scaleX: 1.5, scaleY: 0.8 });
+  s.apply("addBone", { name: "ball", x: -90, y: 60, scaleX: 2, scaleY: 2 });
+  s.apply("addSlot", { name: "armL", bone: "armL" });
+  s.apply("addRegion", { slot: "armL", image: "arm", x: 30, rotation: -90 });
+  s.apply("addSlot", { name: "torso", bone: "body" });
+  s.apply("addRegion", { slot: "torso", image: "torso", x: 40, rotation: -90 });
+  s.apply("addSlot", { name: "prop", bone: "armR" });
+  s.apply("addRegion", { slot: "prop", image: "prop", x: 60 });
+  s.apply("addSlot", { name: "armR", bone: "armR" });
+  s.apply("addRegion", { slot: "armR", image: "arm", x: 30, rotation: -90 });
+  s.apply("addSlot", { name: "head", bone: "neck" });
+  s.apply("addRegion", { slot: "head", image: "head", x: 15 });
+  s.apply("setFolder", { kind: "slot", items: ["armL", "torso", "prop", "armR"], folder: "body/arms" });
+  // Hit areas: circles on the neck (non-uniform scale), the ball (scale 2) and the right arm; a polygon on the torso.
+  s.apply("addSlot", { name: "headHit", bone: "neck" });
+  s.apply("addBoundingBox", { slot: "headHit", name: "headHit", activate: true, x: 15, radius: 20 });
+  s.apply("addSlot", { name: "ballHit", bone: "ball" });
+  s.apply("addBoundingBox", { slot: "ballHit", name: "ballHit", activate: true, x: 3, y: -2, radius: 12 });
+  s.apply("addSlot", { name: "fistHit", bone: "armR" });
+  s.apply("addBoundingBox", { slot: "fistHit", name: "fistHit", activate: true, x: 60, radius: 10 });
+  s.apply("addSlot", { name: "torsoHit", bone: "body" });
+  s.apply("addBoundingBox", { slot: "torsoHit", name: "torsoHit", activate: true, x: 40, width: 80, height: 40 });
+  s.apply("createAnimation", { name: "swap", duration: 2 });
+  const k = (id: string, property: string, keys: [number, number][]) =>
+    s.apply("setKeys", { animation: "swap", target: "bone", id, property, keys: keys.map(([time, value]) => ({ time, value })) });
+  k("armL", "rotation", [[0, 120], [1, 60], [2, 120]]);
+  k("armR", "rotation", [[0, -120], [1, -40], [2, -120]]);
+  k("neck", "rotation", [[0, 0], [1, 25], [2, 0]]);
+  k("ball", "x", [[0, -90], [2, 60]]);
+  k("ball", "scaleY", [[0, 2], [1, 1], [2, 2]]);
+  // Skeleton-wide: the head goes behind everything at 1 s (the folder keeps its own order among its places).
+  s.apply("setKeys", {
+    animation: "swap",
+    target: "drawOrder",
+    keys: [
+      { time: 0, value: ["armL", "torso", "prop", "armR", "head"] },
+      { time: 1, value: ["head", "armL", "torso", "prop", "armR"] },
+    ],
+  });
+  // The folder: the right arm swaps behind the torso at 0.5 s, the left arm to the front at 1.25 s; a partial key at
+  // 1.75 s lists only two slots (the others keep their setup place in the folder).
+  s.apply("setKeys", {
+    animation: "swap",
+    target: "drawOrder",
+    id: "body/arms",
+    keys: [
+      { time: 0.5, value: ["armL", "armR", "prop", "torso"] },
+      { time: 1.25, value: ["armR", "prop", "torso", "armL"] },
+      { time: 1.75, value: ["prop", "armL"] },
+    ],
+  });
+  // A second animation keys only the folder, so its order applies over the setup order.
+  s.apply("createAnimation", { name: "folderOnly", duration: 1 });
+  s.apply("setKeys", { animation: "folderOnly", target: "drawOrder", id: "body/arms", keys: [{ time: 0, value: ["armR", "torso", "armL"] }, { time: 0.5, value: ["torso"] }] });
+  s.apply("createStateMachine", { name: "hits" });
+  s.apply("addInput", { stateMachine: "hits", name: "go", type: "bool", default: false });
+  s.apply("addState", { stateMachine: "hits", name: "idle", animation: "folderOnly" });
+  s.apply("addState", { stateMachine: "hits", name: "swap", animation: "swap" });
+  s.apply("addTransition", { stateMachine: "hits", from: "idle", to: "swap", conditions: [{ input: "go", op: "==", value: true }], duration: 0.2 });
+  s.apply("addListener", { stateMachine: "hits", slot: "ballHit", event: "down", actions: [{ type: "setInput", input: "go", value: true }] });
+  return s.doc;
+}
+
+function foldersAndCirclesQueries(): BoundsQueries {
+  const r = rng(11);
+  const q = (v: number) => Math.round(v * 100) / 100;
+  const points: [number, number][] = [];
+  for (let i = 0; i < 14; i++) for (let j = 0; j < 12; j++) points.push([q(-140 + i * 20.3), q(20 + j * 19.7)]);
+  const segments: [number, number, number, number][] = [];
+  const x = () => q(-140 + r() * 280);
+  const y = () => q(20 + r() * 240);
+  for (let i = 0; i < 50; i++) segments.push([x(), y(), x(), y()]);
+  for (let i = 0; i < 20; i++) {
+    const [x0, y0] = [x(), y()];
+    segments.push([x0, y0, q(x0 + (r() - 0.5) * 12), q(y0 + (r() - 0.5) * 12)]);
+  }
+  const aabbs: [number, number, number, number][] = [];
+  for (let i = 0; i < 20; i++) {
+    const [x0, y0] = [x() - 40, y() - 40];
+    aabbs.push([x0, y0, q(x0 + 5 + r() * 40), q(y0 + 5 + r() * 40)]);
+  }
+  const others: [number, number][] = [[0, 0], [40, 0], [-150, 0], [90, 30], [0, 150], [170, -20], [300, 300], [-60, 100]];
+  return { points, segments, aabbs, others };
+}
+
+/** A spinning star: a tiny skeleton nested inside the flag below (a nested skeleton inside a nested skeleton). */
+function nestedStar(): OpenBoneDocument {
+  const s = store("star");
+  image(s, "star", 12, 12);
+  s.apply("addBone", { name: "spin", x: 4 });
+  s.apply("addSlot", { name: "star", bone: "spin" });
+  s.apply("addRegion", { slot: "star", image: "star" });
+  s.apply("createAnimation", { name: "turn", duration: 0.8 });
+  s.apply("setKeys", { animation: "turn", target: "bone", id: "spin", property: "rotation", keys: [{ time: 0, value: 0 }, { time: 0.8, value: -360 }] });
+  s.apply("setKeys", { animation: "turn", target: "slot", id: "star", property: "color", keys: [{ time: 0, value: "#ffffffff" }, { time: 0.4, value: "#ffd04080" }, { time: 0.8, value: "#ffffffff" }] });
+  return s.doc;
+}
+
+/** A waving flag on a pole: two-bone IK pulling the cloth, a draw order swap, an attachment switch; it holds a star. */
+function nestedFlag(): OpenBoneDocument {
+  const s = store("flag");
+  for (const [n, w, h] of [["pole", 6, 90], ["cloth", 50, 30], ["cloth2", 50, 26]] as const) image(s, n, w, h);
+  s.apply("addBone", { name: "pole", rotation: 90, length: 90 });
+  s.apply("addBone", { name: "cloth1", parent: "pole", x: 90, rotation: -90, length: 25 });
+  s.apply("addBone", { name: "cloth2", parent: "cloth1", x: 25, length: 25 });
+  s.apply("addBone", { name: "tip", x: 50, y: 85 });
+  s.apply("addSlot", { name: "cloth", bone: "cloth1" });
+  s.apply("addRegion", { slot: "cloth", image: "cloth", x: 25 });
+  s.apply("addRegion", { slot: "cloth", image: "cloth2", x: 25, activate: false });
+  s.apply("addSlot", { name: "pole", bone: "pole" });
+  s.apply("addRegion", { slot: "pole", image: "pole", x: 45, rotation: -90 });
+  s.apply("addSlot", { name: "starHost", bone: "cloth2" });
+  s.apply("addIkConstraint", { name: "pull", bones: ["cloth1", "cloth2"], target: "tip", mix: 0.8 });
+  s.apply("addNestedSkeleton", { document: nestedStar(), name: "star", slot: "starHost", x: 25, speed: 0.5 });
+  s.apply("createAnimation", { name: "wave", duration: 1.2 });
+  s.apply("setKeys", { animation: "wave", target: "bone", id: "tip", property: "y", keys: [{ time: 0, value: 85 }, { time: 0.6, value: 60, curve: [0.4, 0, 0.6, 1] }, { time: 1.2, value: 85 }] });
+  s.apply("setKeys", { animation: "wave", target: "drawOrder", keys: [{ time: 0, value: [] }, { time: 0.6, value: ["pole", "cloth"] }] });
+  s.apply("setKeys", { animation: "wave", target: "slot", id: "cloth", property: "attachment", keys: [{ time: 0, value: "cloth" }, { time: 0.9, value: "cloth2" }] });
+  s.apply("createAnimation", { name: "rest", duration: 1 });
+  s.apply("setKeys", { animation: "rest", target: "bone", id: "tip", property: "x", keys: [{ time: 0, value: 40 }] });
+  return s.doc;
+}
+
+/**
+ * Nested skeletons: a flag (with its own IK, draw order and attachment keys, and a star nested inside it) in the
+ * hand, on its own clock (speed 1.5, offset 0.2, looping); a second copy on the back that plays once and is hidden
+ * part of the time by keying its host slot's attachment off; a state machine switching the flag's host.
+ */
+function nested(): OpenBoneDocument {
+  const s = store("nested");
+  for (const [n, w, h] of [["body", 40, 90], ["arm", 14, 50]] as const) image(s, n, w, h);
+  s.apply("addBone", { name: "body", y: 100, rotation: 90, length: 90 });
+  s.apply("addBone", { name: "arm", parent: "body", x: 75, rotation: -100, length: 50 });
+  s.apply("addBone", { name: "hand", parent: "arm", x: 50 });
+  s.apply("addSlot", { name: "back", bone: "body" });
+  s.apply("addSlot", { name: "body", bone: "body" });
+  s.apply("addRegion", { slot: "body", image: "body", x: 45, rotation: -90 });
+  s.apply("addSlot", { name: "hand", bone: "hand" });
+  s.apply("addSlot", { name: "arm", bone: "arm" });
+  s.apply("addRegion", { slot: "arm", image: "arm", x: 25, rotation: -90 });
+  s.apply("addNestedSkeleton", { document: nestedFlag(), name: "flag", slot: "hand", animation: "wave", speed: 1.5, offset: 0.2, rotation: 30 });
+  s.apply("addNestedSkeleton", { document: nestedFlag(), name: "banner", slot: "back", bone: "body", animation: "wave", loop: false, x: 60, y: -10, rotation: -90, scale: 0.6 });
+  s.apply("createAnimation", { name: "march", duration: 2 });
+  s.apply("setKeys", { animation: "march", target: "bone", id: "arm", property: "rotation", keys: [{ time: 0, value: -100 }, { time: 1, value: -60 }, { time: 2, value: -100 }] });
+  s.apply("setKeys", { animation: "march", target: "bone", id: "body", property: "x", keys: [{ time: 0, value: 0 }, { time: 2, value: 40 }] });
+  s.apply("setKeys", { animation: "march", target: "slot", id: "back", property: "attachment", keys: [{ time: 0, value: "banner" }, { time: 0.7, value: null }, { time: 1.4, value: "banner" }] });
+  s.apply("createStateMachine", { name: "parade" });
+  s.apply("addInput", { stateMachine: "parade", name: "drop", type: "trigger" });
+  s.apply("addState", { stateMachine: "parade", name: "march", animation: "march" });
+  s.apply("createAnimation", { name: "drop", duration: 1 });
+  s.apply("setKeys", { animation: "drop", target: "slot", id: "hand", property: "attachment", keys: [{ time: 0, value: null }] });
+  s.apply("addState", { stateMachine: "parade", name: "drop", animation: "drop" });
+  s.apply("addTransition", { stateMachine: "parade", from: "march", to: "drop", conditions: [{ input: "drop" }], duration: 0 });
+  return s.doc;
+}
+
+export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix, vertexColors, skinsAndFades, foldersAndCircles, nested };
 
 /** Bounding-box queries recorded for a fixture (see conformance/README.md). Candidates unstable under a tiny nudge are dropped. */
 export interface BoundsQueries {
@@ -595,4 +762,4 @@ function boundsQueries(): BoundsQueries {
   return { points, segments, aabbs, others };
 }
 
-export const BOUNDS_QUERIES: Record<string, () => BoundsQueries> = { bounds: boundsQueries };
+export const BOUNDS_QUERIES: Record<string, () => BoundsQueries> = { bounds: boundsQueries, foldersAndCircles: foldersAndCirclesQueries };

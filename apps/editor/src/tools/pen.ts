@@ -88,7 +88,7 @@ function pickPenAttachment(h: PenHost, x: number, y: number): { slotId: string; 
     const atts = [sk.doc.skeleton.skins[0], sk.skin].flatMap((k) => Object.values(k?.attachments[slot.data.id] ?? {}));
     for (const att of atts) {
       if (att.type !== "boundingBox") continue;
-      if (pointInPolygon(x, y, sk.attachmentWorldVertices(slot, att))) return { slotId: slot.data.id, name: att.name };
+      if (pointInPolygon(x, y, sk.boundingOutline(slot, att))) return { slotId: slot.data.id, name: att.name };
     }
   }
   return null;
@@ -542,7 +542,7 @@ export function drawPenOverlay(ctx: CanvasRenderingContext2D, zoom: number, show
     const slot = shown.slotById_(gt.slotId);
     const att = slot && shown.getAttachment(slot, gt.name);
     if (slot && att && (att.type === "boundingBox" || att.type === "clipping") && slot.bone.active && slotOpacity(gt.slotId) > 0) {
-      const v = shown.attachmentWorldVertices(slot, att);
+      const v = att.type === "boundingBox" ? shown.boundingOutline(slot, att) : shown.attachmentWorldVertices(slot, att);
       const color = polygonColor(att);
       ctx.beginPath();
       for (let i = 0; i < v.length; i += 2) (i ? ctx.lineTo : ctx.moveTo).call(ctx, v[i], v[i + 1]);
@@ -552,7 +552,7 @@ export function drawPenOverlay(ctx: CanvasRenderingContext2D, zoom: number, show
       ctx.strokeStyle = color;
       ctx.lineWidth = 2 * k;
       ctx.stroke();
-      if (penOn) {
+      if (penOn && !(att.type === "boundingBox" && att.circle)) {
         const s = 3.5 * k;
         for (let i = 0; i < v.length / 2; i++) {
           ctx.fillStyle = sel.has(i) ? "#ffcc00" : color;

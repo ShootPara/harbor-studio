@@ -58,7 +58,11 @@ fresh instance with `setSkin(name)` called right after construction.
 
 `core/document.ts:deserialize`, `core/binary.ts:deserializeBinary`, `core/document.ts:normalizeDocument`
 
-1. **JSON (`.obone`)**: parse; reject unless `format === "openbone"`; reject `version > 1`; then normalise.
+1. **JSON (`.obone`)**: parse; reject unless `format === "openbone"`; reject `version > 2`; reject when `requires`
+   (a list of strings, version 2) names a feature not in the runtime's list (`core/requirements.ts:KNOWN_FEATURES`:
+   `inverseClipping`, `vertexColors`, `skinKeys`, `attachmentFades`, `drawOrderFolders`, `boundingCircles`,
+   `nestedSkeletons`). The error names the missing features and says to update the runtime ("…is too old for this
+   file: it uses X. Update the OpenBone runtime."); never load such a file part-way. Then normalise.
 2. **Binary (`.obonb`)**: layout in [format.md § Binary](format.md#binary-documents-obonb). Decode to the same JSON
    value, then run step 1 on it. A `float32` value (tag 5) is widened and **rounded to 7 significant digits**:
    `Number(f32.toPrecision(7))` (JS rounds exact ties *up*, see §12). `float64` is used as is. Tag 10 becomes
@@ -96,7 +100,7 @@ the active flags are recomputed (§3.3).
 animationState.update(dt)      // §6: times, events, audio, completion, queue
 skeleton.setToSetupPose()      // §3.1
 animationState.apply()         // §6: timelines, track order
-skeleton.update(dt)            // adds dt (if > 0) to clock, physics pending time, particle pending time
+skeleton.update(dt)            // adds dt (if > 0) to clock, physics pending time, particle pending time, nested clocks (§7.6)
 skeleton.updateWorldTransform()// §3.2
 ```
 
@@ -123,6 +127,7 @@ particle emitters, input values, text overrides.
 
 ### 3.2 `skeleton.ts:Skeleton.updateWorldTransform`
 ```
+applyNested()                                   // §7.6, shows/hides nested skeletons and poses them
 applySliders()                                  // §7.5, writes bones' local pose
 root = [scaleX 0; 0 scaleY | x, y]              // skeleton placement, identity in the suite
 for bone in bones (document order):
@@ -131,7 +136,7 @@ for bone in bones (document order):
     bone.world ← boneWorld(parent ? parent.world : root, applied, parent ? bone.inherit : "normal")
 dt = pendingDt; pendingDt = 0
 for c in constraintOrder(skeleton):             // core/constraints.ts, one list of every kind
-    if c inactive (§3.3): continue
+    if c inactive (§3.3) or in a hidden nested skeleton (§7.6): continue
     ik ⇒ applyIk(c) §7.1 | transform ⇒ applyTransform(c) §7.2 | path ⇒ applyPath(c) §7.3 | physics ⇒ applyPhysics(c, dt) §7.4
 if particleClock == "realtime" and particlePending > 0: advanceParticles(particlePending)   // §8.8
 particlePending = 0
@@ -266,6 +271,7 @@ Arrays (`sampleArray`) lerp element-wise to the longer length, missing elements 
 | `sequence` frame | if `alpha ≥ 0.5`: `slot.sequenceFrames[attachment] = sampleNumber` |
 | `skin` | if `alpha ≥ 0.5`: `applySkinKey(sampleStep)` (§2) |
 | `drawOrder` | if `alpha ≥ 0.5`: like Spine, unlisted slots keep their setup (document) index; the listed slots that exist fill the remaining indices in listed order, back to front |
+| `drawOrder` with `slots` (a folder) | if `alpha ≥ 0.5`, **after every other timeline of the animation** (in timeline order among folders): `places` = the indices in the current `drawOrder` of the slots in `slots` (ascending; nothing if fewer than 2); `members` = those slots sorted by setup index; within `members` apply the rule above (unlisted keep their index in `members`, the key's slots that are members fill the rest in key order, duplicates skipped); write the result into `places`; before its first key a folder holds that key's order, as every step timeline does (`animation.ts:applyFolderOrder`) |
 
 `localTime(anim, total, loop)`: `d = animationDuration` (explicit `duration` if > 0, else the max time of every key,
 event key and audio key); `d ≤ 0` ⇒ 0; loop ⇒ `((total % d) + d) % d`; else `clamp(total, 0, d)`.
@@ -544,6 +550,26 @@ additive:     save bones' 7 local values; all bones ← setup pose; applyAnimati
 every bone gets its previous inherit mode back, except bones the slider's animation keys `inherit` for, which keep the
 keyed mode when `mix ≥ 0.5` (stepped, like any discrete key).
 
+### 7.6 Nested skeletons (`skeleton.ts:applyNested`)
+`skeleton.nested` (format: Nested skeletons) lists skeletons merged into this one. Each has a clock, starting at its
+`offset`, and an animation (its data's `animation`, unless the game changed it with `setNestedAnimation`; `null`
+holds the setup pose). `update(dt)` with `dt > 0` adds `dt × speed` to every clock. In `updateWorldTransform`, before
+sliders, for each nested skeleton in list order:
+```
+host = slot n.slot ; shown = host exists ∧ host.bone.active ∧ getAttachment(host) ≠ null      // §8.1
+for id in n.bones: bone.active = shown ∧ bone.skinActive        // skinActive: the §3.3 result, kept separately
+if !shown: n.constraints are skipped this frame (§3.2); continue
+anim = the nested animation ; if anim: applyAnimation(anim, localTime(anim, clock, n.loop), 1)   // §5.1, alpha 1
+```
+`localTime` wraps by the duration when looping, else clamps to [0, duration] (as for state machine states).
+`animationTime` (sequences) is restored afterwards, as for sliders. A nested skeleton's own nested skeletons come
+after it in the list, so an outer one hides them with its bones first and they can still hide themselves. Events and
+audio keys of nested animations are not collected.
+
+`setNestedAnimation(name, animation|null, restart = true)` (name: the nested skeleton's name or id; animation: one of
+its animations, by id, full name or the name without the `nested/` prefix) sets its animation and, with `restart`, its
+clock to 0. `getNestedTime(name)` / `setNestedTime(name, t)` read and set a clock.
+
 ## 8. Skins, attachments and the draw list
 
 ### 8.1 Attachment lookup (`Skeleton.getAttachment`)
@@ -635,6 +661,11 @@ The sampling fields (`filterMin`, `filterMag`, `wrapX`, `wrapY`, `pixelFormat`) 
 Neither does the document's `textureFilter`: `"nearest"` asks renderers to sample every image, and every atlas
 page whose atlas sets no filter of its own, without smoothing (pixel art). An atlas's own `filterMin`/`filterMag` win
 for its pages (`core/atlas.ts:textureSamplings`).
+
+**Atlas per skin** (`AtlasPage.skin`, `AtlasData.perSkin`): changes nothing in the draw list either. Loaders read
+`page.skin` (absent = shared) and offer `atlasPagesForSkins(skins)` (`core/atlas.ts`): every page without a `skin`,
+plus the pages whose `skin` is one of the given skins (by id or name; null and unknown names add nothing), in file
+order. A game loads only those pages; draw items that name a page it didn't load draw nothing.
 
 **Polygons** (`AtlasRegion.polygon`, flat `[x0,y0,…]` in original-image pixels, y-down, like the offsets; used when
 length ≥ 6; built in `Skeleton.constructor`). Only `region` attachments use it (sequences, meshes, particles and
@@ -753,21 +784,27 @@ other family is skipped. List the document's family first to look the same on ev
 A snapshot of the current world pose, in skeleton space (y up, the draw list's coordinates):
 - `boxes`: for each slot in `drawOrder` whose bone is active and whose **current** attachment is a `boundingBox` with
   ≥ 6 vertex numbers: `{slot, attachment name, vertices}` (world vertices per §8.3, float32) and the box's own
-  min/max. (Listeners use a wider hit rule, §9.5; the query API only sees current bounding boxes.)
+  min/max. A bounding box with `circle` (radius > 0) is a **circle** instead: `vertices` empty, `circle = [cx, cy, r]`
+  with `(cx, cy) = apply(bone.world, x, y)` and `r = radius·√|a·d − b·c|` of the slot bone's world matrix (doubles;
+  `skeleton.ts:boundingCircle`), min/max `cx ± r`, `cy ± r`. (Listeners use a wider hit rule, §9.5; the query API only sees current bounding boxes.)
 - overall `minX, minY, maxX, maxY` over all boxes; all `0` when there is none.
 - `aabbContainsPoint(x, y)`: boxes not empty and `minX ≤ x ≤ maxX`, `minY ≤ y ≤ maxY`.
 - `aabbIntersects(x0, y0, x1, y1)`: boxes not empty and `x0 ≤ maxX && x1 ≥ minX && y0 ≤ maxY && y1 ≥ minY`.
 - `containsPoint(x, y)` / `containsPointAll`: the first / every box (in order) with the point inside its own min/max
-  (inclusive) and `pointInPolygon` (even-odd, §9.5); null / empty if none.
+  (inclusive) and `pointInPolygon` (even-odd, §9.5) — for a circle `(x−cx)² + (y−cy)² ≤ r²`; null / empty if none.
 - `intersectsSegment(x1, y1, x2, y2)` / `intersectsSegmentAll`: a box is touched when the segment's bounding rect is
   not strictly outside the box's min/max, and some edge (`v[j] → v[i]`, `j` the previous vertex, starting with
-  `j = last`) satisfies `segmentsIntersect`, or `pointInPolygon(x1, y1)`.
+  `j = last`) satisfies `segmentsIntersect`, or `pointInPolygon(x1, y1)`. A circle is touched when
+  `segmentDistanceSq(cx, cy, x1, y1, x2, y2) ≤ r²`: with `d = p2 − p1`, `len = d·d`, `t = len > 0 ? ((c − p1)·d)/len : 0`
+  clamped to [0, 1], the squared distance from `c` to `p1 + d·t`.
 - `segmentsIntersect(p1, p2, p3, p4)` (doubles): `d = (x2−x1)(y4−y3) − (y2−y1)(x4−x3)`; `d == 0` ⇒ false;
   `ua = ((x3−x1)(y4−y3) − (y3−y1)(x4−x3))/d`, `ub = ((x3−x1)(y2−y1) − (y3−y1)(x2−x1))/d`; true if both in [0, 1].
 - `intersectsBounds(other)`: null unless `aabbIntersects(other.minX, other.minY, other.maxX, other.maxY)`; else the
   first pair `[mine, theirs]` (mine outer loop, theirs inner, both in order) whose min/max overlap (inclusive) and
   where some edge of mine (`segmentsIntersect` against each edge of theirs) crosses, or mine's first vertex is
-  inside theirs, or theirs' first vertex is inside mine.
+  inside theirs, or theirs' first vertex is inside mine. With circles (after the min/max check): two circles overlap
+  when `(cx₁−cx₂)² + (cy₁−cy₂)² ≤ (r₁+r₂)²`; a circle and a polygon when the centre is inside the polygon
+  (`pointInPolygon`) or some edge (`v[j] → v[i]`, `j = last` first) has `segmentDistanceSq ≤ r²`.
 
 ## 9. State machines
 
@@ -862,7 +899,8 @@ queue it for step 13.
 order: `hit` = slot null ? true : `hitTest(slot)`, where the hit polygon is the current attachment if it is a bounding
 box, else the first `boundingBox` among the slot's attachments (default skin's names overlaid by the active skin's, JS
 object key order), else the current attachment (shape/clipping/region/sequence/text polygon, mesh hull = first
-`hull` vertices), tested with the even-odd rule (`core/math.ts:pointInPolygon`). It uses **last frame's** world pose.
+`hull` vertices), tested with the even-odd rule (`core/math.ts:pointInPolygon`). A bounding circle (§8.10) is tested
+exactly: `(x−cx)² + (y−cy)² ≤ r²`. It uses **last frame's** world pose.
 
 | listener event | fires when |
 | --- | --- |
@@ -970,3 +1008,74 @@ fired there survive until the next frame's step 6.
   later constraint rebuilds an ancestor.
 - **Stable sorts** (blend entries, transition candidates, gradient stops, constraint order) are required.
 - **Hit-test fallback** picks the first bounding box in JS object key order (integer-like names first, then insertion order).
+
+## 13. Playback state (`playback-state.ts`, `saveState` / `restoreState` on the instance, skeleton, animation state and state machine)
+
+`instance.saveState()` returns plain JSON; `instance.restoreState(state)` puts it back into an instance of the same
+document, in any runtime, and poses the skeleton from it without advancing. Advancing a restored instance gives the
+same samples as the original from that point, except that scripts start again (below). The conformance suite's
+`restore` cases (one per state machine and the first animation of each document) hold a snapshot the reference saved
+halfway (`at`); a port restores it into a fresh instance, samples at `at` with no advance, then steps on as in the
+other cases, applying the actions after `at`. `instance.clone()` is `restoreState(saveState())` on a new instance.
+
+```
+{ "format": "openbone-playback", "version": 1,
+  "skeleton": { x, y, scaleX, scaleY, skin: id|null, keyedSkin, skinBeforeKeys: id|null, clock, pendingDt,
+                particlePending, texts: {slotId: text},
+                physics: {constraintId: {origin: [x,y,vx,vy,px,py], tip: [...], lastO: [x,y], lastT: [x,y], time, steps}},
+                particles: { steps, frac, bursts: {slotId: n},
+                             emitters: {slotId: {attachment: name, cycle, steps, pending, acc, wasEmitting, rng: uint32,
+                                                 lastX: number|null, lastY: number|null,
+                                                 particles: [[x,y,vx,vy,age,life,size0,size1,rot0,rot1,spin], ...]}} },
+                nested?: [{time, animation: id|null}, ...] },     // §7.6, in skeleton.nested order; only if any
+  "animationState"?: { defaultMix, defaultMixCurve, tracks: [entry|null], queue: [{track, entry, delay, mix}] },
+       entry = {animation: id, loop, time, prevTime, speed, alpha, mixTime, mixDuration, mixCurve, completedLoops,
+                mixingFrom: entry|null}
+  "stateMachine"?: { id, started, elapsed, inputs: {inputId: value}, fired: [inputId],
+                     layers: [{id, exited, fades: [{state: id|null, time, prevTime, mixTime, mixDuration, curve}]}],
+                     pointer: {x, y, down}, hovered: [listenerId], pressed: [listenerId],
+                     boneOverrides: {boneId: {...}}, slotOverrides: {slotId: {color?, attachment?}},
+                     emitterOverrides: {slotId: bool} } }
+```
+
+Exactly one of `animationState` / `stateMachine` is present. Numbers are written at full precision (shortest
+round-trip form) and read back exactly. Reading: reject a missing `format`/`skeleton` ("Not an OpenBone playback
+state") and any `version` other than 1 ("needs a newer runtime"). Restoring:
+
+- **Skeleton**: placement, `skin` and `skinBeforeKeys` by id (unknown → none), then update the active bones and
+  constraints for that skin (§3.3). Physics states replace the current ones. Emitters: for each entry, look the
+  `attachment` name up on the slot (§8.1); if it is a particles attachment, create the emitter (seed as in §8.8) and
+  set its fields, `rng` as the generator's 32-bit state; otherwise skip it. Other emitters are dropped.
+- **Animation state**: rebuild the entries (animations by id) and the queue; no `start` events, no sounds.
+- **State machine**: the instance uses the machine with that `id` (switching to it if another runs; a mismatched id
+  on `StateMachineInstance.restoreState` is an error). Inputs are set without events (a bool input that owns a bus's
+  mute sets that mute). Each layer's fades are rebuilt newest first, a new state instance per fade with its
+  `time`/`prevTime`; fades naming an unknown state are dropped; `current` = `fades[0].state` unless `exited`. Pending
+  pointer events and queued events are cleared. If `started`: the machine's own scripts are loaded (if not already)
+  and `onStart` runs, then each current state's scripts are loaded and their `onStart` runs, in layer order. Then pose
+  (§9.1 steps 7–11 with `dt = 0`: setup pose, layers, overrides, inputs to the skeleton, bindings, world transform).
+- **Instance**: a state machine snapshot restores the skeleton, then the machine. An animation snapshot stops any
+  state machine (keeping its bus mutes), restores the skeleton and the animation state, then poses: setup pose,
+  `apply`, world transform.
+
+Not saved: the document, sounds (the host keeps whatever it is playing; restore starts none), scripts' own
+variables, and anything recomputed every frame (bone and slot poses, deform, sequence frames, emitter values).
+
+## 14. Root motion (engine integrations: C# `RootMotion`, C++ `RootMotion`)
+
+Optional, for game engines; not part of the conformance output. A root motion object names one bone (default: the
+first root bone) and the axes it takes (x, y).
+
+- Each frame, wherever a track entry or a state (each animation of a blend state) is applied, it first records
+  `(animation, prevTime, time, loop, weight)` with the entry's or state's total times and its weight: the entry's
+  `alpha`, times the fade weight of its link in a cross-fade chain (the oldest link counts 1); for states `alpha`
+  times the chain weight, times `t` for the upper animation of a 1D blend.
+- An animation that keys the bone's `x` (or `y`) moves it by `D = f(lt) − f(lf) + (kt − kf) × (f(d) − f(0))` for a
+  looping animation, where `d` is its duration, `kf = floor(max(0, from) / d)`, `lf = max(0, from) − kf·d` (same for
+  `to`) and `f` samples the timeline; once: `f(min(to, d)) − f(min(from, d))`. The frame's movement starts at 0 and
+  each record mixes in as `m += (D − m) × min(1, weight)`; animations that don't key the bone leave it alone.
+- `setToSetupPose` closes the frame (adds it to the movement not taken yet); `updateWorldTransform` first sets the
+  bone's local `x` / `y` back to its setup values on the axes taken, so the skeleton stays in place.
+- `take()` returns the movement not taken yet in the bone's parent space and clears it; `takeInSkeleton` turns it
+  into skeleton space through the parent's world matrix (a root bone: the skeleton's `scaleX`, `scaleY`). The engine
+  node moves by it (y flipped for y-down engines), through its own transform.

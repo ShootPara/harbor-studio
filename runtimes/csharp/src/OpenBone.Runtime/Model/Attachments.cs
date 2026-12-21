@@ -103,6 +103,18 @@ namespace OpenBone
         public double[] Vertices = new double[0];
         /// <summary>Optional per-vertex bone influences (same layout as mesh weights), so the box bends with several bones.</summary>
         public VertexWeight[][] Weights;
+        /// <summary>
+        /// A bounding circle (slot-bone space) instead of the polygon: Vertices and Weights are then ignored. In the world
+        /// the centre goes through the slot bone's transform and the radius is scaled by √|det| of it
+        /// (<see cref="Skeleton.BoundingCircle"/>). Null for a polygon.
+        /// </summary>
+        public BoundingCircleData Circle;
+    }
+
+    /// <summary>A bounding box's circle: centre and radius in slot-bone space.</summary>
+    public sealed class BoundingCircleData
+    {
+        public double X, Y, Radius;
     }
 
     public sealed class PointAttachment : Attachment

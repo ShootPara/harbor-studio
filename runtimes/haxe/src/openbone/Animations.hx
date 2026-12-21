@@ -156,6 +156,9 @@ class Animations {
 		// Sequences follow the dominant animation's time.
 		if (own >= 0.5 || sk.animationTime == null)
 			sk.animationTime = time;
+		// Draw order folders apply after the skeleton-wide draw order, which would otherwise replace them.
+		var folders:Array<Timeline> = null;
+		var folderOrders:Array<Array<String>> = null;
 		for (tl in timelines) {
 			if (tl.keys.length == 0)
 				continue;
@@ -265,6 +268,15 @@ class Animations {
 						continue;
 					var ov:Dynamic = sampleStep(tl.keys, time);
 					var order:Array<String> = Std.isOfType(ov, Array) ? (ov : Array<String>) : [];
+					if (tl.slots != null) {
+						if (folders == null) {
+							folders = [];
+							folderOrders = [];
+						}
+						folders.push(tl);
+						folderOrders.push(order);
+						continue;
+					}
 					var listed:Array<Slot> = [];
 					for (id in order) {
 						var s = id == null ? null : sk.slotById(id);
@@ -286,6 +298,48 @@ class Animations {
 				default:
 			}
 		}
+		if (folders != null)
+			for (i in 0...folders.length)
+				applyFolderOrder(sk, folders[i].slots, folderOrders[i]);
+	}
+
+	/**
+	 * A draw order folder key (docs/runtime-spec.md §5.1): the folder's slots keep the places they hold in the draw order
+	 * now and are reordered among them by the skeleton-wide rule (unlisted slots keep their setup place within the
+	 * folder, the listed ones fill the rest in the key's order).
+	 */
+	public static function applyFolderOrder(sk:Skeleton, slots:Array<String>, order:Array<String>):Void {
+		var inFolder = new Map<String, Bool>();
+		for (id in slots)
+			if (id != null)
+				inFolder.set(id, true);
+		var places:Array<Int> = [];
+		for (i in 0...sk.drawOrder.length)
+			if (inFolder.exists(sk.drawOrder[i].data.id))
+				places.push(i);
+		if (places.length < 2)
+			return;
+		// The folder's slots in setup (document) order.
+		var members = [for (p in places) sk.drawOrder[p]];
+		haxe.ds.ArraySort.sort(members, (a, b) -> sk.slots.indexOf(a) - sk.slots.indexOf(b));
+		var listed:Array<Slot> = [];
+		for (id in order) {
+			var slot = id == null ? null : sk.slotById(id);
+			if (slot != null && inFolder.exists(id) && listed.indexOf(slot) < 0)
+				listed.push(slot);
+		}
+		var out:Array<Slot> = [for (m in members) listed.indexOf(m) >= 0 ? null : m];
+		var next = 0;
+		var i = 0;
+		while (i < out.length && next < listed.length) {
+			if (out[i] == null)
+				out[i] = listed[next++];
+			i++;
+		}
+		var drawOrder = sk.drawOrder.copy();
+		for (k in 0...places.length)
+			drawOrder[places[k]] = out[k];
+		sk.drawOrder = drawOrder;
 	}
 
 	/** Event keys crossed when total time moves from prev (exclusive) to next (inclusive). */

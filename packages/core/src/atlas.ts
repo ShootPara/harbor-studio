@@ -2,7 +2,7 @@
  * Texture atlas packing: a MaxRects rectangle packer (pure, no pixels) plus the helpers that map image
  * uvs into atlas page uvs. Composing page pixels is left to whoever has a canvas (editor, MCP, CLI).
  */
-import type { AtlasData, AtlasFilter, AtlasPage, AtlasPixelFormat, AtlasRegion, AtlasWrap, Id, OpenBoneDocument } from "./types.ts";
+import type { AtlasData, AtlasFilter, AtlasPage, AtlasPixelFormat, AtlasRegion, AtlasWrap, Attachment, Id, OpenBoneDocument } from "./types.ts";
 
 export interface PackInput {
   id: string;
@@ -270,6 +270,11 @@ export interface AtlasLayoutOptions extends PackOptions {
   wrapX?: AtlasWrap;
   wrapY?: AtlasWrap;
   pixelFormat?: AtlasPixelFormat;
+  /**
+   * Atlas per skin: image id → the skin whose own pages it goes on (null or missing = shared pages). Each group is
+   * packed on pages of its own; see `skinImageGroups`.
+   */
+  groups?: ReadonlyMap<string, Id | null>;
 }
 
 /** An image to lay out, optionally trimmed to its visible part and with an outline polygon (both in its own pixels). */
@@ -299,6 +304,7 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
  * at (x, y) (and fill `white` with opaque white), then store the page images as their `src`.
  */
 export function layoutAtlas(images: AtlasImage[], opts: AtlasLayoutOptions = {}): AtlasData {
+  if (opts.groups) return layoutGroups(images, opts, opts.groups);
   const padding = Math.max(0, Math.floor(opts.padding ?? 2));
   const scale = Math.min(1, Math.max(0.01, opts.scale ?? 1));
   const sized = (n: number) => Math.max(1, Math.round(n * scale));
@@ -405,6 +411,87 @@ export function layoutAtlas(images: AtlasImage[], opts: AtlasLayoutOptions = {})
     }
   });
   return atlas;
+}
+
+/**
+ * Atlas per skin: lay out each group (shared first, then each skin in the order its first image comes) on pages of
+ * its own. The shared
+ * pages also hold the white block and the blank block, so any skin can use them.
+ */
+function layoutGroups(images: AtlasImage[], opts: AtlasLayoutOptions, groups: ReadonlyMap<string, Id | null>): AtlasData {
+  const { groups: _g, ...rest } = opts;
+  const keys: (Id | null)[] = [null];
+  for (const i of images) {
+    const g = groups.get(i.id) ?? null;
+    if (!keys.includes(g)) keys.push(g);
+  }
+  const prefix = opts.pageId ?? "atlas_page";
+  let atlas: AtlasData | null = null;
+  for (const key of keys) {
+    // Blank images only take a region in the shared block, so every one of them stays in the shared layout.
+    const list = images.filter((i) => (i.blank && (opts.ignoreBlank ?? true) ? key === null : (groups.get(i.id) ?? null) === key));
+    if (key !== null && !list.length) continue;
+    const part = layoutAtlas(list, { ...rest, white: key === null ? opts.white : false, pageId: `${prefix}_tmp_` });
+    if (!atlas) atlas = { ...part, pages: [], regions: [], white: undefined };
+    const rename = new Map<string, string>();
+    for (const p of part.pages) {
+      const id = `${prefix}${atlas.pages.length}`;
+      rename.set(p.id, id);
+      atlas.pages.push({ ...p, id, name: `atlas ${atlas.pages.length + 1}`, ...(key !== null ? { skin: key } : {}) });
+    }
+    for (const r of part.regions) atlas.regions.push({ ...r, page: rename.get(r.page)! });
+    if (part.white) atlas.white = { ...part.white, page: rename.get(part.white.page)! };
+  }
+  const out = atlas!;
+  if (!out.white) delete out.white;
+  out.perSkin = true;
+  return out;
+}
+
+/**
+ * Atlas per skin: which skin's own pages each image goes on. An image goes on a skin's pages when that skin is the
+ * only one using it; images the default skin uses, that several skins share, or that nothing uses stay shared (null).
+ */
+export function skinImageGroups(doc: Pick<OpenBoneDocument, "images" | "skeleton">): Map<Id, Id | null> {
+  const users = new Map<Id, Set<Id>>();
+  const defaultSkin = doc.skeleton.skins[0]?.id;
+  for (const skin of doc.skeleton.skins)
+    for (const atts of Object.values(skin.attachments))
+      for (const a of Object.values(atts))
+        for (const img of attachmentImages(a)) {
+          let set = users.get(img);
+          if (!set) users.set(img, (set = new Set()));
+          set.add(skin.id);
+        }
+  const out = new Map<Id, Id | null>();
+  for (const img of doc.images) {
+    const set = users.get(img.id);
+    const only = set?.size === 1 ? [...set][0] : null;
+    out.set(img.id, only && only !== defaultSkin ? only : null);
+  }
+  return out;
+}
+
+/** Images an attachment draws: a region's or mesh's image, a sequence's frames, a particles look image. */
+export function attachmentImages(a: Attachment): Id[] {
+  if (a.type === "region" || a.type === "mesh") return [a.image];
+  if (a.type === "sequence") return a.frames.map((f) => f.image);
+  if (a.type === "particles" && a.image) return [a.image];
+  return [];
+}
+
+/**
+ * The atlas pages a game needs to show these skins (names or ids; null or the default skin need only the shared
+ * pages): every shared page and the pages of the given skins. Without per-skin pages, that is every page.
+ */
+export function atlasPagesForSkins(doc: Pick<OpenBoneDocument, "atlas" | "skeleton">, skins: readonly (string | null)[]): AtlasPage[] {
+  const want = new Set<Id>();
+  for (const ref of skins) {
+    if (ref === null) continue;
+    const skin = doc.skeleton.skins.find((k) => k.id === ref || k.name === ref);
+    if (skin) want.add(skin.id);
+  }
+  return (doc.atlas?.pages ?? []).filter((p) => p.skin === undefined || want.has(p.skin));
 }
 
 /** The sampling / pixel-format metadata of layout options, leaving out defaults. */
@@ -523,7 +610,8 @@ export function layoutAtlasFit(images: AtlasImage[], opts: AtlasLayoutOptions & 
   const fitsOne = (scale: number) => {
     try {
       const a = layoutAtlas(images, { ...opts, scale });
-      return a.pages.length <= 1 ? a : null;
+      // Per skin: one page for each group.
+      return a.pages.length <= new Set(a.pages.map((p) => p.skin ?? "")).size ? a : null;
     } catch {
       return null;
     }
@@ -557,9 +645,10 @@ export function atlasRegion(doc: OpenBoneDocument, image: Id): { region: AtlasRe
   return region && page ? { region, page } : null;
 }
 
-/** Texture sources a loader needs: atlas pages plus images that are not packed (or still have their own src). */
-export function textureAssets(doc: OpenBoneDocument): AtlasPage[] {
-  return [...(doc.atlas?.pages ?? []), ...doc.images].filter((t) => t.src);
+/** Texture sources a loader needs: atlas pages (with `skins`: only the pages those skins need) plus images that are not packed (or still have their own src). */
+export function textureAssets(doc: OpenBoneDocument, skins?: readonly (string | null)[]): AtlasPage[] {
+  const pages = skins ? atlasPagesForSkins(doc, skins) : (doc.atlas?.pages ?? []);
+  return [...pages, ...doc.images].filter((t) => t.src);
 }
 
 // ---------- Whitespace stripping, polygon packing, premultiplied alpha ----------

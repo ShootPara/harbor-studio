@@ -10,7 +10,43 @@ import openbone.data.Model;
  * (docs/runtime-spec.md §2).
  */
 class DocumentLoader {
-	public static inline final FORMAT_VERSION = 1;
+	/** Highest document `version` this runtime reads. */
+	public static inline final FORMAT_VERSION = 2;
+
+	/**
+	 * Every feature a version 2 document may list in `requires` that this runtime plays (core/requirements.ts
+	 * KNOWN_FEATURES, same order). A file naming any other feature is refused.
+	 */
+	public static final KNOWN_FEATURES:Array<String> = [
+		"inverseClipping",
+		"vertexColors",
+		"skinKeys",
+		"attachmentFades",
+		"drawOrderFolders",
+		"boundingCircles",
+		"nestedSkeletons",
+	];
+
+	/**
+	 * Throw a clear error if a document tree needs a newer runtime: `version` above 2, or `requires` naming features
+	 * not in KNOWN_FEATURES (docs/runtime-spec.md §2 step 1). Returns the `requires` strings.
+	 */
+	public static function checkRequirements(m:JObject, runtime = "This OpenBone runtime"):Array<String> {
+		var version:Dynamic = m.get("version");
+		if (JsNum.isNum(version) && (version : Float) > FORMAT_VERSION)
+			throw runtime + " is too old for this file (format version " + JsNum.toString((version : Float)) + "; it reads up to " + FORMAT_VERSION
+				+ "). Update the OpenBone runtime.";
+		var req:Array<String> = [];
+		var r:Dynamic = m.get("requires");
+		if (Std.isOfType(r, Array))
+			for (x in (r : Array<Dynamic>))
+				if (Std.isOfType(x, String))
+					req.push(x);
+		var missing = [for (f in req) if (KNOWN_FEATURES.indexOf(f) < 0) f];
+		if (missing.length > 0)
+			throw runtime + " is too old for this file: it uses " + missing.join(", ") + ". Update the OpenBone runtime.";
+		return req;
+	}
 
 	/** Load from file bytes, whichever format they are in. */
 	public static function load(bytes:Bytes):OpenBoneDocument {
@@ -30,11 +66,11 @@ class DocumentLoader {
 		var m:JObject = tree;
 		if (m.get("format") != "openbone")
 			throw "Not an OpenBone document (missing format: \"openbone\")";
+		var requires = checkRequirements(m);
 		var version = num(m, "version", 1);
-		if (version > FORMAT_VERSION)
-			throw "Document version " + JsNum.toString(version) + " is newer than supported " + FORMAT_VERSION;
 		var d = new OpenBoneDocument();
 		d.version = Std.int(version);
+		d.requires = requires;
 		d.name = str(m, "name", "");
 		d.width = num(m, "width", 0);
 		d.height = num(m, "height", 0);
@@ -103,6 +139,7 @@ class DocumentLoader {
 			p.src = str(x, "src", "");
 			p.width = num(x, "width", 0);
 			p.height = num(x, "height", 0);
+			p.skin = str(x, "skin", null);
 			a.pages.push(p);
 		}
 		for (x in maps(m.get("regions"))) {
@@ -135,6 +172,7 @@ class DocumentLoader {
 		a.premultipliedAlpha = bool(m, "premultipliedAlpha", false);
 		a.stripWhitespace = bool(m, "stripWhitespace", false);
 		a.polygons = bool(m, "polygons", false);
+		a.perSkin = bool(m, "perSkin", false);
 		a.filterMin = str(m, "filterMin", null);
 		a.filterMag = str(m, "filterMag", null);
 		a.wrapX = str(m, "wrapX", null);
@@ -294,6 +332,22 @@ class DocumentLoader {
 			sk.sliders.push(s);
 		}
 		sk.referenceScale = optNum(m, "referenceScale");
+		for (x in maps(m.get("nested"))) {
+			var n = new NestedSkeletonData();
+			n.id = str(x, "id", "");
+			n.name = str(x, "name", "");
+			n.slot = str(x, "slot", "");
+			n.root = str(x, "root", "");
+			n.bones = strs(x.get("bones"));
+			n.slots = strs(x.get("slots"));
+			n.constraints = strs(x.get("constraints"));
+			n.animations = strs(x.get("animations"));
+			n.animation = str(x, "animation", null);
+			n.loop = bool(x, "loop", true);
+			n.speed = num(x, "speed", 1);
+			n.offset = num(x, "offset", 0);
+			sk.nested.push(n);
+		}
 	}
 
 	static function base(c:ConstraintData, x:JObject):Void {
@@ -379,6 +433,14 @@ class DocumentLoader {
 				var a = new BoundingBoxAttachment();
 				a.vertices = numsOr(x.get("vertices"));
 				a.weights = weights(x.get("weights"));
+				var c:Dynamic = x.get("circle");
+				if (Std.isOfType(c, JObject)) {
+					var cm:JObject = c;
+					a.circle = new BoundingCircleData();
+					a.circle.x = num(cm, "x", 0);
+					a.circle.y = num(cm, "y", 0);
+					a.circle.radius = num(cm, "radius", 0);
+				}
 				out = a;
 			case "point":
 				var a = new PointAttachment();
@@ -515,6 +577,9 @@ class DocumentLoader {
 			tl.id = str(t, "id", "");
 			tl.property = str(t, "property", "");
 			tl.attachment = str(t, "attachment", null);
+			// A draw order timeline with `slots` is a draw order folder (TS checks `"slots" in tl`).
+			if (tl.target == "drawOrder" && t.exists("slots"))
+				tl.slots = strs(t.get("slots"));
 			var keys = maps(t.get("keys"));
 			var forceStep = tl.target == "bone" && tl.property == "inherit";
 			for (k in keys) {
@@ -557,7 +622,8 @@ class DocumentLoader {
 		return a;
 	}
 
-	static function curve(c:Dynamic):Curve {
+	/** A curve from its JSON form: "linear", "stepped" or [x1, y1, x2, y2]. */
+	public static function curve(c:Dynamic):Curve {
 		if (c == "stepped")
 			return Curve.STEPPED;
 		if (Std.isOfType(c, Array)) {

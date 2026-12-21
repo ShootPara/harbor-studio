@@ -26,6 +26,8 @@ export interface OpenBoneAsset {
 
 export interface LoadOptions extends FetchOptions {
   resolveImageUrl?: (src: string) => string;
+  /** Atlas per skin: load only the pages these skins need (names or ids; null = the shared pages). Default: every page. */
+  skins?: readonly (string | null)[];
   /** Generate mipmaps (default true: smoother when the object is small or seen at an angle). */
   mipmaps?: boolean;
 }
@@ -61,7 +63,7 @@ export function prepareTexture<T extends THREE.Texture>(t: T, mipmaps = true, pr
 /** Load a .obone / .obonb document and its images (atlas pages when packed) as Three.js textures. */
 export async function loadOpenBone(src: OpenBoneSource, opts: LoadOptions = {}): Promise<OpenBoneAsset> {
   const { doc, baseUrl } = await loadDocument(src, opts);
-  const images = await loadTextures(doc, baseUrl, { resolveImageUrl: opts.resolveImageUrl });
+  const images = await loadTextures(doc, baseUrl, { resolveImageUrl: opts.resolveImageUrl, skins: opts.skins });
   const textures = new Map<string, THREE.Texture>();
   const pma = premultipliedTextures(doc);
   const sampling = textureSamplings(doc);

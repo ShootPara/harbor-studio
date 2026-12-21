@@ -141,7 +141,16 @@ defineOp({
     atlas: z
       .object({
         pages: z
-          .array(z.object({ id: z.string().min(1), name: z.string().default(""), src: z.string().min(1), width: z.number().int().positive(), height: z.number().int().positive() }))
+          .array(
+            z.object({
+              id: z.string().min(1),
+              name: z.string().default(""),
+              src: z.string().min(1),
+              width: z.number().int().positive(),
+              height: z.number().int().positive(),
+              skin: z.string().min(1).optional().describe("Atlas per skin: the page holds only images this skin uses"),
+            }),
+          )
           .min(1),
         regions: z.array(atlasRegionSchema),
         white: z.object({ page: z.string().min(1), x: px, y: px, width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
@@ -149,6 +158,7 @@ defineOp({
         scale: z.number().positive().max(1).optional().describe("Images were stored at this fraction of their size (informational)"),
         premultipliedAlpha: z.boolean().optional().describe("Page pixels are premultiplied (rgb × alpha); renderers then upload them as they are and blend with ONE, ONE_MINUS_SRC_ALPHA"),
         stripWhitespace: z.boolean().optional().describe("Regions were trimmed to their images' visible bounds (informational)"),
+        perSkin: z.boolean().optional().describe("Packed per skin: pages may carry a `skin` (informational)"),
         polygons: z.boolean().optional().describe("Regions carry outline polygons (informational)"),
         filterMin: z.enum(ATLAS_FILTERS as [AtlasFilter, ...AtlasFilter[]]).optional().describe("Texture minification filter for the pages (default linear); mipmap variants ask renderers for mipmaps"),
         filterMag: z.enum(ATLAS_FILTERS as [AtlasFilter, ...AtlasFilter[]]).optional().describe("Texture magnification filter (default linear; mipmap variants act as their texel filter)"),
@@ -199,7 +209,7 @@ defineOp({
     const missing = doc.images.filter((i) => !i.src && !seen.has(i.id));
     if (missing.length) throw new Error(`Images without a src need an atlas region: ${missing.map((i) => i.name).join(", ")}`);
     doc.atlas = {
-      pages: a.atlas.pages.map((p) => ({ ...p, name: p.name || p.id })),
+      pages: a.atlas.pages.map(({ skin, ...p }) => ({ ...p, name: p.name || p.id, ...(skin !== undefined ? { skin: get.skin(doc, skin).id } : {}) })),
       regions,
       ...(a.atlas.white ? { white: a.atlas.white } : {}),
       padding: a.atlas.padding,
@@ -207,6 +217,7 @@ defineOp({
       ...(a.atlas.premultipliedAlpha ? { premultipliedAlpha: true } : {}),
       ...(a.atlas.stripWhitespace ? { stripWhitespace: true } : {}),
       ...(a.atlas.polygons ? { polygons: true } : {}),
+      ...(a.atlas.perSkin ? { perSkin: true } : {}),
       ...atlasSampling(a.atlas),
     };
     // Image assets are shared between undo snapshots, so replace them instead of mutating.

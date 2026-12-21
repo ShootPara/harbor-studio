@@ -152,6 +152,31 @@ class OpenBoneBindings {
         int Function(ffi.Pointer<ob_bounds>, int, ffi.Pointer<ob_bounding_box>)
       >();
 
+  /// A bounding circle (its box has no vertices): writes world centre x, y and radius to `out` and returns 1; returns 0
+  /// for a polygon box (or a bad index, see ob_last_error).
+  int ob_bounds_box_circle(
+    ffi.Pointer<ob_bounds> bounds,
+    int index,
+    ffi.Pointer<ffi.Double> out,
+  ) {
+    return _ob_bounds_box_circle(bounds, index, out);
+  }
+
+  late final _ob_bounds_box_circlePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ob_bounds>,
+            ffi.Int,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ob_bounds_box_circle');
+  late final _ob_bounds_box_circle = _ob_bounds_box_circlePtr
+      .asFunction<
+        int Function(ffi.Pointer<ob_bounds>, int, ffi.Pointer<ffi.Double>)
+      >();
+
   /// Index of the first box containing the point (even-odd rule), or -1.
   int ob_bounds_contains_point(
     ffi.Pointer<ob_bounds> bounds,
@@ -410,6 +435,69 @@ class OpenBoneBindings {
       .asFunction<
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ob_document>, int)
       >();
+
+  /// Atlas per skin: the skin id of atlas page `index` (pages come first in ob_document_texture's order), or NULL for a
+  /// shared page (or when `index` is not a page). A page with a skin holds only images that skin uses.
+  ffi.Pointer<ffi.Char> ob_document_atlas_page_skin(
+    ffi.Pointer<ob_document> doc,
+    int index,
+  ) {
+    return _ob_document_atlas_page_skin(doc, index);
+  }
+
+  late final _ob_document_atlas_page_skinPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ob_document>, ffi.Int)
+        >
+      >('ob_document_atlas_page_skin');
+  late final _ob_document_atlas_page_skin = _ob_document_atlas_page_skinPtr
+      .asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ob_document>, int)
+      >();
+
+  /// The atlas pages a game needs to show these skins (names or ids; NULL entries, unknown names and the default skin add
+  /// nothing): every shared page and the pages of the given skins, in file order. Writes up to `capacity` texture indices
+  /// (ob_document_texture) to `out` (may be NULL) and returns the full count, or -1 on bad arguments.
+  int ob_document_atlas_pages_for_skins(
+    ffi.Pointer<ob_document> doc,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> skins,
+    int skin_count,
+    ffi.Pointer<ffi.Int> out,
+    int capacity,
+  ) {
+    return _ob_document_atlas_pages_for_skins(
+      doc,
+      skins,
+      skin_count,
+      out,
+      capacity,
+    );
+  }
+
+  late final _ob_document_atlas_pages_for_skinsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ob_document>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            ffi.Int,
+            ffi.Pointer<ffi.Int>,
+            ffi.Int,
+          )
+        >
+      >('ob_document_atlas_pages_for_skins');
+  late final _ob_document_atlas_pages_for_skins =
+      _ob_document_atlas_pages_for_skinsPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ob_document>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+              int,
+              ffi.Pointer<ffi.Int>,
+              int,
+            )
+          >();
 
   int ob_document_audio_asset(
     ffi.Pointer<ob_document> doc,
@@ -961,6 +1049,22 @@ class OpenBoneBindings {
   late final _ob_instance_clip_count = _ob_instance_clip_countPtr
       .asFunction<int Function(ffi.Pointer<ob_instance>)>();
 
+  /// A new instance of the same document at exactly the same point of its playback (same flags; callbacks are not copied).
+  ffi.Pointer<ob_instance> ob_instance_clone(ffi.Pointer<ob_instance> inst) {
+    return _ob_instance_clone(inst);
+  }
+
+  late final _ob_instance_clonePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ob_instance> Function(ffi.Pointer<ob_instance>)
+        >
+      >('ob_instance_clone');
+  late final _ob_instance_clone = _ob_instance_clonePtr
+      .asFunction<
+        ffi.Pointer<ob_instance> Function(ffi.Pointer<ob_instance>)
+      >();
+
   /// ---------- Instances ----------
   ffi.Pointer<ob_instance> ob_instance_create(
     ffi.Pointer<ob_document> doc,
@@ -1097,6 +1201,34 @@ class OpenBoneBindings {
         )
       >();
 
+  /// The nested skeleton's clock in seconds.
+  int ob_instance_get_nested_time(
+    ffi.Pointer<ob_instance> inst,
+    ffi.Pointer<ffi.Char> nested,
+    ffi.Pointer<ffi.Double> out,
+  ) {
+    return _ob_instance_get_nested_time(inst, nested, out);
+  }
+
+  late final _ob_instance_get_nested_timePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ob_instance>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('ob_instance_get_nested_time');
+  late final _ob_instance_get_nested_time = _ob_instance_get_nested_timePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ob_instance>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Double>,
+        )
+      >();
+
   /// Number of state-machine layers, and the active state of one ("exit", a state name, or NULL).
   int ob_instance_layer_count(ffi.Pointer<ob_instance> inst) {
     return _ob_instance_layer_count(inst);
@@ -1194,6 +1326,42 @@ class OpenBoneBindings {
           double,
         )
       >();
+
+  /// Put back a playback state (from any runtime, for the same document) and pose the skeleton from it, without advancing.
+  /// A state machine snapshot starts that machine (its scripts start again); an animation snapshot stops any state
+  /// machine. No sounds are started. Returns 1, or 0 with ob_last_error() ("Not an OpenBone playback state", or
+  /// "... needs a newer runtime").
+  int ob_instance_restore_state(
+    ffi.Pointer<ob_instance> inst,
+    ffi.Pointer<ffi.Char> json,
+  ) {
+    return _ob_instance_restore_state(inst, json);
+  }
+
+  late final _ob_instance_restore_statePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(ffi.Pointer<ob_instance>, ffi.Pointer<ffi.Char>)
+        >
+      >('ob_instance_restore_state');
+  late final _ob_instance_restore_state = _ob_instance_restore_statePtr
+      .asFunction<
+        int Function(ffi.Pointer<ob_instance>, ffi.Pointer<ffi.Char>)
+      >();
+
+  /// The playback state as JSON (valid until the next call on this instance), or NULL on failure.
+  ffi.Pointer<ffi.Char> ob_instance_save_state(ffi.Pointer<ob_instance> inst) {
+    return _ob_instance_save_state(inst);
+  }
+
+  late final _ob_instance_save_statePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ob_instance>)
+        >
+      >('ob_instance_save_state');
+  late final _ob_instance_save_state = _ob_instance_save_statePtr
+      .asFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ob_instance>)>();
 
   void ob_instance_set_audio_callback(
     ffi.Pointer<ob_instance> inst,
@@ -1325,6 +1493,62 @@ class OpenBoneBindings {
           ob_log_fn,
           ffi.Pointer<ffi.Void>,
         )
+      >();
+
+  /// Play another of the nested skeleton's animations (id, full name, or the name without the `nested/` prefix), or NULL
+  /// to hold its setup pose. With `restart` non-zero its clock goes back to 0.
+  int ob_instance_set_nested_animation(
+    ffi.Pointer<ob_instance> inst,
+    ffi.Pointer<ffi.Char> nested,
+    ffi.Pointer<ffi.Char> animation,
+    int restart,
+  ) {
+    return _ob_instance_set_nested_animation(inst, nested, animation, restart);
+  }
+
+  late final _ob_instance_set_nested_animationPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ob_instance>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int,
+          )
+        >
+      >('ob_instance_set_nested_animation');
+  late final _ob_instance_set_nested_animation =
+      _ob_instance_set_nested_animationPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ob_instance>,
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Char>,
+              int,
+            )
+          >();
+
+  int ob_instance_set_nested_time(
+    ffi.Pointer<ob_instance> inst,
+    ffi.Pointer<ffi.Char> nested,
+    double time,
+  ) {
+    return _ob_instance_set_nested_time(inst, nested, time);
+  }
+
+  late final _ob_instance_set_nested_timePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ob_instance>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Double,
+          )
+        >
+      >('ob_instance_set_nested_time');
+  late final _ob_instance_set_nested_time = _ob_instance_set_nested_timePtr
+      .asFunction<
+        int Function(ffi.Pointer<ob_instance>, ffi.Pointer<ffi.Char>, double)
       >();
 
   int ob_instance_set_number(

@@ -3,6 +3,7 @@ package openbone;
 import haxe.io.Bytes;
 import openbone.AnimationState;
 import openbone.AudioDirector;
+import openbone.Json;
 import openbone.ScriptHost;
 import openbone.StateMachineInstance;
 import openbone.data.DocumentLoader;
@@ -141,6 +142,69 @@ class OpenBoneInstance {
 		animationState.apply();
 		skeleton.update(dt);
 		skeleton.updateWorldTransform();
+	}
+
+	// ---------------- Playback state ----------------
+
+	/**
+	 * A snapshot of the playback (docs/runtime-spec.md §13): the animation tracks or the state machine, physics,
+	 * particles, skin and placement, as a JSON object (`Json.stringify` it, or use `saveStateJson`). `restoreState` puts
+	 * it back, here or in an instance of the same document in any runtime, and advancing from there gives the same frames.
+	 */
+	public function saveState():JObject {
+		var o = new JObject();
+		o.set("format", PlaybackState.FORMAT);
+		o.set("version", 1);
+		o.set("skeleton", skeleton.saveState());
+		if (stateMachine != null)
+			o.set("stateMachine", stateMachine.saveState());
+		else
+			o.set("animationState", animationState.saveState());
+		return o;
+	}
+
+	/** `saveState()` as JSON text. */
+	public function saveStateJson():String {
+		return Json.stringify(saveState());
+	}
+
+	/**
+	 * Put back a snapshot from `saveState` (a `JObject`, or its JSON text) and pose the skeleton from it. A state
+	 * machine snapshot starts that machine (its scripts start again); an animation snapshot stops any state machine.
+	 * Sounds are left to the host. Throws "Not an OpenBone playback state" or "... needs a newer runtime".
+	 */
+	public function restoreState(state:Dynamic):Void {
+		var st = PlaybackState.toObject(state);
+		PlaybackState.check(st);
+		var sk:JObject = st.get("skeleton");
+		var machine:Dynamic = st.get("stateMachine");
+		if (Std.isOfType(machine, JObject)) {
+			var id = PlaybackState.getStr(machine, "id");
+			var sm = stateMachine != null && stateMachine.data.id == id ? stateMachine : useStateMachine(id != null ? id : "");
+			skeleton.restoreState(sk);
+			sm.restoreState(machine);
+			return;
+		}
+		if (stateMachine != null) {
+			stateMachine.dispose();
+			stateMachine = null;
+		}
+		skeleton.restoreState(sk);
+		var anims:Dynamic = st.get("animationState");
+		if (Std.isOfType(anims, JObject))
+			animationState.restoreState(anims);
+		else
+			animationState.clearTracks();
+		skeleton.setToSetupPose();
+		animationState.apply();
+		skeleton.updateWorldTransform();
+	}
+
+	/** A second instance of the same document (same script host) at exactly the same point of its playback. Listeners aren't copied. */
+	public function clone():OpenBoneInstance {
+		var copy = new OpenBoneInstance(doc, scriptHost);
+		copy.restoreState(saveState());
+		return copy;
 	}
 
 	/** A bus id for a name or id, "" for the master (null, "" or "master"); null when there is no such bus. */

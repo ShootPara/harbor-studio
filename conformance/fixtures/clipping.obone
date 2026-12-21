@@ -1,6 +1,6 @@
 {
   "format": "openbone",
-  "version": 1,
+  "version": 2,
   "name": "clipping",
   "width": 400,
   "height": 400,
@@ -332,5 +332,8 @@
     }
   ],
   "stateMachines": [],
-  "scripts": []
+  "scripts": [],
+  "requires": [
+    "inverseClipping"
+  ]
 }

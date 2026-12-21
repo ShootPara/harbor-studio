@@ -237,6 +237,16 @@ void OpenBoneSprite::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_state_machine"), &OpenBoneSprite::get_state_machine);
   ClassDB::bind_method(D_METHOD("set_skin", "name"), &OpenBoneSprite::set_skin);
   ClassDB::bind_method(D_METHOD("get_skin"), &OpenBoneSprite::get_skin);
+  ClassDB::bind_method(D_METHOD("set_root_motion", "enabled"), &OpenBoneSprite::set_root_motion);
+  ClassDB::bind_method(D_METHOD("get_root_motion"), &OpenBoneSprite::get_root_motion);
+  ClassDB::bind_method(D_METHOD("set_root_motion_bone", "bone"), &OpenBoneSprite::set_root_motion_bone);
+  ClassDB::bind_method(D_METHOD("get_root_motion_bone"), &OpenBoneSprite::get_root_motion_bone);
+  ClassDB::bind_method(D_METHOD("set_root_motion_x", "enabled"), &OpenBoneSprite::set_root_motion_x);
+  ClassDB::bind_method(D_METHOD("get_root_motion_x"), &OpenBoneSprite::get_root_motion_x);
+  ClassDB::bind_method(D_METHOD("set_root_motion_y", "enabled"), &OpenBoneSprite::set_root_motion_y);
+  ClassDB::bind_method(D_METHOD("get_root_motion_y"), &OpenBoneSprite::get_root_motion_y);
+  ClassDB::bind_method(D_METHOD("set_root_motion_moves_node", "enabled"), &OpenBoneSprite::set_root_motion_moves_node);
+  ClassDB::bind_method(D_METHOD("get_root_motion_moves_node"), &OpenBoneSprite::get_root_motion_moves_node);
   ClassDB::bind_method(D_METHOD("set_looping", "loop"), &OpenBoneSprite::set_looping);
   ClassDB::bind_method(D_METHOD("get_looping"), &OpenBoneSprite::get_looping);
   ClassDB::bind_method(D_METHOD("set_playing", "playing"), &OpenBoneSprite::set_playing);
@@ -286,6 +296,13 @@ void OpenBoneSprite::_bind_methods() {
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "handle_input"), "set_handle_input", "get_handle_input");
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "audio_enabled"), "set_audio_enabled", "get_audio_enabled");
   ADD_PROPERTY(PropertyInfo(Variant::STRING, "audio_bus"), "set_audio_bus", "get_audio_bus");
+  ADD_GROUP("Root motion", "root_motion");
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_motion"), "set_root_motion", "get_root_motion");
+  ADD_PROPERTY(PropertyInfo(Variant::STRING, "root_motion_bone"), "set_root_motion_bone", "get_root_motion_bone");
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_motion_x"), "set_root_motion_x", "get_root_motion_x");
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_motion_y"), "set_root_motion_y", "get_root_motion_y");
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_motion_moves_node"), "set_root_motion_moves_node", "get_root_motion_moves_node");
+  ADD_SIGNAL(MethodInfo("root_motion_moved", PropertyInfo(Variant::VECTOR2, "delta")));
 
   ADD_SIGNAL(MethodInfo("animation_event", PropertyInfo(Variant::STRING, "name"), PropertyInfo(Variant::FLOAT, "time"), PropertyInfo(Variant::INT, "int_value"),
                         PropertyInfo(Variant::FLOAT, "float_value"), PropertyInfo(Variant::STRING, "string_value")));
@@ -378,8 +395,51 @@ bool OpenBoneSprite::load(const String& path_ref) {
   return true;
 }
 
+void OpenBoneSprite::set_root_motion(bool v) {
+  root_motion = v;
+  set_up_root_motion();
+}
+void OpenBoneSprite::set_root_motion_bone(const String& v) {
+  root_motion_bone = v;
+  set_up_root_motion();
+}
+void OpenBoneSprite::set_root_motion_x(bool v) {
+  root_motion_x = v;
+  if (instance && instance->skeleton->rootMotion) instance->skeleton->rootMotion->takeX = v;
+}
+void OpenBoneSprite::set_root_motion_y(bool v) {
+  root_motion_y = v;
+  if (instance && instance->skeleton->rootMotion) instance->skeleton->rootMotion->takeY = v;
+}
+
+void OpenBoneSprite::set_up_root_motion() {
+  if (!instance) return;
+  instance->skeleton->rootMotion = nullptr;
+  if (!root_motion) return;
+  try {
+    auto rm = std::make_shared<ob::RootMotion>(*instance->skeleton, U(root_motion_bone));
+    rm->takeX = root_motion_x;
+    rm->takeY = root_motion_y;
+    instance->skeleton->rootMotion = rm;
+  } catch (const std::exception& e) {
+    UtilityFunctions::push_warning("OpenBone root motion: ", e.what());
+  }
+}
+
+/** Move the node by the frame's root motion (skeleton space is y up, the node's local space y down). */
+void OpenBoneSprite::apply_root_motion() {
+  const auto& rm = instance->skeleton->rootMotion;
+  if (!rm) return;
+  const auto [dx, dy] = rm->takeInSkeleton(*instance->skeleton);
+  if (dx == 0 && dy == 0) return;
+  const Vector2 delta = get_global_transform().basis_xform(Vector2((real_t)dx, (real_t)-dy));
+  if (root_motion_moves_node) set_global_position(get_global_position() + delta);
+  emit_signal("root_motion_moved", delta);
+}
+
 void OpenBoneSprite::start() {
   if (!instance) return;
+  set_up_root_motion();
   if (!skin.is_empty()) instance->skeleton->setSkin(U(skin));
   try {
     if (!state_machine.is_empty()) instance->useStateMachine(U(state_machine));
@@ -388,6 +448,7 @@ void OpenBoneSprite::start() {
     UtilityFunctions::push_error("OpenBone: ", e.what());
   }
   instance->advance(0);
+  if (instance->skeleton->rootMotion) instance->skeleton->rootMotion->reset();
   dirty = true;
   queue_redraw();
 }
@@ -497,6 +558,7 @@ void OpenBoneSprite::_unhandled_input(const Ref<InputEvent>& event) {
 void OpenBoneSprite::advance(double delta) {
   if (!instance) return;
   instance->advance(delta);
+  apply_root_motion();
   dirty = true;
   queue_redraw();
   redraw();
@@ -506,6 +568,7 @@ void OpenBoneSprite::_process(double delta) {
   if (!instance) return;
   if (playing && !Engine::get_singleton()->is_editor_hint()) {
     instance->advance(delta * speed);
+    apply_root_motion();
     dirty = true;
   }
   if (dirty) redraw();

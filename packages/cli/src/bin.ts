@@ -25,6 +25,7 @@ Usage:
                --pack (json/obonb/web: embed an atlas)
                --embed (obone/json/obonb: put every image and sound inside the file, so it opens on its own)
                --no-audio (avi/mov/mp4/webm: leave the sound out)  --quality 0.85 (mp4/webm)
+               --motion-blur 8 (images and video: renders averaged per frame)  --shutter 0.5 (of a frame)
       mp4 and webm, and MP3/OGG sound in videos, use ffmpeg from the PATH (or OPENBONE_FFMPEG)
       atlas packing (atlas, and --pack):
                --padding 2  --max-size 2048 (or --max-width / --max-height)  --min-width 0 --min-height 0
@@ -38,7 +39,7 @@ Usage:
                  mipmapLinearNearest | mipmapNearestLinear | mipmapLinearLinear)
                --wrap-x clamp --wrap-y clamp (clamp | repeat | mirroredRepeat)
                --pixel-format RGBA8888 (RGBA8888 | RGB888 | RGBA4444 | RGB565 | Alpha)
-               --page-format png|jpeg  --jpeg-quality 90  --resample bilinear|bicubic|nearest  --debug
+               --page-format png|jpeg  --jpeg-quality 90  --resample bilinear|bicubic|nearest  --debug  --per-skin
   openbone import   <skeleton.json> [--out hero.obone] [--atlas file.atlas] [--images dir] [--armature name] [--force]
       skeleton JSON in the 3.8–4.2 layout with its .atlas (or a folder of images), or a DragonBones 5.x _ske.json
       with its _tex.json and _tex.png; images are embedded. Default --out: <name>.obone next to the JSON.
@@ -76,7 +77,7 @@ async function session(): Promise<ProjectSession> {
 const SWITCHES = new Set([
   "bones", "bounding-boxes", "transparent", "sequence", "single-file", "binary", "pack", "embed", "no-audio", "no-pot", "rotate", "strip-whitespace", "polygons", "premultiplied", "no-minify", "no-clip",
   "force", "no-ik", "dry-run",
-  "square", "multiple-of-4", "no-alias", "keep-blank", "no-edge-padding", "no-duplicate-padding", "bleed", "no-bleed", "debug",
+  "square", "multiple-of-4", "no-alias", "keep-blank", "no-edge-padding", "no-duplicate-padding", "bleed", "no-bleed", "debug", "per-skin",
 ]);
 
 /** `--name value` that must be one of `allowed` (undefined when absent). */
@@ -123,6 +124,7 @@ function atlasSettings(): AtlasSettings {
     jpegQuality: num("jpeg-quality"),
     resample: choice("resample", ["bilinear", "bicubic", "nearest"] as const),
     debug: flag("debug"),
+    perSkin: flag("per-skin"),
   };
 }
 
@@ -192,6 +194,7 @@ async function exportCommand() {
           embed: flag("embed"),
           audio: !flag("no-audio"),
           quality: num("quality"),
+          ...(num("motion-blur") !== undefined ? { motionBlur: { samples: num("motion-blur"), shutter: num("shutter") } } : {}),
           atlas,
         },
         host,

@@ -111,6 +111,22 @@ class OpenBoneDocument implements Finalizable {
   }
 
   /// Creates a playable instance. With [scripts], document scripts run in the embedded QuickJS sandbox.
+  /// Atlas per skin: the atlas pages a game needs to show these skins (names or ids; null, unknown names and the
+  /// default skin add nothing): every shared page and the given skins' pages, in file order.
+  List<OpenBoneTexture> atlasPagesForSkins(List<String?> skins) => using((arena) {
+        final refs = arena<Pointer<Char>>(skins.isEmpty ? 1 : skins.length);
+        for (var i = 0; i < skins.length; i++) {
+          final s = skins[i];
+          refs[i] = s == null ? nullptr : s.toNativeUtf8(allocator: arena).cast();
+        }
+        final b = OpenBoneNative.bindings;
+        final n = b.ob_document_atlas_pages_for_skins(handle, refs, skins.length, nullptr, 0);
+        if (n <= 0) return <OpenBoneTexture>[];
+        final out = arena<Int>(n);
+        b.ob_document_atlas_pages_for_skins(handle, refs, skins.length, out, n);
+        return [for (var i = 0; i < n; i++) if (out[i] < textures.length) textures[out[i]]];
+      });
+
   OpenBoneInstance createInstance({bool scripts = true}) => OpenBoneInstance(this, scripts: scripts);
 
   /// Artboard coordinates (y down, origin top-left) to skeleton space (y up).
@@ -183,6 +199,7 @@ class OpenBoneDocument implements Finalizable {
               isAtlasPage: tex.ref.is_atlas_page != 0,
               premultipliedAlpha: tex.ref.premultiplied_alpha != 0,
               sampling: sampling(i),
+              skin: b.ob_document_atlas_page_skin(_ptr, i).dartOrNull,
             ),
       ];
 

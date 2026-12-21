@@ -105,18 +105,40 @@ public final class ConformanceRunner {
           errors.add(String.valueOf(e));
         }
       });
+    } else if (kind.equals("restore")) {
+      // No skin, no play: everything comes from the snapshot.
+      if (c.get("actions") != null) for (Object a : (List<Object>) c.get("actions")) actions.add((Map<String, Object>) a);
     } else {
       inst.skeleton.setSkin((String) c.get("skin"));
       if (kind.equals("animation")) inst.play((String) c.get("animation"), true);
+      else if (!kind.equals("setup")) throw new AssertionError(file + " " + name + ": unknown case kind " + kind);
     }
     Recorder rec = new Recorder();
     inst.addListener(rec);
     int si = 0;
-    inst.advance(0);
-    compare(name, 0, inst, rec, (Map<String, Object>) samples.get(si++));
-    for (int i = 1; i <= steps; i++) {
+    int first = 1;
+    if (kind.equals("restore")) {
+      // Put back the reference's snapshot (saved at `at`) and sample right away, with no advance.
+      inst.restoreState((Map<String, Object>) c.get("state"));
+      machine = inst.stateMachine;
+      if (machine != null)
+        machine.addListener(new StateMachineInstance.EventListener() {
+          @Override
+          public void error(Throwable e) {
+            errors.add(String.valueOf(e));
+          }
+        });
+      int mid = (int) Math.round(((Number) c.get("at")).doubleValue() / DT);
+      compare(name, mid * DT, inst, rec, (Map<String, Object>) samples.get(si++));
+      first = mid + 1;
+    } else {
+      inst.advance(0);
+      compare(name, 0, inst, rec, (Map<String, Object>) samples.get(si++));
+    }
+    for (int i = first; i <= steps; i++) {
       double t = (i - 1) * DT;
       for (Map<String, Object> a : actions) {
+        if (machine == null) break;
         if (Math.abs(((Number) a.get("t")).doubleValue() - t) > DT / 2) continue;
         if (a.containsKey("fire")) machine.fire((String) a.get("fire"));
         else if (a.containsKey("input")) machine.setInput((String) a.get("input"), a.get("value"));
@@ -290,6 +312,10 @@ public final class ConformanceRunner {
       eq(w + " slot", x.slot.data.name, e.get("slot"));
       eq(w + " attachment", x.attachment, e.get("attachment"));
       nums(w + " vertices", x.vertices, (List<Object>) e.get("vertices"), TOL_VERT, -1);
+      // Circle boxes carry `circle: [cx, cy, r]`; polygon boxes have none.
+      if (e.containsKey("circle") != (x.circle != null))
+        throw new AssertionError(w + " circle presence: got " + (x.circle != null) + " expected " + e.containsKey("circle"));
+      if (x.circle != null) nums(w + " circle", x.circle, (List<Object>) e.get("circle"), TOL_VERT, -1);
     }
     Object ea = exp.get("aabb");
     if (ea == null) {

@@ -2,7 +2,9 @@ package com.openbone.runtime;
 
 import com.openbone.runtime.data.ParticlesAttachment;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Simulation state of one particles attachment on one slot (runtime/particles.ts). Advanced in fixed steps; the result
@@ -22,6 +24,16 @@ public final class ParticleEmitter {
 
     public Rng(int seed) {
       s = seed;
+    }
+
+    /** The generator's 32-bit state as an unsigned value (0..2^32-1), to save and restore the sequence. */
+    public long state() {
+      return s & 0xffffffffL;
+    }
+
+    /** Set the 32-bit state (taken modulo 2^32, like JavaScript's {@code >>> 0}). */
+    public void setState(long v) {
+      s = (int) v;
     }
 
     public double next() {
@@ -96,6 +108,55 @@ public final class ParticleEmitter {
     double m = t % 4294967296.0;
     if (m < 0) m += 4294967296.0;
     return (int) (long) m;
+  }
+
+  /** A snapshot of the simulation (playback state, spec §13); {@code attachment} is the name the slot shows it under. */
+  Map<String, Object> saveState(String attachment) {
+    Map<String, Object> o = new LinkedHashMap<>();
+    o.put("attachment", attachment);
+    o.put("cycle", cycle);
+    o.put("steps", steps);
+    o.put("pending", pending);
+    o.put("acc", acc);
+    o.put("wasEmitting", wasEmitting);
+    o.put("rng", rng.state());
+    o.put("lastX", Double.isNaN(lastX) ? null : (Object) lastX);
+    o.put("lastY", Double.isNaN(lastY) ? null : (Object) lastY);
+    List<Object> ps = new ArrayList<>(particles.size());
+    for (Particle p : particles) ps.add(new double[] {p.x, p.y, p.vx, p.vy, p.age, p.life, p.size0, p.size1, p.rot0, p.rot1, p.spin});
+    o.put("particles", ps);
+    return o;
+  }
+
+  /** Put back a snapshot from {@link #saveState}. */
+  void restoreState(Map<String, Object> st) {
+    cycle = PlaybackState.num(st, "cycle", 0);
+    steps = (int) PlaybackState.num(st, "steps", 0);
+    pending = PlaybackState.num(st, "pending", 0);
+    acc = PlaybackState.num(st, "acc", 0);
+    wasEmitting = PlaybackState.bool(st, "wasEmitting");
+    rng.setState(PlaybackState.uint32(PlaybackState.num(st, "rng", 0)));
+    lastX = PlaybackState.num(st, "lastX", Double.NaN);
+    lastY = PlaybackState.num(st, "lastY", Double.NaN);
+    particles.clear();
+    for (Object q : PlaybackState.list(st.get("particles"))) {
+      List<Object> a = PlaybackState.list(q);
+      Particle p = new Particle();
+      if (a.size() >= 11) {
+        p.x = PlaybackState.num(a.get(0));
+        p.y = PlaybackState.num(a.get(1));
+        p.vx = PlaybackState.num(a.get(2));
+        p.vy = PlaybackState.num(a.get(3));
+        p.age = PlaybackState.num(a.get(4));
+        p.life = PlaybackState.num(a.get(5));
+        p.size0 = PlaybackState.num(a.get(6));
+        p.size1 = PlaybackState.num(a.get(7));
+        p.rot0 = PlaybackState.num(a.get(8));
+        p.rot1 = PlaybackState.num(a.get(9));
+        p.spin = PlaybackState.num(a.get(10));
+      }
+      particles.add(p);
+    }
   }
 
   public int alive() {

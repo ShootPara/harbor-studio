@@ -1,4 +1,5 @@
 export { type Frame, crc32, zlibDeflate } from "./bytes.ts";
+export { type MotionBlur, FrameAccumulator, blendFrames, motionBlurOffsets, motionBlurSettings } from "./motion-blur.ts";
 export { createZip } from "./zip.ts";
 export { encodePng, encodeApng } from "./png.ts";
 export { encodeGif } from "./gif.ts";

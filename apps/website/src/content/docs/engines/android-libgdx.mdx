@@ -20,6 +20,7 @@ dependencies {
     implementation("io.openbone:openbone-runtime:0.4.21")
     implementation("io.openbone:openbone-scripting:0.4.21")   // document scripts
     implementation("io.openbone:openbone-android:0.4.21")     // OpenBoneView
+    implementation("io.openbone:openbone-compose:0.4.21")     // Jetpack Compose
     // or: implementation("io.openbone:openbone-gdx:0.4.21") // libGDX renderer and sound
 }
 ```
@@ -46,6 +47,20 @@ Put the exported `.obone` or `.obonb` file and its images in your app's assets (
     view.fit = OpenBoneView.Fit.CONTAIN
     ```
     Touch and hover reach the state machine's pointer listeners. `release()` stops sounds and scripts.
+  </TabItem>
+  <TabItem label="Jetpack Compose">
+    ```kotlin
+    val knight = rememberOpenBoneState()
+    OpenBone(
+      bytes = remember { assets.open("knight/knight.obone").readBytes() },
+      images = ImageSource.assets(assets, "knight"),
+      stateMachine = "knight",
+      inputs = mapOf("walk" to walking),
+      state = knight,
+      modifier = Modifier.fillMaxWidth().height(240.dp),
+    )
+    Button(onClick = { knight.fire("attack") }) { Text("Attack") }
+    ```
   </TabItem>
   <TabItem label="libGDX">
     ```java

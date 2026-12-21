@@ -88,6 +88,8 @@ new OpenBoneInstance(doc: OpenBoneDocument, options?: { scriptHost?: ScriptHost 
 | `artboardToSkeleton(px, py)` | Convert artboard pixels (y-down, top-left origin) to skeleton space (y-up) |
 | `drawList()` | The `DrawItem[]` for the current pose |
 | `on(type, fn)` | Subscribe to `"event"`, `"stateChange"` or `"audio"`; returns an unsubscribe function |
+| `saveState()` / `restoreState(state)` | The whole playback as plain JSON, and putting it back (here or in any other runtime); the following frames match exactly |
+| `clone()` | A new instance of the same document at the same point of its playback |
 | `dispose()` | Stop every sound and release the state machine's scripts |
 | `skeleton`, `animationState`, `stateMachine`, `doc` | The parts it drives |
 
@@ -97,6 +99,18 @@ Call `advance(dt)` once per frame with the elapsed seconds. Each frame the runti
 the animation tracks or state-machine layers, then script overrides and input bindings, solves bones and constraints,
 and builds the draw list. Physics constraints and particles run at fixed steps inside `advance`, so the same
 sequence of `dt` values always gives the same result.
+
+### Saving and restoring playback
+
+```ts
+const saved = JSON.stringify(inst.saveState()); // tracks or state machine, physics, particles, skin, placement
+// later, or in another process, another runtime:
+const again = new OpenBoneInstance(doc);
+again.restoreState(JSON.parse(saved)); // posed at once; advance(dt) carries on exactly where it was
+```
+
+Scripts start again on restore (their `onStart` runs; their own variables are not saved) and no sounds are started.
+The format is in the runtime spec, §13.
 
 ### Animations and mixing
 

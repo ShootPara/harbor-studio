@@ -19,7 +19,7 @@ namespace OpenBone
     /// Runs a state machine over a skeleton: inputs, layered states with cross-fades, pointer listeners, events,
     /// bindings and scripts (runtime/state-machine.ts, docs/runtime-spec.md §9).
     /// </summary>
-    public sealed class StateMachineInstance
+    public sealed partial class StateMachineInstance
     {
         const double OnCompleteMix = 0.1;
         static long _stateCounter;
@@ -513,24 +513,31 @@ namespace OpenBone
                 StateSounds(state, "enter", inst.Uid);
                 if (state.Emitters != null) foreach (var e in state.Emitters) SetEmitter(e.Slot, e.Emitting);
                 if (state.Inputs != null) foreach (var x in state.Inputs) if (FindInput(x.Input) != null) SetInput(x.Input, x.Value);
-                if (state.Scripts != null)
-                    foreach (var id in state.Scripts)
-                    {
-                        var s = Doc.ScriptById(id);
-                        if (s == null || _opts.ScriptHost == null) continue;
-                        try
-                        {
-                            var h = _opts.ScriptHost.Load(s, Api);
-                            inst.Scripts.Add(h);
-                            SafeCall(h, "onStart");
-                        }
-                        catch (Exception e)
-                        {
-                            Error?.Invoke(e);
-                        }
-                    }
+                StartStateScripts(inst);
             }
             StateChanged?.Invoke(new StateChange { Layer = l.Data.Name, From = prev?.Data.Name, To = state.Name });
+        }
+
+        /// <summary>Load a state's scripts and run their <c>onStart</c> (on entering the state, and on restore).</summary>
+        void StartStateScripts(StateInstance inst)
+        {
+            var state = inst.Data;
+            if (state.Scripts == null) return;
+            foreach (var id in state.Scripts)
+            {
+                var s = Doc.ScriptById(id);
+                if (s == null || _opts.ScriptHost == null) continue;
+                try
+                {
+                    var h = _opts.ScriptHost.Load(s, Api);
+                    inst.Scripts.Add(h);
+                    SafeCall(h, "onStart");
+                }
+                catch (Exception e)
+                {
+                    Error?.Invoke(e);
+                }
+            }
         }
 
         static void DisposeQuietly(IScriptHandle h)
@@ -728,12 +735,17 @@ namespace OpenBone
             if (d.Type == "animation")
             {
                 var anim = Anim(d.Animation);
+                double w = alpha * (chain?.Weight ?? 1);
+                Skeleton.RootMotion?.Record(anim, s.PrevTime, s.Time, d.Loop, w);
                 if (anim != null) Animations.Apply(Skeleton, anim, Animations.LocalTime(anim, s.Time, d.Loop), alpha, chain);
             }
             else if (d.Type == "blend1d")
             {
                 var pair = BlendPair(d);
                 if (pair == null) return;
+                double w = alpha * (chain?.Weight ?? 1);
+                Skeleton.RootMotion?.Record(pair.Lo, s.PrevTime, s.Time, d.Loop, w);
+                if (pair.Hi != pair.Lo && pair.T > 0) Skeleton.RootMotion?.Record(pair.Hi, s.PrevTime, s.Time, d.Loop, w * pair.T);
                 if (pair.Lo != null) Animations.Apply(Skeleton, pair.Lo, Animations.LocalTime(pair.Lo, s.Time, d.Loop), alpha, chain);
                 if (pair.Hi != null && pair.Hi != pair.Lo && pair.T > 0)
                     Animations.Apply(Skeleton, pair.Hi, Animations.LocalTime(pair.Hi, s.Time, d.Loop), alpha * pair.T, chain);
@@ -820,6 +832,21 @@ namespace OpenBone
                 }
             }
 
+            Pose(dt);
+
+            var evs = _pendingEvents;
+            _pendingEvents = new List<FiredEvent>();
+            foreach (var e in evs)
+            {
+                Event?.Invoke(e);
+                foreach (var h in _scripts.ToArray()) SafeCall(h, "onEvent", e);
+                foreach (var l in _layers) if (l.Current != null) foreach (var h in l.Current.Scripts.ToArray()) SafeCall(h, "onEvent", e);
+            }
+        }
+
+        /// <summary>Pose the skeleton from the layers' states, overrides and bindings, passing <paramref name="dt"/> to physics and particles.</summary>
+        void Pose(double dt)
+        {
             var sk = Skeleton;
             sk.SetToSetupPose();
             foreach (var l in _layers)
@@ -859,15 +886,6 @@ namespace OpenBone
             ApplyBindings();
             sk.Update(dt);
             sk.UpdateWorldTransform();
-
-            var evs = _pendingEvents;
-            _pendingEvents = new List<FiredEvent>();
-            foreach (var e in evs)
-            {
-                Event?.Invoke(e);
-                foreach (var h in _scripts.ToArray()) SafeCall(h, "onEvent", e);
-                foreach (var l in _layers) if (l.Current != null) foreach (var h in l.Current.Scripts.ToArray()) SafeCall(h, "onEvent", e);
-            }
         }
 
         static double LerpNum(InputBinding b, double t)

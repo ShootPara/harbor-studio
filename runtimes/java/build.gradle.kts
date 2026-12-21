@@ -4,6 +4,7 @@ plugins {
   // Loaded once here so every module shares the same plugin classes (the publish plugin inspects AGP and Kotlin).
   kotlin("jvm") apply false
   kotlin("android") apply false
+  kotlin("plugin.compose") apply false
   id("com.android.library") apply false
   id("com.vanniktech.maven.publish") apply false
 }

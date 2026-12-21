@@ -2,6 +2,7 @@ import {
   type AnimationData,
   type EventData,
   type EventKey,
+  type Id,
   type Key,
   type OpenBoneDocument,
   type Timeline,
@@ -170,6 +171,8 @@ export function applyAnimation(sk: Skeleton, anim: AnimationData, time: number, 
   const own = chain ? base * chain.weight : base;
   // Sequences follow the dominant animation's time.
   if (own >= 0.5 || sk.animationTime === null) sk.animationTime = time;
+  // Draw order folders apply after the skeleton-wide draw order, which would otherwise replace them.
+  let folders: { slots: readonly Id[]; order: readonly Id[] }[] | null = null;
   for (const tl of anim.timelines) {
     if (!tl.keys.length) continue;
     alpha = chain && blends(tl) ? base * chainAlpha(chain, tl) : own;
@@ -270,6 +273,10 @@ export function applyAnimation(sk: Skeleton, anim: AnimationData, time: number, 
       case "drawOrder": {
         if (alpha < 0.5) break;
         const order = sampleStep(tl.keys, time);
+        if ("slots" in tl) {
+          (folders ??= []).push({ slots: tl.slots, order });
+          break;
+        }
         // Like Spine: slots the key doesn't list keep their setup places; the listed ones fill the other places,
         // back to front in the key's order.
         const listed = order.map((id) => sk.slotById_(id)).filter(Boolean) as typeof sk.drawOrder;
@@ -285,6 +292,38 @@ export function applyAnimation(sk: Skeleton, anim: AnimationData, time: number, 
       }
     }
   }
+  if (folders) for (const f of folders) applyFolderOrder(sk, f.slots, f.order);
+}
+
+/**
+ * A draw order folder key: the folder's slots keep the places they hold in the draw order now, and are reordered
+ * among those places by the skeleton-wide rule (unlisted slots keep their setup place within the folder, the listed
+ * ones fill the rest in the key's order).
+ */
+export function applyFolderOrder(sk: Skeleton, slots: readonly Id[], order: readonly Id[]) {
+  const inFolder = new Set(slots);
+  const places: number[] = [];
+  sk.drawOrder.forEach((slot, i) => {
+    if (inFolder.has(slot.data.id)) places.push(i);
+  });
+  if (places.length < 2) return;
+  // The folder's slots in setup (document) order.
+  const setup = new Map(sk.slots.map((slot, i) => [slot, i]));
+  const members = places.map((i) => sk.drawOrder[i]).sort((a, b) => setup.get(a)! - setup.get(b)!);
+  const listed: typeof members = [];
+  for (const id of order) {
+    const slot = sk.slotById_(id);
+    if (slot && inFolder.has(id) && !listed.includes(slot)) listed.push(slot);
+  }
+  const placed = new Set(listed);
+  const out: (typeof members)[number][] = members.map((m) => (placed.has(m) ? (undefined as never) : m));
+  let next = 0;
+  for (let i = 0; i < out.length && next < listed.length; i++) if (!out[i]) out[i] = listed[next++];
+  const drawOrder = sk.drawOrder.slice();
+  places.forEach((p, i) => {
+    drawOrder[p] = out[i];
+  });
+  sk.drawOrder = drawOrder;
 }
 
 /** Event keys crossed when total time moves from `prev` (exclusive) to `next` (inclusive). */

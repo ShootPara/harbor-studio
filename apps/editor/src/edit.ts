@@ -1,4 +1,5 @@
-import { BONE_PROPERTIES, type BoneProperty, type Curve, EASINGS, getAttachment } from "@openbone/core";
+import { BONE_PROPERTIES, type BoneProperty, type Curve, EASINGS, type Key, getAttachment } from "@openbone/core";
+import { sampleStep } from "@openbone/runtime";
 import { createSignal } from "solid-js";
 import { showPanel } from "./layout.ts";
 import { activeSkin, animationId, apply, autoKey, mode, ownerSkinArg, setAnimationId, setMode, setPlaying, store, time, toast, transaction } from "./state.ts";
@@ -143,3 +144,34 @@ export function commitAttachmentMove(slotId: string, name: string, x: number, y:
 }
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * The order of a draw order folder's slots at the current time, back to front: the folder's key there (unlisted slots
+ * keep their setup place within the folder), or the setup order when the folder has no keys.
+ */
+export function folderOrderAt(animId: string, folder: string, members: readonly string[], at: number): string[] {
+  const setup = store.doc.skeleton.slots.map((s) => s.id).filter((id) => members.includes(id));
+  const tl = store.doc.animations.find((a) => a.id === animId)?.timelines.find((t) => t.target === "drawOrder" && t.id === folder);
+  if (!tl?.keys.length) return setup;
+  const listed = (sampleStep(tl.keys as Key<string[]>[], at) ?? []).filter((id) => setup.includes(id));
+  const out = setup.map((id) => (listed.includes(id) ? null : id));
+  let next = 0;
+  return out.map((id) => id ?? listed[next++]);
+}
+
+/** Animate mode: move a slot one place back or forward among the slots of its folder, as a key on that folder's draw order. */
+export function keyFolderOrder(slotId: string, dir: "backward" | "forward") {
+  const slot = store.doc.skeleton.slots.find((s) => s.id === slotId);
+  const folder = slot?.folder;
+  if (!folder) return toast("Put the part in a folder first: a folder's draw order is keyed on its own", "info");
+  const members = store.doc.skeleton.slots.filter((s) => s.folder === folder || s.folder?.startsWith(`${folder}/`)).map((s) => s.id);
+  if (members.length < 2) return toast(`"${folder}" has only this part: nothing to reorder`, "info");
+  const anim = ensureAnimation();
+  if (!anim) return;
+  const order = folderOrderAt(anim, folder, members, time());
+  const i = order.indexOf(slotId);
+  const j = dir === "forward" ? i + 1 : i - 1;
+  if (j < 0 || j >= order.length) return toast(dir === "forward" ? `Already in front of everything in "${folder}"` : `Already behind everything in "${folder}"`, "info");
+  [order[i], order[j]] = [order[j], order[i]];
+  apply("setKeys", { animation: anim, target: "drawOrder", id: folder, slots: members, keys: [{ time: round3(time()), value: order, curve: "stepped" }] });
+}

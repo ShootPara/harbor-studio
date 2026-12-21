@@ -2,25 +2,36 @@ package openbone;
 
 import openbone.data.Model;
 
-/** One active bounding box: the world polygon of a slot's current bounding-box attachment. */
+/** One active bounding box: the world polygon (or circle) of a slot's current bounding-box attachment. */
 class BoundingBoxPolygon {
 	public final slot:Slot;
 
 	/** Attachment name. */
 	public final attachment:String;
 
-	/** World x,y pairs (float32 values; skeleton space, y up: the draw list's coordinates). */
+	/** World x,y pairs (float32 values; skeleton space, y up: the draw list's coordinates). Empty for a circle. */
 	public final vertices:Array<Float>;
+
+	/** A bounding circle: world centre x, y and radius (doubles); null for a polygon. */
+	public final circle:Null<Array<Float>>;
 
 	public var minX = Math.POSITIVE_INFINITY;
 	public var minY = Math.POSITIVE_INFINITY;
 	public var maxX = Math.NEGATIVE_INFINITY;
 	public var maxY = Math.NEGATIVE_INFINITY;
 
-	public function new(slot:Slot, attachment:String, vertices:Array<Float>) {
+	public function new(slot:Slot, attachment:String, vertices:Array<Float>, ?circle:Array<Float>) {
 		this.slot = slot;
 		this.attachment = attachment;
 		this.vertices = vertices;
+		this.circle = circle;
+		if (circle != null) {
+			minX = circle[0] - circle[2];
+			minY = circle[1] - circle[2];
+			maxX = circle[0] + circle[2];
+			maxY = circle[1] + circle[2];
+			return;
+		}
 		var i = 0;
 		while (i + 1 < vertices.length) {
 			minX = Math.min(minX, vertices[i]);
@@ -35,7 +46,7 @@ class BoundingBoxPolygon {
 /**
  * The active bounding boxes of a skeleton for one pose (like Spine's SkeletonBounds; runtime/src/bounds.ts,
  * docs/runtime-spec.md §8.10): every slot, in draw order, whose bone is active and whose current attachment is a
- * bounding box. Call `update` after the pose changes (or take a new one with `skeleton.boundingBoxes()`). All
+ * bounding box (a polygon, or a circle with `circle` set). Call `update` after the pose changes (or take a new one with `skeleton.boundingBoxes()`). All
  * coordinates are skeleton world space, the draw list's.
  *
  * When nothing is active the overall box is all zeros and every query returns nothing.
@@ -61,9 +72,19 @@ class SkeletonBounds {
 			if (!slot.bone.active)
 				continue;
 			var att = skeleton.getAttachment(slot);
-			if (att == null || !Std.isOfType(att, BoundingBoxAttachment) || (cast att : BoundingBoxAttachment).vertices.length < 6)
+			if (att == null || !Std.isOfType(att, BoundingBoxAttachment))
 				continue;
-			var box = new BoundingBoxPolygon(slot, att.name, skeleton.attachmentWorldVertices(slot, att));
+			var bb:BoundingBoxAttachment = cast att;
+			var box:BoundingBoxPolygon;
+			if (bb.circle != null) {
+				if (!(bb.circle.radius > 0))
+					continue;
+				box = new BoundingBoxPolygon(slot, att.name, [], skeleton.boundingCircle(slot, bb));
+			} else {
+				if (bb.vertices.length < 6)
+					continue;
+				box = new BoundingBoxPolygon(slot, att.name, skeleton.attachmentWorldVertices(slot, att));
+			}
 			x0 = Math.min(x0, box.minX);
 			y0 = Math.min(y0, box.minY);
 			x1 = Math.max(x1, box.maxX);
@@ -141,7 +162,45 @@ class SkeletonBounds {
 	}
 
 	static function boxContains(b:BoundingBoxPolygon, x:Float, y:Float):Bool {
-		return x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY && MathUtil.pointInPolygon(x, y, b.vertices);
+		if (!(x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY))
+			return false;
+		if (b.circle != null)
+			return circleContains(b.circle, x, y);
+		return MathUtil.pointInPolygon(x, y, b.vertices);
+	}
+
+	static function circleContains(c:Array<Float>, x:Float, y:Float):Bool {
+		var dx = x - c[0];
+		var dy = y - c[1];
+		return dx * dx + dy * dy <= c[2] * c[2];
+	}
+
+	/** Squared distance from (px, py) to the closed segment p1-p2. */
+	public static function segmentDistanceSq(px:Float, py:Float, x1:Float, y1:Float, x2:Float, y2:Float):Float {
+		var dx = x2 - x1;
+		var dy = y2 - y1;
+		var len = dx * dx + dy * dy;
+		var t = len > 0 ? ((px - x1) * dx + (py - y1) * dy) / len : 0.0;
+		t = t < 0 ? 0 : t > 1 ? 1 : t;
+		var ex = x1 + dx * t - px;
+		var ey = y1 + dy * t - py;
+		return ex * ex + ey * ey;
+	}
+
+	/** A circle and a polygon overlap: the centre is inside, or some edge (j = last first) comes within the radius. */
+	static function circlePolygon(c:Array<Float>, v:Array<Float>):Bool {
+		if (MathUtil.pointInPolygon(c[0], c[1], v))
+			return true;
+		var r2 = c[2] * c[2];
+		var n = v.length;
+		var i = 0, j = n - 2;
+		while (i < n) {
+			if (segmentDistanceSq(c[0], c[1], v[j], v[j + 1], v[i], v[i + 1]) <= r2)
+				return true;
+			j = i;
+			i += 2;
+		}
+		return false;
 	}
 
 	/** Some edge of polygon v (`v[j] -> v[i]`, j the previous vertex, starting with j = last) crosses the segment. */
@@ -160,12 +219,24 @@ class SkeletonBounds {
 	static function boxSegment(b:BoundingBoxPolygon, x1:Float, y1:Float, x2:Float, y2:Float):Bool {
 		if (Math.max(x1, x2) < b.minX || Math.min(x1, x2) > b.maxX || Math.max(y1, y2) < b.minY || Math.min(y1, y2) > b.maxY)
 			return false;
+		if (b.circle != null)
+			return segmentDistanceSq(b.circle[0], b.circle[1], x1, y1, x2, y2) <= b.circle[2] * b.circle[2];
 		return edgeCrosses(b.vertices, x1, y1, x2, y2) || MathUtil.pointInPolygon(x1, y1, b.vertices);
 	}
 
 	static function polygonsOverlap(a:BoundingBoxPolygon, b:BoundingBoxPolygon):Bool {
 		if (a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY)
 			return false;
+		if (a.circle != null && b.circle != null) {
+			var dx = a.circle[0] - b.circle[0];
+			var dy = a.circle[1] - b.circle[1];
+			var r = a.circle[2] + b.circle[2];
+			return dx * dx + dy * dy <= r * r;
+		}
+		if (a.circle != null)
+			return circlePolygon(a.circle, b.vertices);
+		if (b.circle != null)
+			return circlePolygon(b.circle, a.vertices);
 		var v = a.vertices;
 		var n = v.length;
 		var i = 0, j = n - 2;

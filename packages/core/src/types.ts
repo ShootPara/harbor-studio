@@ -76,6 +76,11 @@ export interface AtlasPage {
   src: string;
   width: number;
   height: number;
+  /**
+   * Atlas per skin: the page holds only images that this skin (and no other skin, nor the default skin) uses, so a
+   * game that never shows the skin never has to load the page. Pages without it are shared.
+   */
+  skin?: Id;
 }
 
 /**
@@ -136,6 +141,8 @@ export interface AtlasData {
   stripWhitespace?: boolean;
   /** Polygon packing was on when packing: regions carry outline polygons (informational). */
   polygons?: boolean;
+  /** Packed per skin: images only one skin uses are on pages marked with that skin (informational). */
+  perSkin?: boolean;
   /** Texture filtering runtimes should use for the pages when minifying / magnifying. Default "linear" for both. */
   filterMin?: AtlasFilter;
   filterMag?: AtlasFilter;
@@ -242,8 +249,13 @@ export interface ShapeAttachment extends AttachmentBase {
 
 export interface BoundingBoxAttachment extends AttachmentBase {
   type: "boundingBox";
-  /** Flat [x0,y0,...] polygon in slot-bone local space. */
+  /** Flat [x0,y0,...] polygon in slot-bone local space (ignored, and usually empty, for a circle). */
   vertices: number[];
+  /**
+   * A bounding circle instead of a polygon: centre and radius in slot-bone local space. In the world the radius is
+   * scaled by the bone's average scale (√|det|), so a circle stays a circle; cheaper to test than a polygon.
+   */
+  circle?: { x: number; y: number; radius: number };
   /** Optional per-vertex bone influences (same layout as mesh weights), so the box bends with several bones. */
   weights?: VertexWeight[][];
   /** Editor display colour (default orange). */
@@ -646,6 +658,12 @@ export interface SkeletonData {
   /** The pose library: saved bone poses to apply again (editor and tools only: runtimes ignore them). */
   poses?: PoseData[];
   /**
+   * Nested skeletons: another skeleton merged into this one (its bones under a bone of this skeleton, its slots in this
+   * draw order, its animations in this list) that plays one of its own animations on its own clock. Applied in list
+   * order before sliders; see `NestedSkeletonData`.
+   */
+  nested?: NestedSkeletonData[];
+  /**
    * Size, in percent, the rig's physics and IK softness values were made for (default 100). Exporting the rig at
    * another size changes this with it: physics gravity and wind and IK softness are multiplied by
    * `referenceScale / 100` times the skeleton's placement scale, so the rig behaves the same at any size.
@@ -675,6 +693,38 @@ export interface SliderData {
   mix: number;
   loop: boolean;
   additive: boolean;
+}
+
+/**
+ * A nested skeleton: a whole skeleton put in a slot (a character holding an animated prop). Its bones, slots,
+ * attachments, constraints and animations are ordinary parts of this document (the editor merges them in, names
+ * prefixed with the nested skeleton's name); this record says which they are and what plays on them.
+ *
+ * Each frame, before sliders and constraints, the runtime applies `animation` at the nested clock with alpha 1
+ * (`clock` starts at `offset` and advances by dt × `speed` in `update`; wrapped when `loop`, else held at the end).
+ * The nested skeleton is shown while the host `slot` has an attachment (keyed or set): otherwise its bones are
+ * inactive (not posed, their slots not drawn) and its constraints are skipped, like skin bones.
+ */
+export interface NestedSkeletonData {
+  id: Id;
+  name: string;
+  /** Host slot: shows the nested skeleton while it has an attachment. Its slots sit after it in the setup draw order. */
+  slot: Id;
+  /** The nested skeleton's root bone (its parent is a bone of this skeleton). */
+  root: Id;
+  /** Every bone of the nested skeleton (root first), its slots, its constraints and its animations. */
+  bones: Id[];
+  slots: Id[];
+  constraints: Id[];
+  animations: Id[];
+  /** The animation it plays (one of `animations`), or null to hold its setup pose. */
+  animation: Id | null;
+  /** Default true. */
+  loop: boolean;
+  /** Clock speed multiplier (default 1). */
+  speed: number;
+  /** Clock start, seconds (default 0). */
+  offset: number;
 }
 
 /** Bezier handles [cx1, cy1, cx2, cy2] in normalised 0..1 key-span space. */
@@ -738,6 +788,11 @@ export type Timeline =
   /** Offsets added to mesh or path vertices (flat x,y per vertex). id = slot id. */
   | { target: "deform"; id: Id; attachment: string; property: "offsets"; keys: Key<number[]>[] }
   | { target: "drawOrder"; id: "skeleton"; property: "order"; keys: Key<Id[]>[] }
+  /**
+   * A draw order folder: reorders only `slots` among the places they hold in the draw order, separately from the
+   * skeleton-wide draw order and from other folders. id = the folder's name (editor folder path, a label only).
+   */
+  | { target: "drawOrder"; id: string; property: "order"; slots: Id[]; keys: Key<Id[]>[] }
   /** Switches the skeleton's skin at each key (stepped): a skin id, or null for the skin set from outside (the game's). */
   | { target: "skin"; id: "skeleton"; property: "skin"; keys: Key<Id | null>[] };
 
@@ -1041,7 +1096,10 @@ export interface StateMachineData {
 
 export interface OpenBoneDocument {
   format: "openbone";
-  version: 1;
+  /** 1, or 2 when the document uses features older runtimes lack (listed in `requires`). Set when written. */
+  version: 1 | 2;
+  /** Features a runtime must know to play this document (see core/requirements.ts). Set when written. */
+  requires?: string[];
   name: string;
   /** Artboard size and origin (origin = skeleton 0,0 within the artboard, y-down pixels). */
   width: number;
@@ -1073,4 +1131,5 @@ export interface OpenBoneDocument {
 export const TEXTURE_FILTERS = ["linear", "nearest"] as const;
 export type TextureFilter = (typeof TEXTURE_FILTERS)[number];
 
-export const FORMAT_VERSION = 1 as const;
+/** Highest format version this runtime reads (2: the document lists the newer features it `requires`). */
+export const FORMAT_VERSION = 2 as const;

@@ -28,7 +28,15 @@ import {
   type MeshTarget,
   type WeightTable,
   addVertex,
+  addVertices,
   buildGeometry,
+  mirrorLine,
+  mirrorSelectedVertices,
+  reflect,
+  remeshShape,
+  setMeshWarpSource,
+  transformSelected,
+  type MeshShape,
   commitWeights,
   deleteSelectedVertices,
   meshTarget,
@@ -130,7 +138,8 @@ export const [smInstance, setSmInstance] = createSignal<StateMachineInstance | n
 function partShape(sk_: Skeleton, slot: Slot): Float32Array | null {
   const att = sk_.getAttachment(slot);
   if (att?.type === "mesh") return sk_.attachmentWorldVertices(slot, att).slice(0, att.hull * 2);
-  if (att && (att.type === "region" || att.type === "sequence" || att.type === "shape" || att.type === "text" || att.type === "boundingBox" || att.type === "clipping"))
+  if (att?.type === "boundingBox") return sk_.boundingOutline(slot, att);
+  if (att && (att.type === "region" || att.type === "sequence" || att.type === "shape" || att.type === "text" || att.type === "clipping"))
     return sk_.attachmentWorldVertices(slot, att);
   return sk_.hitPolygon(slot);
 }
@@ -247,6 +256,9 @@ type Drag =
 
 /** Mesh tool: when on, moving existing vertices keeps their uvs (the image stretches). */
 export const [meshWarp, setMeshWarp] = createSignal(false);
+setMeshWarpSource(meshWarp);
+/** Mesh tool: Ctrl/⌘-click also adds the vertex mirrored across the middle of the image ("x": left ↔ right). */
+export const [meshMirrorAdd, setMeshMirrorAdd] = createSignal<"" | "x" | "y">("");
 const [hoverVertex, setHoverVertex] = createSignal(-1);
 
 /** Weight colour: blue (0) → green → red (1). */
@@ -472,6 +484,16 @@ export function Viewport() {
       }
       if (drag?.kind === "pose") for (const [b, r] of drag.cur) b.rotation = r;
       sk.update(dt);
+      // Nested skeletons follow the timeline in Animate mode (scrubbing shows them where an export would) and hold
+      // their setup pose in Setup mode; while one of their own animations is open, it alone poses them.
+      const nested = store.doc.skeleton.nested;
+      if (nested?.length) {
+        const open = mode() === "animate" ? anim : null;
+        nested.forEach((n, i) => {
+          sk.nestedAnimations[i] = open && !n.animations.includes(open.id) ? n.animation : null;
+          sk.nestedClocks[i] = n.offset + time() * n.speed;
+        });
+      }
       sk.updateWorldTransform();
     }
   }
@@ -1553,6 +1575,12 @@ export function Viewport() {
         const click = () => {
           if (mod && mode() === "animate") return void toast("Vertices are added and removed in Setup mode; in Animate mode dragging them keys a deform", "info");
           if (mod) {
+            const axis = meshMirrorAdd();
+            if (axis) {
+              const added = addVertices(target, [[x, y], reflect(x, y, mirrorLine(target, axis))]);
+              if (added.length) setMeshSel(added);
+              return;
+            }
             const idx = addVertex(target, x, y, pointInPolygon(x, y, hull));
             if (idx >= 0) setMeshSel([idx]);
             return;
@@ -3038,6 +3066,30 @@ function MeshPanel() {
                     Delete {meshSel().length || ""}
                   </button>
                 </div>
+                <Show when={meshSel().length > 1}>
+                  <div class="btn-row" title="Rotate or scale the selected vertices about their centre">
+                    <span class="muted small">Selected</span>
+                    <button title="Rotate 15° counter-clockwise" onClick={() => transformSelected(15, 1)}>↺ 15°</button>
+                    <button title="Rotate 15° clockwise" onClick={() => transformSelected(-15, 1)}>↻ 15°</button>
+                    <button title="Scale up 10%" onClick={() => transformSelected(0, 1.1)}>+10%</button>
+                    <button title="Scale down 10%" onClick={() => transformSelected(0, 1 / 1.1)}>−10%</button>
+                  </div>
+                  <div class="btn-row">
+                    <NumberField label="Rotate°" value={0} onCommit={(v) => v && transformSelected(v, 1)} />
+                    <NumberField label="Scale %" value={100} onCommit={(v) => v > 0 && v !== 100 && transformSelected(0, v / 100)} />
+                  </div>
+                </Show>
+                <div class="btn-row" title="Mirror across the middle of the image: Ctrl/⌘-click adds each vertex twice, and the buttons add mirrored copies of the selected vertices">
+                  <span class="muted small">Mirror</span>
+                  <select value={meshMirrorAdd()} onChange={(e) => setMeshMirrorAdd(e.currentTarget.value as "" | "x" | "y")}>
+                    <option value="">New vertices: off</option>
+                    <option value="x">New vertices: left ↔ right</option>
+                    <option value="y">New vertices: top ↔ bottom</option>
+                  </select>
+                  <button disabled={!meshSel().length} title="Add a copy of each selected vertex mirrored left ↔ right" onClick={() => mirrorSelectedVertices("x")}>Copy ↔</button>
+                  <button disabled={!meshSel().length} title="Add a copy of each selected vertex mirrored top ↔ bottom" onClick={() => mirrorSelectedVertices("y")}>Copy ↕</button>
+                </div>
+                <MeshShapeRow t={t()} />
               </Show>
             </Show>
             <Show when={tool() === "weights"}>
@@ -3119,4 +3171,33 @@ function pointIn(x: number, y: number, poly: ArrayLike<number>) {
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
+}
+
+/** Replace the mesh with a grid, ellipse or strip over its image. */
+function MeshShapeRow(p: { t: MeshTarget }) {
+  const [shape, setShape] = createSignal<MeshShape>("grid");
+  const [a, setA] = createSignal(4);
+  const [b, setB] = createSignal(4);
+  const labels = () => (shape() === "ellipse" ? ["Edge", "Rings"] : shape() === "strip" ? ["Segments", ""] : ["Columns", "Rows"]);
+  const pick = (v: MeshShape) => {
+    setShape(v);
+    if (v === "ellipse") (setA(16), setB(2));
+    else if (v === "strip") (setA(8), setB(0));
+    else (setA(4), setB(4));
+  };
+  return (
+    <div class="btn-row" title="Replace this mesh with a shape laid over its image. Weights carry over from the nearest old vertices">
+      <span class="muted small">Shape</span>
+      <select value={shape()} onChange={(e) => pick(e.currentTarget.value as MeshShape)}>
+        <option value="grid">Rectangle grid</option>
+        <option value="ellipse">Ellipse</option>
+        <option value="strip">Strip (tails, ropes)</option>
+      </select>
+      <NumberField label={labels()[0]} value={a()} onCommit={(v) => setA(Math.max(shape() === "ellipse" ? 3 : 1, Math.round(v)))} />
+      <Show when={labels()[1]}>
+        <NumberField label={labels()[1]} value={b()} onCommit={(v) => setB(Math.max(1, Math.round(v)))} />
+      </Show>
+      <button onClick={() => remeshShape(p.t, shape(), a(), b())}>Remesh</button>
+    </div>
+  );
 }
