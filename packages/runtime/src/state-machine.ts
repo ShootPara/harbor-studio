@@ -2,6 +2,7 @@ import {
   ANY_STATE,
   type AnimationData,
   type Condition,
+  type Curve,
   type Id,
   type InputBinding,
   type InputData,
@@ -16,10 +17,11 @@ import {
   type TransitionData,
   animationDuration,
   bindingT,
+  evalCurve,
   parseHex,
   wrapDeg,
 } from "@openbone/core";
-import { type FiredEvent, applyAnimation, eventsBetween, localTime } from "./animation.ts";
+import { type FiredEvent, type MixChain, type MixLink, applyAnimation, eventsBetween, localTime } from "./animation.ts";
 import { type AudioCommand, AudioDirector, playAudioKeys } from "./audio.ts";
 import { Emitter } from "./emitter.ts";
 import type { ScriptApi, ScriptHandle, ScriptHost } from "./scripting.ts";
@@ -38,13 +40,30 @@ class StateInstance {
   constructor(public data: StateData) {}
 }
 
+/** A state in a layer's chain of cross-fades, fading in over the next (older) one. `state` null: the layer's exit. */
+interface Fade {
+  state: StateInstance | null;
+  mixTime: number;
+  mixDuration: number;
+  curve: Curve;
+}
+
+/** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+const MAX_MIX_CHAIN = 8;
+
 class LayerInstance {
   current: StateInstance | null = null;
-  from: StateInstance | null = null;
-  mixTime = 0;
-  mixDuration = 0;
+  /** The cross-fade chain, newest first (`fades[0].state` is `current`). The oldest one isn't fading in. */
+  fades: Fade[] = [];
   exited = false;
   constructor(public data: LayerData) {}
+}
+
+/** A fade's eased weight: 1 once it is over (or for the oldest state, which fades over nothing). */
+function fadeWeight(f: Fade, older: boolean): number {
+  if (!older) return 1;
+  // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+  return Math.min(1, Math.max(0, evalCurve(f.curve, f.mixDuration > 0 ? Math.min(1, f.mixTime / f.mixDuration) : 1)));
 }
 
 type BoneOverride = Partial<Record<"x" | "y" | "rotation" | "scaleX" | "scaleY" | "shearX" | "shearY", number>>;
@@ -375,7 +394,7 @@ export class StateMachineInstance extends Emitter<SMEvents> {
     }
   }
 
-  private enter(l: LayerInstance, state: StateData, mix: number) {
+  private enter(l: LayerInstance, state: StateData, mix: number, curve: Curve = "linear") {
     const prev = l.current;
     if (prev) {
       for (const h of prev.scripts) this.disposeStateScript(h);
@@ -383,18 +402,16 @@ export class StateMachineInstance extends Emitter<SMEvents> {
       this.audio.stopOwner(prev.uid, mix);
       this.stateSounds(prev.data, "exit");
     }
+    // A fade that is still running keeps fading out under the new one, so interrupting it doesn't pop.
+    const older = mix > 0 ? l.fades.slice(0, MAX_MIX_CHAIN - 1) : [];
     if (state.type === "exit") {
       l.exited = true;
-      l.from = prev;
       l.current = null;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      l.fades = [{ state: null, mixTime: 0, mixDuration: mix, curve }, ...older];
     } else {
       const inst = new StateInstance(state);
-      l.from = mix > 0 ? prev : null;
       l.current = inst;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      l.fades = [{ state: inst, mixTime: 0, mixDuration: mix, curve }, ...older];
       l.exited = false;
       this.stateSounds(state, "enter", inst.uid);
       for (const e of state.emitters ?? []) this.setEmitter(e.slot, e.emitting);
@@ -475,7 +492,7 @@ export class StateMachineInstance extends Emitter<SMEvents> {
       // A transition to a deleted state is skipped (and keeps its triggers for others).
       const to = l.data.states.find((s) => s.id === t.to);
       if (!to) continue;
-      this.enter(l, to, t.duration);
+      this.enter(l, to, t.duration, t.curve);
       return t;
     }
     // "On complete": play once, then continue to the next state.
@@ -541,10 +558,6 @@ export class StateMachineInstance extends Emitter<SMEvents> {
   }
 
   /**
-   * Pose a state at weight `alpha`. With `into` (the state being faded to) and its outgoing weight `outAlpha`, the
-   * blending values none of `into` key are applied at `outAlpha` instead, so they fade towards the pose underneath.
-   */
-  /**
    * An additive layer: its states pose the bones from the setup pose, and each bone's change from the setup pose
    * (x, y, rotation the short way, scale, shear) is added to the pose the layers before it made. Other keys
    * (colours, attachments, constraint values) take over as on any layer. Inherit modes aren't added: a bone keeps
@@ -570,18 +583,18 @@ export class StateMachineInstance extends Emitter<SMEvents> {
     });
   }
 
-  private applyState(s: StateInstance, alpha: number, into?: AnimationData[], outAlpha = 0) {
+  /** Pose a state at weight `alpha`, as a member of its layer's cross-fade chain (see `MixChain`). */
+  private applyState(s: StateInstance, alpha: number, chain: MixChain) {
     const d = s.data;
     if (d.type === "animation") {
       const anim = this.anim(d.animation);
-      if (anim) applyAnimation(this.skeleton, anim, localTime(anim, s.time, d.loop), alpha, into && { into, alpha: outAlpha });
+      if (anim) applyAnimation(this.skeleton, anim, localTime(anim, s.time, d.loop), alpha, chain);
     } else if (d.type === "blend1d") {
       const pair = this.blendPair(d);
       if (!pair) return;
       const { lo, hi, t } = pair;
-      if (lo) applyAnimation(this.skeleton, lo, localTime(lo, s.time, d.loop), alpha, into && { into, alpha: outAlpha });
-      if (hi && hi !== lo && t > 0)
-        applyAnimation(this.skeleton, hi, localTime(hi, s.time, d.loop), alpha * t, into && { into, alpha: outAlpha * t });
+      if (lo) applyAnimation(this.skeleton, lo, localTime(lo, s.time, d.loop), alpha, chain);
+      if (hi && hi !== lo && t > 0) applyAnimation(this.skeleton, hi, localTime(hi, s.time, d.loop), alpha * t, chain);
     }
   }
 
@@ -615,30 +628,41 @@ export class StateMachineInstance extends Emitter<SMEvents> {
     this.fired.clear();
 
     for (const l of this.layers) {
-      for (const s of [l.current, l.from]) {
+      for (const f of l.fades) {
+        const s = f.state;
         if (!s) continue;
         s.prevTime = s.time > 0 ? s.time : Math.min(s.prevTime, s.time); // keys at 0 fire on the first step
         s.time += dt * s.data.speed;
       }
       // No time passed: nothing was crossed (keys at 0 fire on the first real step, not twice).
       if (l.current && dt > 0) this.collectEvents(l.current);
-      if (l.from) {
-        l.mixTime += dt;
-        if (l.mixTime >= l.mixDuration) l.from = null;
+      // A finished fade lets go of everything under it.
+      for (let i = 0; i < l.fades.length - 1; i++) {
+        const f = l.fades[i];
+        f.mixTime += dt;
+        if (f.mixTime >= f.mixDuration) {
+          l.fades.length = i + 1;
+          break;
+        }
       }
     }
 
     const sk = this.skeleton;
     sk.setToSetupPose();
     for (const l of this.layers) {
-      const mixA = l.mixDuration > 0 ? Math.min(1, l.mixTime / l.mixDuration) : 1;
       const apply = () => {
-        if (l.from) {
-          // Fading to a state: what it doesn't key fades from the old state's value to the pose underneath.
-          if (l.current) this.applyState(l.from, 1, this.stateAnimations(l.current), 1 - mixA);
-          else this.applyState(l.from, l.exited ? 1 - mixA : 1);
+        const fades = l.fades;
+        if (!fades.length) return;
+        // Fading to the exit: everything under it fades out to the pose underneath.
+        const exiting = fades[0].state === null;
+        const scale = exiting ? 1 - fadeWeight(fades[0], fades.length > 1) : 1;
+        const chain = exiting ? fades.slice(1) : fades;
+        const links: MixLink[] = chain.map((f, i) => ({ animations: f.state ? this.stateAnimations(f.state) : [], weight: fadeWeight(f, i < chain.length - 1) }));
+        // Oldest first, each over the ones before it: what a newer state doesn't key eases to the pose underneath.
+        for (let i = chain.length - 1; i >= 0; i--) {
+          const s = chain[i].state;
+          if (s) this.applyState(s, scale, { newer: links.slice(0, i), weight: links[i].weight });
         }
-        if (l.current) this.applyState(l.current, l.from ? mixA : 1);
       };
       if (l.data.blend === "add") this.additive(apply);
       else apply();

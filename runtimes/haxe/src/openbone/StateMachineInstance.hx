@@ -39,12 +39,35 @@ private class StateInstance {
 	}
 }
 
+/** A state in a layer's chain of cross-fades, fading in over the next (older) one. `state` null: the layer's exit. */
+private class Fade {
+	public final state:StateInstance;
+	public var mixTime = 0.0;
+	public final mixDuration:Float;
+	public final curve:Curve;
+
+	public function new(state:StateInstance, mixDuration:Float, curve:Curve) {
+		this.state = state;
+		this.mixDuration = mixDuration;
+		this.curve = curve != null ? curve : Curve.LINEAR;
+	}
+
+	/** The eased weight: 1 once it is over (or for the oldest state, which fades over nothing). */
+	public function weight(older:Bool):Float {
+		if (!older)
+			return 1;
+		// Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+		return Math.min(1, Math.max(0, curve.apply(mixDuration > 0 ? Math.min(1, mixTime / mixDuration) : 1)));
+	}
+}
+
 private class LayerInstance {
 	public final data:SmLayer;
 	public var current:StateInstance;
-	public var from:StateInstance;
-	public var mixTime = 0.0;
-	public var mixDuration = 0.0;
+
+	/** The cross-fade chain, newest first (`fades[0].state` is `current`). The oldest one isn't fading in. */
+	public var fades:Array<Fade> = [];
+
 	public var exited = false;
 
 	public function new(data:SmLayer) {
@@ -521,7 +544,10 @@ class StateMachineInstance implements ScriptApi {
 		}
 	}
 
-	function enter(l:LayerInstance, state:SmState, mix:Float):Void {
+	/** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+	static inline final MAX_MIX_CHAIN = 8;
+
+	function enter(l:LayerInstance, state:SmState, mix:Float, ?curve:Curve):Void {
 		var prev = l.current;
 		if (prev != null) {
 			for (h in prev.scripts)
@@ -529,18 +555,18 @@ class StateMachineInstance implements ScriptApi {
 			audio.stopOwner(prev.uid, mix, false);
 			stateSounds(prev.data, "exit", null);
 		}
+		// A fade that is still running keeps fading out under the new one, so interrupting it doesn't pop.
+		var fades = mix > 0 ? l.fades.slice(0, MAX_MIX_CHAIN - 1) : [];
 		if (state.type == "exit") {
 			l.exited = true;
-			l.from = prev;
 			l.current = null;
-			l.mixTime = 0;
-			l.mixDuration = mix;
+			fades.unshift(new Fade(null, mix, curve));
+			l.fades = fades;
 		} else {
 			var inst = new StateInstance(state);
-			l.from = mix > 0 ? prev : null;
 			l.current = inst;
-			l.mixTime = 0;
-			l.mixDuration = mix;
+			fades.unshift(new Fade(inst, mix, curve));
+			l.fades = fades;
 			l.exited = false;
 			stateSounds(state, "enter", inst.uid);
 			for (e in state.emitters)
@@ -650,7 +676,7 @@ class StateMachineInstance implements ScriptApi {
 			var to = stateById(l, t.to);
 			if (to == null)
 				continue;
-			enter(l, to, t.duration);
+			enter(l, to, t.duration, t.curve);
 			return t;
 		}
 		var next = cur != null ? cur.data.onComplete : null;
@@ -762,25 +788,43 @@ class StateMachineInstance implements ScriptApi {
 		}
 	}
 
-	/**
-		Pose a state at weight `alpha`. With `into` (the state being faded to) and its outgoing weight `outAlpha`, the
-		blending values none of `into` key are applied at `outAlpha` instead (spec §5.1a).
-	**/
-	function applyState(s:StateInstance, alpha:Float, ?into:Array<AnimationData>, outAlpha:Float = 0):Void {
+	/** Pose a state at weight `alpha`, as a member of its layer's cross-fade chain (see `MixChain`). */
+	function applyState(s:StateInstance, alpha:Float, chain:MixChain):Void {
 		var d = s.data;
 		if (d.type == "animation") {
 			var anim = doc.animationById(d.animation);
 			if (anim != null)
-				Animations.apply(skeleton, anim, Animations.localTime(anim, s.time, d.loop), alpha, into == null ? null : new MixOut(into, outAlpha));
+				Animations.applyChain(skeleton, anim, Animations.localTime(anim, s.time, d.loop), alpha, chain);
 		} else if (d.type == "blend1d") {
 			var pair = blendPair(d);
 			if (pair == null)
 				return;
 			if (pair.lo != null)
-				Animations.apply(skeleton, pair.lo, Animations.localTime(pair.lo, s.time, d.loop), alpha, into == null ? null : new MixOut(into, outAlpha));
+				Animations.applyChain(skeleton, pair.lo, Animations.localTime(pair.lo, s.time, d.loop), alpha, chain);
 			if (pair.hi != null && pair.hi != pair.lo && pair.t > 0)
-				Animations.apply(skeleton, pair.hi, Animations.localTime(pair.hi, s.time, d.loop), alpha * pair.t,
-					into == null ? null : new MixOut(into, outAlpha * pair.t));
+				Animations.applyChain(skeleton, pair.hi, Animations.localTime(pair.hi, s.time, d.loop), alpha * pair.t, chain);
+		}
+	}
+
+	/** Pose a layer's cross-fade chain: oldest first, each over the ones before it, so what a newer state doesn't key eases to the pose underneath. */
+	function applyFades(l:LayerInstance):Void {
+		var fades = l.fades;
+		if (fades.length == 0)
+			return;
+		// Fading to the exit: everything under it fades out to the pose underneath.
+		var exiting = fades[0].state == null;
+		var scale = exiting ? 1 - fades[0].weight(fades.length > 1) : 1.0;
+		var chain = exiting ? fades.slice(1) : fades;
+		var n = chain.length;
+		var links = [
+			for (i in 0...n)
+				new MixLink(chain[i].state != null ? stateAnimations(chain[i].state) : [], chain[i].weight(i < n - 1))
+		];
+		var i = n;
+		while (--i >= 0) {
+			var s = chain[i].state;
+			if (s != null)
+				applyState(s, scale, new MixChain(links.slice(0, i), links[i].weight));
 		}
 	}
 
@@ -827,7 +871,8 @@ class StateMachineInstance implements ScriptApi {
 		fired.clear();
 
 		for (l in layers) {
-			for (s in [l.current, l.from]) {
+			for (f in l.fades) {
+				var s = f.state;
 				if (s == null)
 					continue;
 				s.prevTime = s.time > 0 ? s.time : Math.min(s.prevTime, s.time);
@@ -835,28 +880,21 @@ class StateMachineInstance implements ScriptApi {
 			}
 			if (l.current != null && dt > 0)
 				collectEvents(l.current);
-			if (l.from != null) {
-				l.mixTime += dt;
-				if (l.mixTime >= l.mixDuration)
-					l.from = null;
+			// A finished fade lets go of everything under it.
+			for (i in 0...l.fades.length - 1) {
+				var f = l.fades[i];
+				f.mixTime += dt;
+				if (f.mixTime >= f.mixDuration) {
+					l.fades.resize(i + 1);
+					break;
+				}
 			}
 		}
 
 		var sk = skeleton;
 		sk.setToSetupPose();
 		for (l in layers) {
-			var mixA = l.mixDuration > 0 ? Math.min(1, l.mixTime / l.mixDuration) : 1;
-			var apply = function() {
-				if (l.from != null) {
-					// Fading to a state: what it doesn't key fades from the old state's value to the pose underneath.
-					if (l.current != null)
-						applyState(l.from, 1, stateAnimations(l.current), 1 - mixA);
-					else
-						applyState(l.from, l.exited ? 1 - mixA : 1);
-				}
-				if (l.current != null)
-					applyState(l.current, l.from != null ? mixA : 1);
-			};
+			var apply = function() applyFades(l);
 			if (l.data.blend == "add")
 				additive(apply);
 			else

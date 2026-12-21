@@ -7,6 +7,7 @@ import { StateSounds } from "./AudioPanel.tsx";
 import { emitterSlots } from "./ParticlesInspector.tsx";
 import { BindingList } from "./Bindings.tsx";
 import { Icon } from "../icons.tsx";
+import { curveName } from "./Timeline.tsx";
 
 const W = 130;
 const H = 40;
@@ -718,6 +719,9 @@ function StateProps(p: { state: StateData; layer: LayerData; onDeleted: () => vo
 
 const OPS: ConditionOp[] = ["==", "!=", ">", "<", ">=", "<="];
 
+/** Curves offered for a transition's fade (backOut's overshoot would be clamped away). */
+const FADE_CURVES = ["linear", "easeIn", "easeOut", "easeInOut", "stepped"];
+
 function TransitionProps(p: { t: TransitionData; layer: LayerData; onDeleted: () => void }) {
   const sm = () => currentStateMachine()!;
   const args = () => ({ stateMachine: sm().id, layer: p.layer.id, transition: p.t.id });
@@ -731,6 +735,15 @@ function TransitionProps(p: { t: TransitionData; layer: LayerData; onDeleted: ()
       <label class="field">
         <span>Fade (s)</span>
         <input type="number" step="0.05" min="0" value={p.t.duration} onChange={(e) => apply("updateTransition", { ...args(), duration: Number(e.currentTarget.value) })} />
+      </label>
+      <label class="field" title="How the cross-fade eases from the old state to the new one. Stepped holds the old state for the whole fade, then switches.">
+        <span>Fade curve</span>
+        <select value={curveName(p.t.curve ?? "linear")} onChange={(e) => apply("updateTransition", { ...args(), curve: e.currentTarget.value })}>
+          <For each={FADE_CURVES}>{(c) => <option value={c} selected={c === curveName(p.t.curve ?? "linear")}>{c}</option>}</For>
+          <option value="custom" disabled selected={curveName(p.t.curve ?? "linear") === "custom"}>
+            custom
+          </option>
+        </select>
       </label>
       <label class="field">
         <span>Exit time</span>

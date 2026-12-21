@@ -4,6 +4,7 @@ import { toggleBackground } from "../background.ts";
 import { checkerPattern, fillArtboard } from "../checker.ts";
 import { boneLocked, showImages, slotLocked, slotOpacity } from "../visibility.ts";
 import { previewAnimation } from "../mute.ts";
+import { type Mat, ROTATE_STEP, orientation, resetViewOrientation, rotateView, setPreTransform, setViewFlipped, unorient, viewFlipped, viewRotation, viewTurned } from "../view-orient.ts";
 import { type ZLayout, view3d, zDropIndex, zHit, zLayout, zMove, zView } from "../zview.ts";
 import { View3D } from "./View3D.tsx";
 import { applySequencePreview } from "../sequence-import.ts";
@@ -244,6 +245,8 @@ export function Viewport() {
   let canvas!: HTMLCanvasElement;
   let wrap!: HTMLDivElement;
   const view = { x: 0, y: 0, zoom: 1 };
+  /** Upright view → screen (CSS px) while the view is rotated or flipped, else null. Set each frame. */
+  let turnedView: Mat | null = null;
   viewportApi.info = () => ({ ...view, w: wrap?.clientWidth ?? 0, h: wrap?.clientHeight ?? 0 });
   viewportApi.skeleton = () => sk;
   viewportApi.centerOn = (ax, ay) => {
@@ -481,6 +484,10 @@ export function Viewport() {
     pose(s, dt);
     applySequencePreview(s);
     const ctx = canvas.getContext("2d")!;
+    // View rotation / flip: off for the stage fill and the order and 3D views.
+    setPreTransform(ctx, null);
+    const turned = viewTurned() && !view3d() && !(zView() && !running());
+    turnedView = turned ? orientation(w / 2, h / 2) : null;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // Stage: a dark checkerboard (transparent = nothing drawn there), or plain.
     ctx.fillStyle = viewAids().checker ? checkerPattern(ctx, "#202329", "#1a1d22", 12 * dpr) : "#1b1e24";
@@ -490,6 +497,10 @@ export function Viewport() {
     if (zView() && !running()) {
       drawZView(ctx, dpr, s, w, h);
       return;
+    }
+    if (turnedView) {
+      const m = turnedView;
+      setPreTransform(ctx, [m[0], m[1], m[2], m[3], m[4] * dpr, m[5] * dpr]);
     }
     // artboard: its background colour, or a light checkerboard when the background is transparent
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -520,10 +531,19 @@ export function Viewport() {
       slotAlpha: slotOpacity,
       // Grid and origin lines go over the art (they are for lining parts up) but under the bones and handles.
       beforeOverlays: () => {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        if (viewAids().grid) drawGrid(ctx, w, h);
-        if (viewAids().pixelGrid && view.zoom >= PIXEL_GRID_MIN_ZOOM) drawPixelGrid(ctx, w, h);
-        if (viewAids().origin) drawOriginLines(ctx, w, h, d.background);
+        // A turned view shows past the upright area's corners: draw the lines over a square that covers them.
+        const pad = turnedView ? Math.ceil(Math.hypot(w, h) / 2 - Math.min(w, h) / 2) : 0;
+        ctx.setTransform(dpr, 0, 0, dpr, -pad * dpr, -pad * dpr);
+        view.x += pad;
+        view.y += pad;
+        try {
+          if (viewAids().grid) drawGrid(ctx, w + 2 * pad, h + 2 * pad);
+          if (viewAids().pixelGrid && view.zoom >= PIXEL_GRID_MIN_ZOOM) drawPixelGrid(ctx, w + 2 * pad, h + 2 * pad);
+          if (viewAids().origin) drawOriginLines(ctx, w + 2 * pad, h + 2 * pad, d.background);
+        } finally {
+          view.x -= pad;
+          view.y -= pad;
+        }
       },
     });
     // selection outline
@@ -566,8 +586,18 @@ export function Viewport() {
       ctx.stroke();
     }
     drawGuidesAndSnaps(ctx, w, h, dpr);
-    if (viewAids().rulers) drawRulers(ctx, w, h, dpr);
+    // Rulers measure the upright axes: hidden while the view is turned.
+    if (viewAids().rulers && !turnedView) drawRulers(ctx, w, h, dpr);
+    setPreTransform(ctx, null);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (turnedView) {
+      const label = [viewRotation() ? `View rotated ${viewRotation()}°` : "", viewFlipped() ? "flipped" : ""].filter(Boolean).join(", ");
+      ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+      ctx.fillStyle = "#e0b050";
+      ctx.textAlign = "right";
+      ctx.fillText(`${label}  (\\ resets)`, canvas.width - 10 * dpr, 18 * dpr);
+      ctx.textAlign = "left";
+    }
     if (hoverInfo) {
       ctx.font = `${11 * dpr}px ui-monospace, monospace`;
       ctx.fillStyle = "#9aa3b2";
@@ -1855,9 +1885,12 @@ export function Viewport() {
     return null;
   }
 
-  const local = (e: PointerEvent | WheelEvent) => {
+  /** Pointer position in (upright) view space, CSS px. */
+  const local = (e: PointerEvent | WheelEvent | DragEvent | MouseEvent) => {
     const r = canvas.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top] as const;
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    return (turnedView ? unorient(turnedView, x, y) : [x, y]) as readonly [number, number];
   };
 
   function onDown(e: PointerEvent) {
@@ -1877,7 +1910,7 @@ export function Viewport() {
       drag = { kind: "pan", sx: mx, sy: my, vx: view.x, vy: view.y };
       return;
     }
-    if (!running() && guideDown(mx, my)) return;
+    if (!running() && !turnedView && guideDown(mx, my)) return;
     const [x, y] = toSkeleton(mx, my);
     if (zView() && !running()) {
       const hit = zl ? zHit(zl, x, y) : null;
@@ -2409,20 +2442,55 @@ export function Viewport() {
     view.y = my - ((my - view.y) * z) / view.zoom;
     view.zoom = z;
   };
-  /** Centre the view on the selected bone (or the selected slot's bone). */
+  /**
+   * Frame the selection: every selected bone (to its tip) with the parts on it, or every selected part, zoomed to fit
+   * with a margin (capped at 4×; a lone point keeps the zoom). Nothing selected: fit the artboard.
+   */
   const focusSelection = () => {
-    const id = selectedBoneId();
-    const b = id && ensureSkeleton().boneById_(id);
-    if (!b) {
+    const s = ensureSkeleton();
+    pose(s, 0);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const add = (x: number, y: number) => {
+      xs.push(x);
+      ys.push(y);
+    };
+    const addSlot = (slot: Slot) => {
+      if (slotOpacity(slot.data.id) <= 0) return;
+      const poly = partShape(s, slot);
+      if (poly) for (let i = 0; i + 1 < poly.length; i += 2) add(poly[i], poly[i + 1]);
+    };
+    const boneIds = new Set(selectedBoneIds());
+    for (const id of boneIds) {
+      const b = s.boneById_(id);
+      if (!b) continue;
+      add(b.world.x, b.world.y);
+      add(b.world.x + b.world.a * b.data.length, b.world.y + b.world.c * b.data.length);
+    }
+    for (const slot of s.slots) if (boneIds.has(slot.data.bone)) addSlot(slot);
+    for (const id of selectedSlotIds()) {
+      const slot = s.slotById_(id);
+      if (slot) addSlot(slot);
+    }
+    if (!xs.length) {
       fit();
       return;
     }
-    pose(sk!, 0);
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...xs);
+    const y0 = Math.min(...ys);
+    const y1 = Math.max(...ys);
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    // Turned view: fit the box as it lies on screen.
+    const t = (viewRotation() * Math.PI) / 180;
+    const bw = Math.abs(Math.cos(t)) * (x1 - x0) + Math.abs(Math.sin(t)) * (y1 - y0);
+    const bh = Math.abs(Math.sin(t)) * (x1 - x0) + Math.abs(Math.cos(t)) * (y1 - y0);
+    const zoom = bw < 1 && bh < 1 ? Math.max(view.zoom, 1) : Math.max(0.05, Math.min(4, (w * 0.8) / Math.max(bw, 1), (h * 0.8) / Math.max(bh, 1)));
     const d = store.doc;
-    const zoom = Math.max(view.zoom, 1);
     view.zoom = zoom;
-    view.x = wrap.clientWidth / 2 - (b.world.x + d.originX) * zoom;
-    view.y = wrap.clientHeight / 2 - (d.originY - b.world.y) * zoom;
+    view.x = w / 2 - ((x0 + x1) / 2 + d.originX) * zoom;
+    view.y = h / 2 - (d.originY - (y0 + y1) / 2) * zoom;
   };
 
   // Space held = pan with the mouse (a gesture, not a registry shortcut; Space alone still plays the timeline).
@@ -2452,6 +2520,10 @@ export function Viewport() {
       shortcuts.bind("view.zoomIn", () => zoomBy(1.25)),
       shortcuts.bind("view.zoomOut", () => zoomBy(1 / 1.25)),
       shortcuts.bind("view.zoom100", () => zoomBy(1 / view.zoom)),
+      shortcuts.bind("view.rotateLeft", () => rotateView(-ROTATE_STEP)),
+      shortcuts.bind("view.rotateRight", () => rotateView(ROTATE_STEP)),
+      shortcuts.bind("view.flip", () => setViewFlipped((f) => !f)),
+      shortcuts.bind("view.resetOrientation", resetViewOrientation),
     ];
     onCleanup(() => off.forEach((f) => f()));
   });

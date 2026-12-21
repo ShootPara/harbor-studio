@@ -48,7 +48,7 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    body part; moves scaled by the rigs' size ratio). Reusable poses: save_pose {name, bones?, animation?, time?}, then
    apply_pose {pose, animation, time} keys it (mix < 1 for in-betweens).
 7. Interactivity (Rive-style): create_state_machine → add_input (bool/number/trigger) → add_state {animation}
-   (first state = entry) → add_transition {from, to, conditions:[{input, op, value}], duration, exitTime}.
+   (first state = entry) → add_transition {from, to, conditions:[{input, op, value}], duration, curve, exitTime} (curve eases the cross-fade: "easeInOut" etc.).
    Transition with no conditions waits for the source animation to finish (exitTime 1).
    from:"@any" fires from any state. blend1d states blend animations by a number input.
    add_layer {name, blend:"add"} runs alongside and adds its bone changes on top (breathing or recoil over any walk).

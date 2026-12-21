@@ -19,9 +19,15 @@ class TrackEntry {
 	public var prevTime = -1e-6;
 	public var speed = 1.0;
 	public var alpha = 1.0;
+	/** The entry this one is fading in over (which may itself still be fading in over an older one). */
 	public var mixingFrom:TrackEntry;
+
 	public var mixTime = 0.0;
 	public var mixDuration = 0.0;
+
+	/** How the fade-in weight eases over `mixDuration`: linear or a bezier, like key curves. */
+	public var mixCurve:Curve = Curve.LINEAR;
+
 	public var completedLoops = 0.0;
 
 	public function new(animation:AnimationData, loop:Bool) {
@@ -40,6 +46,15 @@ class TrackEntry {
 
 	public function isComplete():Bool {
 		return !loop && time >= duration();
+	}
+
+	/** The eased fade-in weight, 0..1 (1 once the fade is over or when there is none). */
+	public function mixWeight():Float {
+		if (mixingFrom == null)
+			return 1;
+		var c = mixCurve != null ? mixCurve : Curve.LINEAR;
+		// Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+		return Math.min(1, Math.max(0, c.apply(Math.min(1, mixTime / MathUtil.orOne(mixDuration)))));
 	}
 }
 
@@ -78,7 +93,14 @@ class AnimationState {
 	final queue:Array<Queued> = [];
 
 	public var defaultMix = 0.2;
+
+	/** Curve new fades use unless one is given: linear or a bezier. */
+	public var defaultMixCurve:Curve = Curve.LINEAR;
+
 	public final audio:AudioDirector;
+
+	/** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+	static inline final MAX_MIX_CHAIN = 8;
 
 	final listeners:Array<AnimationStateListener> = [];
 
@@ -125,14 +147,32 @@ class AnimationState {
 		return setAnimationData(track, resolve(anim), loop, defaultMix);
 	}
 
-	public function setAnimationData(track:Int, anim:AnimationData, loop:Bool, mix:Float):TrackEntry {
+	static function trimChain(e:TrackEntry):Void {
+		var n = e;
+		var depth = 1;
+		while (n.mixingFrom != null) {
+			if (depth >= MAX_MIX_CHAIN) {
+				n.mixingFrom = null;
+				break;
+			}
+			depth++;
+			n = n.mixingFrom;
+		}
+	}
+
+	/**
+		Play an animation now on a track, fading from what it plays now over `mix` seconds with `curve` (null =
+		`defaultMixCurve`). A fade that is still running keeps fading out underneath, so interrupting a fade doesn't pop.
+	**/
+	public function setAnimationData(track:Int, anim:AnimationData, loop:Bool, mix:Float, ?curve:Curve):TrackEntry {
 		var entry = new TrackEntry(anim, loop);
 		var cur = get(track);
 		endEntry(cur, mix);
+		entry.mixCurve = curve != null ? curve : defaultMixCurve;
 		if (cur != null && mix > 0) {
 			entry.mixingFrom = cur;
-			cur.mixingFrom = null;
 			entry.mixDuration = mix;
+			trimChain(entry);
 		}
 		put(track, entry);
 		var i = queue.length;
@@ -149,8 +189,9 @@ class AnimationState {
 		return addAnimationData(track, resolve(anim), loop, delay, defaultMix);
 	}
 
-	public function addAnimationData(track:Int, anim:AnimationData, loop:Bool, delay:Float, mix:Float):TrackEntry {
+	public function addAnimationData(track:Int, anim:AnimationData, loop:Bool, delay:Float, mix:Float, ?curve:Curve):TrackEntry {
 		var entry = new TrackEntry(anim, loop);
+		entry.mixCurve = curve != null ? curve : defaultMixCurve;
 		if (get(track) == null) {
 			put(track, entry);
 			for (l in listeners.copy())
@@ -181,12 +222,16 @@ class AnimationState {
 				continue;
 			e.prevTime = e.time > 0 ? e.time : Math.min(e.prevTime, e.time);
 			e.time += dt * e.speed;
-			if (e.mixingFrom != null) {
-				e.mixingFrom.prevTime = e.mixingFrom.time;
-				e.mixingFrom.time += dt * e.mixingFrom.speed;
-				e.mixTime += dt;
-				if (e.mixTime >= e.mixDuration)
-					e.mixingFrom = null;
+			// Every fade in the chain keeps running; a finished fade lets go of everything under it.
+			var n = e;
+			while (n != null && n.mixingFrom != null) {
+				var from = n.mixingFrom;
+				from.prevTime = from.time;
+				from.time += dt * from.speed;
+				n.mixTime += dt;
+				if (n.mixTime >= n.mixDuration)
+					n.mixingFrom = null;
+				n = n.mixingFrom;
 			}
 			if (dt > 0) {
 				AudioDirector.playAudioKeys(audio, e.animation, e.prevTime, e.time, e.loop, e.uid);
@@ -224,6 +269,7 @@ class AnimationState {
 				endEntry(e, q.mix);
 				q.entry.mixingFrom = e;
 				q.entry.mixDuration = q.mix;
+				trimChain(q.entry);
 				tracks[track] = q.entry;
 				for (l in listeners.copy())
 					l.start(q.entry, track);
@@ -239,14 +285,21 @@ class AnimationState {
 		for (e in tracks) {
 			if (e == null)
 				continue;
-			if (e.mixingFrom != null) {
-				var md = MathUtil.orOne(e.mixDuration);
-				var mix = Math.min(1, e.mixTime / md);
-				// What the new animation doesn't key fades from the old one's value to the pose underneath.
-				Animations.apply(sk, e.mixingFrom.animation, e.mixingFrom.localTime(), e.alpha, new MixOut([e.animation], e.alpha * (1 - mix)));
-				Animations.apply(sk, e.animation, e.localTime(), e.alpha * mix);
-			} else
+			if (e.mixingFrom == null) {
 				Animations.apply(sk, e.animation, e.localTime(), e.alpha);
+				continue;
+			}
+			// The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
+			var chain:Array<TrackEntry> = [];
+			var n = e;
+			while (n != null) {
+				chain.push(n);
+				n = n.mixingFrom;
+			}
+			var links = [for (c in chain) new MixLink([c.animation], c.mixWeight())];
+			var i = chain.length;
+			while (--i >= 0)
+				Animations.applyChain(sk, chain[i].animation, chain[i].localTime(), e.alpha, new MixChain(links.slice(0, i), links[i].weight));
 		}
 	}
 }

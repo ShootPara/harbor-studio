@@ -1,6 +1,7 @@
 package com.openbone.runtime;
 
 import com.openbone.runtime.data.AnimationData;
+import com.openbone.runtime.data.Curve;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** An animation playing on a track of an {@link AnimationState}. */
@@ -14,8 +15,11 @@ public final class TrackEntry {
   public double time;
   public double prevTime = -1e-6;
   public double speed = 1, alpha = 1;
+  /** The entry this one is fading in over (which may itself still be fading in over an older one). */
   public TrackEntry mixingFrom;
   public double mixTime, mixDuration;
+  /** How the fade-in weight eases over {@link #mixDuration}: linear or a bezier, like key curves. */
+  public Curve mixCurve = Curve.LINEAR;
   public double completedLoops;
 
   public TrackEntry(AnimationData animation, boolean loop) {
@@ -33,5 +37,13 @@ public final class TrackEntry {
 
   public boolean isComplete() {
     return !loop && time >= duration();
+  }
+
+  /** The eased fade-in weight, 0..1 (1 once the fade is over or when there is none). */
+  public double mixWeight() {
+    if (mixingFrom == null) return 1;
+    double md = mixDuration == 0 || Double.isNaN(mixDuration) ? 1 : mixDuration;
+    // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+    return Math.min(1, Math.max(0, (mixCurve != null ? mixCurve : Curve.LINEAR).apply(Math.min(1, mixTime / md))));
   }
 }

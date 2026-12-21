@@ -1,5 +1,6 @@
 // Small unit checks for the JS-semantics helpers the reference depends on.
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -55,6 +56,151 @@ static int compareDocs(const std::string& a, const std::string& b) {
   return bad;
 }
 
+
+// Three poses of one bone (x = -100, 0, +100, rotation 0/90/180; "a" also keys only-a's y = 50), and a state machine
+// "sm" whose number input "to" jumps between them with 1 s transitions eased by EASE (packages/runtime/test/mix-chain.test.ts).
+static const char* POSES = R"OBONE({"format":"openbone","version":1,"name":"poses","width":800,"height":600,"originX":400,"originY":450,"background":null,"fps":30,"images":[],"skeleton":{"bones":[{"id":"bone_cqsqj01","name":"root","parent":null,"length":0,"x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"shearX":0,"shearY":0,"inherit":"normal"},{"id":"bone_ie6ff02","name":"b","parent":"bone_cqsqj01","length":50,"x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"shearX":0,"shearY":0,"inherit":"normal"},{"id":"bone_1llb503","name":"only-a","parent":"bone_cqsqj01","length":50,"x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"shearX":0,"shearY":0,"inherit":"normal"}],"slots":[],"skins":[{"id":"skin_default","name":"default","attachments":{}}],"ik":[],"transform":[],"path":[],"physics":[]},"events":[],"animations":[{"id":"anim_jbde804","name":"a","duration":1,"timelines":[{"target":"bone","id":"bone_ie6ff02","property":"x","keys":[{"time":0,"value":-100,"curve":"linear"}]},{"target":"bone","id":"bone_ie6ff02","property":"rotation","keys":[{"time":0,"value":0,"curve":"linear"}]},{"target":"bone","id":"bone_1llb503","property":"y","keys":[{"time":0,"value":50,"curve":"linear"}]}],"events":[]},{"id":"anim_040j605","name":"b","duration":1,"timelines":[{"target":"bone","id":"bone_ie6ff02","property":"x","keys":[{"time":0,"value":0,"curve":"linear"}]},{"target":"bone","id":"bone_ie6ff02","property":"rotation","keys":[{"time":0,"value":90,"curve":"linear"}]}],"events":[]},{"id":"anim_9sgkc06","name":"c","duration":1,"timelines":[{"target":"bone","id":"bone_ie6ff02","property":"x","keys":[{"time":0,"value":100,"curve":"linear"}]},{"target":"bone","id":"bone_ie6ff02","property":"rotation","keys":[{"time":0,"value":180,"curve":"linear"}]}],"events":[]}],"stateMachines":[{"id":"sm_ugkpm07","name":"sm","inputs":[{"id":"in_zcbmo08","name":"to","type":"number","default":0}],"bindings":[],"layers":[{"id":"sm_ugkpm07_layer1","name":"Layer 1","entry":"st_7bcny09","states":[{"id":"st_7bcny09","name":"a","type":"animation","animation":"anim_jbde804","loop":true,"speed":1,"x":160,"y":80},{"id":"st_upqjp0a","name":"b","type":"animation","animation":"anim_040j605","loop":true,"speed":1,"x":340,"y":80},{"id":"st_fmear0b","name":"c","type":"animation","animation":"anim_9sgkc06","loop":true,"speed":1,"x":520,"y":80}],"transitions":[{"id":"tr_it4xt0c","from":"@any","to":"st_7bcny09","conditions":[{"input":"in_zcbmo08","op":"==","value":0}],"duration":1,"curve":[0.42,0,0.58,1],"exitTime":null},{"id":"tr_ospby0d","from":"@any","to":"st_upqjp0a","conditions":[{"input":"in_zcbmo08","op":"==","value":1}],"duration":1,"curve":[0.42,0,0.58,1],"exitTime":null},{"id":"tr_j3wnv0e","from":"@any","to":"st_fmear0b","conditions":[{"input":"in_zcbmo08","op":"==","value":2}],"duration":1,"curve":[0.42,0,0.58,1],"exitTime":null}]}],"listeners":[],"scripts":[]}],"scripts":[]})OBONE";
+static const Curve EASE = [] {
+  Curve c;
+  c.kind = Curve::Kind::Bezier;
+  c.x1 = 0.42, c.y1 = 0, c.x2 = 0.58, c.y2 = 1;
+  return c;
+}();
+
+static std::shared_ptr<const Document> poses(bool eased) {
+  std::string text = POSES;
+  const std::string key = "\"curve\":[0.42,0,0.58,1],";
+  if (!eased)
+    for (size_t at; (at = text.find(key)) != std::string::npos;) text.erase(at, key.size());
+  return loadJson(text);
+}
+
+static double boneProp(Skeleton& sk, const char* name, BoneProp p) {
+  for (auto& b : sk.bones)
+    if (b->data->name == name) return b->get(p);
+  return NAN;
+}
+
+static void near(double got, double want, const char* what, double eps = 1e-6) {
+  if (!(std::fabs(got - want) <= eps)) {
+    std::printf("FAIL %s: got %.9g, want %.9g\n", what, got, want);
+    failures++;
+  }
+}
+
+/** Cross-fade chains and eased cross-fades (mirrors packages/runtime/test/mix-chain.test.ts). */
+static void mixChains() {
+  {
+    // AnimationState: a -> b interrupted half-way by c doesn't jump.
+    Skeleton sk(poses(false));
+    AnimationState st(sk);
+    auto pose = [&](BoneProp p, const char* bone) {
+      sk.setToSetupPose();
+      st.apply();
+      return boneProp(sk, bone, p);
+    };
+    st.setAnimation(0, "a", true, 0.0);
+    st.update(0.1);
+    st.setAnimation(0, "b", true, 1.0);
+    st.update(0.5);
+    const double bx = pose(BoneProp::X, "b"), by = pose(BoneProp::Y, "only-a");
+    near(bx, -50, "chain: a->b half-way x");
+    near(by, 25, "chain: a->b half-way only-a y");
+    st.setAnimation(0, "c", true, 1.0);
+    near(pose(BoneProp::X, "b"), bx, "chain: interrupting doesn't move x");
+    near(pose(BoneProp::Y, "only-a"), by, "chain: interrupting doesn't move y");
+    st.update(0.25);
+    near(pose(BoneProp::X, "b"), 6.25, "chain: c at 0.25 over a->b at 0.75");
+    near(pose(BoneProp::Y, "only-a"), 9.375, "chain: only-a's share");
+    st.update(1);
+    near(pose(BoneProp::X, "b"), 100, "chain: c's fade over");
+    near(pose(BoneProp::Y, "only-a"), 0, "chain: only-a back to setup");
+    if (st.tracks[0]->mixingFrom) {
+      std::printf("FAIL chain: not released after the fade\n");
+      failures++;
+    }
+  }
+  {
+    // An uninterrupted fade is the plain cross-fade it always was.
+    Skeleton sk(poses(false));
+    AnimationState st(sk);
+    st.setAnimation(0, "a", true, 0.0);
+    st.update(0.1);
+    st.setAnimation(0, "c", true, 1.0);
+    st.update(0.3);
+    sk.setToSetupPose();
+    st.apply();
+    near(boneProp(sk, "b", BoneProp::X), -100 + 200 * 0.3, "plain fade x");
+    near(boneProp(sk, "b", BoneProp::Rotation), 180 * 0.3, "plain fade rotation");
+  }
+  {
+    // A state machine interrupted mid-fade moves smoothly.
+    Instance inst(poses(false));
+    StateMachineInstance& sm = inst.useStateMachine("sm");
+    const double dt = 1.0 / 120;
+    inst.advance(dt);
+    sm.setInput("to", Value::number(1));
+    for (int i = 0; i < 60; i++) inst.advance(dt);
+    sm.setInput("to", Value::number(2));
+    double prev = boneProp(*inst.skeleton, "b", BoneProp::X), maxJump = 0;
+    for (int i = 0; i < 180; i++) {
+      inst.advance(dt);
+      const double x = boneProp(*inst.skeleton, "b", BoneProp::X);
+      maxJump = std::max(maxJump, std::fabs(x - prev));
+      prev = x;
+    }
+    if (!(maxJump < 2.5)) {
+      std::printf("FAIL state machine chain: jump of %g\n", maxJump);
+      failures++;
+    }
+    near(prev, 100, "state machine chain settles on c");
+  }
+  {
+    // AnimationState: the fade weight follows the curve.
+    Skeleton sk(poses(false));
+    AnimationState st(sk);
+    st.setAnimation(0, "a", true, 0.0);
+    st.update(0.1);
+    auto e = st.setAnimation(0, "c", true, 1.0, EASE);
+    if (e->mixCurve.kind != Curve::Kind::Bezier || e->mixCurve.x1 != 0.42) {
+      std::printf("FAIL eased: mixCurve not kept\n");
+      failures++;
+    }
+    st.update(0.25);
+    sk.setToSetupPose();
+    st.apply();
+    near(boneProp(sk, "b", BoneProp::X), -100 + 200 * evalCurve(EASE, 0.25), "eased AnimationState fade");
+  }
+  {
+    // A transition's curve eases the state machine's fade.
+    Instance inst(poses(true));
+    StateMachineInstance& sm = inst.useStateMachine("sm");
+    inst.advance(0);
+    sm.setInput("to", Value::number(2));
+    inst.advance(0);
+    inst.advance(0.25);
+    near(boneProp(*inst.skeleton, "b", BoneProp::X), -100 + 200 * evalCurve(EASE, 0.25), "eased transition");
+  }
+  {
+    // An overshooting curve is clamped to the two poses.
+    Skeleton sk(poses(false));
+    AnimationState st(sk);
+    st.setAnimation(0, "a", true, 0.0);
+    st.update(0.1);
+    Curve backOut;
+    backOut.kind = Curve::Kind::Bezier;
+    backOut.x1 = 0.34, backOut.y1 = 1.56, backOut.x2 = 0.64, backOut.y2 = 1;
+    st.setAnimation(0, "c", true, 1.0, backOut);
+    st.update(0.6);
+    sk.setToSetupPose();
+    st.apply();
+    if (boneProp(sk, "b", BoneProp::X) > 100 + 1e-9) {
+      std::printf("FAIL overshooting curve not clamped\n");
+      failures++;
+    }
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc >= 3) {
     // openbone_unit <a.obonb> <a.decoded.obone>...: binary decoding matches the TypeScript decoder.
@@ -87,6 +233,7 @@ int main(int argc, char** argv) {
       l = r;
     }
   }
+  mixChains();
   expect(jsNumberToString(0.1), "0.1", "String(0.1)");
   expect(jsNumberToString(1e21), "1e+21", "String(1e21)");
   expect(jsNumberToString(123456789012345680000.0), "123456789012345680000", "String(1.2e20)");

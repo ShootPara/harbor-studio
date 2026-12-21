@@ -889,3 +889,7 @@ button.link { background: none; border: none; padding: 0; color: var(--accent, #
 .eyedropper-btn { padding: 0 4px; border: none; background: transparent; color: var(--muted); }
 .eyedropper-btn:hover { color: inherit; }
 body.eyedropper, body.eyedropper * { cursor: crosshair !important; }
+
+/* Timeline toolbar: the curve new keys get. */
+.new-curve { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.new-curve select { max-width: 92px; }

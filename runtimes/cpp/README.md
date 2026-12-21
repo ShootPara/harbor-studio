@@ -75,6 +75,9 @@ Main types (`include/openbone/runtime.hpp`): `Document` (immutable, shareable be
 (skeleton + `AnimationState` or `StateMachineInstance`), `Skeleton` (bones, slots, `setSkin`, `drawList`, `hitTest`,
 `setText`, placement `x/y/scaleX/scaleY`), `AnimationState` (tracks, `setAnimation`, `addAnimation`, cross-fades),
 `StateMachineInstance` (inputs, triggers, pointer, active states, bindings), `ScriptHost` (plug in your own engine).
+Cross-fades ease with a curve: `setAnimation`/`addAnimation` take an optional `Curve` (default `defaultMixCurve`,
+linear), and state-machine transitions use their `curve`. Interrupting a fade keeps the older one fading out
+underneath (up to 8 deep) instead of popping.
 
 ## C API (`include/openbone.h`)
 

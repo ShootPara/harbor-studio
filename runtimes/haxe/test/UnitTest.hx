@@ -7,6 +7,10 @@ import openbone.OpenBoneInstance;
 import openbone.ParticleEmitter;
 import openbone.Template;
 import openbone.data.DocumentLoader;
+import openbone.data.Model;
+import openbone.AnimationState;
+import openbone.Bone;
+import openbone.Skeleton;
 
 /** Porting traps from docs/runtime-spec.md §12 that the suite only covers indirectly. Run from runtimes/haxe. */
 class UnitTest {
@@ -23,6 +27,8 @@ class UnitTest {
 		documentFonts();
 		textureFilter();
 		setMuteOverridesTheDocumentMix();
+		crossFadeChains();
+		easedCrossFades();
 		for (f in failures)
 			Platform.println("  FAIL " + f);
 		Platform.println("Haxe (" + Platform.target() + ") unit tests: " + (checks - failures.length) + "/" + checks + " passed");
@@ -34,6 +40,116 @@ class UnitTest {
 		var same = got == want || (JsNum.isNum(got) && JsNum.isNum(want) && (got : Float) == (want : Float));
 		if (!same)
 			failures.push(what + ": got " + Std.string(got) + " expected " + Std.string(want));
+	}
+
+	static function near(what:String, got:Float, want:Float, tol = 1e-6):Void {
+		checks++;
+		if (!(Math.abs(got - want) <= tol))
+			failures.push(what + ": got " + got + " expected " + want);
+	}
+
+	static function ok(what:String, cond:Bool):Void {
+		checks++;
+		if (!cond)
+			failures.push(what);
+	}
+
+	// Three poses of bone "b" (x = -100, 0, +100, rotation 0/90/180; "a" also keys only-a's y = 50), and a state machine
+	// "sm" whose number input "to" jumps between them with 1 s transitions eased by EASE (packages/runtime/test/mix-chain.test.ts).
+	static final POSES = "{\"format\":\"openbone\",\"version\":1,\"name\":\"poses\",\"width\":800,\"height\":600,\"originX\":400,\"originY\":450,\"background\":null,\"fps\":30,\"images\":[],\"skeleton\":{\"bones\":[{\"id\":\"bone_cqsqj01\",\"name\":\"root\",\"parent\":null,\"length\":0,\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"shearX\":0,\"shearY\":0,\"inherit\":\"normal\"},{\"id\":\"bone_ie6ff02\",\"name\":\"b\",\"parent\":\"bone_cqsqj01\",\"length\":50,\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"shearX\":0,\"shearY\":0,\"inherit\":\"normal\"},{\"id\":\"bone_1llb503\",\"name\":\"only-a\",\"parent\":\"bone_cqsqj01\",\"length\":50,\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"shearX\":0,\"shearY\":0,\"inherit\":\"normal\"}],\"slots\":[],\"skins\":[{\"id\":\"skin_default\",\"name\":\"default\",\"attachments\":{}}],\"ik\":[],\"transform\":[],\"path\":[],\"physics\":[]},\"events\":[],\"animations\":[{\"id\":\"anim_jbde804\",\"name\":\"a\",\"duration\":1,\"timelines\":[{\"target\":\"bone\",\"id\":\"bone_ie6ff02\",\"property\":\"x\",\"keys\":[{\"time\":0,\"value\":-100,\"curve\":\"linear\"}]},{\"target\":\"bone\",\"id\":\"bone_ie6ff02\",\"property\":\"rotation\",\"keys\":[{\"time\":0,\"value\":0,\"curve\":\"linear\"}]},{\"target\":\"bone\",\"id\":\"bone_1llb503\",\"property\":\"y\",\"keys\":[{\"time\":0,\"value\":50,\"curve\":\"linear\"}]}],\"events\":[]},{\"id\":\"anim_040j605\",\"name\":\"b\",\"duration\":1,\"timelines\":[{\"target\":\"bone\",\"id\":\"bone_ie6ff02\",\"property\":\"x\",\"keys\":[{\"time\":0,\"value\":0,\"curve\":\"linear\"}]},{\"target\":\"bone\",\"id\":\"bone_ie6ff02\",\"property\":\"rotation\",\"keys\":[{\"time\":0,\"value\":90,\"curve\":\"linear\"}]}],\"events\":[]},{\"id\":\"anim_9sgkc06\",\"name\":\"c\",\"duration\":1,\"timelines\":[{\"target\":\"bone\",\"id\":\"bone_ie6ff02\",\"property\":\"x\",\"keys\":[{\"time\":0,\"value\":100,\"curve\":\"linear\"}]},{\"target\":\"bone\",\"id\":\"bone_ie6ff02\",\"property\":\"rotation\",\"keys\":[{\"time\":0,\"value\":180,\"curve\":\"linear\"}]}],\"events\":[]}],\"stateMachines\":[{\"id\":\"sm_ugkpm07\",\"name\":\"sm\",\"inputs\":[{\"id\":\"in_zcbmo08\",\"name\":\"to\",\"type\":\"number\",\"default\":0}],\"bindings\":[],\"layers\":[{\"id\":\"sm_ugkpm07_layer1\",\"name\":\"Layer 1\",\"entry\":\"st_7bcny09\",\"states\":[{\"id\":\"st_7bcny09\",\"name\":\"a\",\"type\":\"animation\",\"animation\":\"anim_jbde804\",\"loop\":true,\"speed\":1,\"x\":160,\"y\":80},{\"id\":\"st_upqjp0a\",\"name\":\"b\",\"type\":\"animation\",\"animation\":\"anim_040j605\",\"loop\":true,\"speed\":1,\"x\":340,\"y\":80},{\"id\":\"st_fmear0b\",\"name\":\"c\",\"type\":\"animation\",\"animation\":\"anim_9sgkc06\",\"loop\":true,\"speed\":1,\"x\":520,\"y\":80}],\"transitions\":[{\"id\":\"tr_it4xt0c\",\"from\":\"@any\",\"to\":\"st_7bcny09\",\"conditions\":[{\"input\":\"in_zcbmo08\",\"op\":\"==\",\"value\":0}],\"duration\":1,\"curve\":[0.42,0,0.58,1],\"exitTime\":null},{\"id\":\"tr_ospby0d\",\"from\":\"@any\",\"to\":\"st_upqjp0a\",\"conditions\":[{\"input\":\"in_zcbmo08\",\"op\":\"==\",\"value\":1}],\"duration\":1,\"curve\":[0.42,0,0.58,1],\"exitTime\":null},{\"id\":\"tr_j3wnv0e\",\"from\":\"@any\",\"to\":\"st_fmear0b\",\"conditions\":[{\"input\":\"in_zcbmo08\",\"op\":\"==\",\"value\":2}],\"duration\":1,\"curve\":[0.42,0,0.58,1],\"exitTime\":null}]}],\"listeners\":[],\"scripts\":[]}],\"scripts\":[]}";
+	static final EASE = Curve.makeBezier(0.42, 0, 0.58, 1);
+
+	static function poses(eased:Bool):OpenBoneDocument {
+		return DocumentLoader.fromJson(eased ? POSES : StringTools.replace(POSES, "\"curve\":[0.42,0,0.58,1],", ""));
+	}
+
+	static function posed(sk:Skeleton, st:AnimationState, bone:String, prop:Bone->Float):Float {
+		sk.setToSetupPose();
+		st.apply();
+		return prop(sk.findBone(bone));
+	}
+
+	static function crossFadeChains() {
+		// AnimationState: a -> b interrupted half-way by c doesn't jump.
+		var sk = new Skeleton(poses(false));
+		var st = new AnimationState(sk);
+		var anim = sk.doc.findAnimation;
+		st.setAnimationData(0, anim("a"), true, 0);
+		st.update(0.1);
+		st.setAnimationData(0, anim("b"), true, 1);
+		st.update(0.5);
+		var x = posed(sk, st, "b", b -> b.x), y = posed(sk, st, "only-a", b -> b.y);
+		near("chain: a->b half-way x", x, -50);
+		near("chain: a->b half-way only-a y", y, 25);
+		st.setAnimationData(0, anim("c"), true, 1);
+		near("chain: interrupting doesn't move x", posed(sk, st, "b", b -> b.x), x);
+		near("chain: interrupting doesn't move y", posed(sk, st, "only-a", b -> b.y), y);
+		st.update(0.25); // c at 0.25, a -> b at 0.75: x = 0.75 * (0.75 * 0 + 0.25 * -100) + 0.25 * 100
+		near("chain: c at 0.25 over a->b at 0.75", posed(sk, st, "b", b -> b.x), 6.25);
+		near("chain: only-a's share", posed(sk, st, "only-a", b -> b.y), 9.375);
+		st.update(1);
+		near("chain: c's fade over", posed(sk, st, "b", b -> b.x), 100);
+		near("chain: only-a back to setup", posed(sk, st, "only-a", b -> b.y), 0);
+		ok("chain: released after the fade", st.tracks[0].mixingFrom == null);
+
+		// An uninterrupted fade is the plain cross-fade it always was.
+		sk = new Skeleton(poses(false));
+		st = new AnimationState(sk);
+		st.setAnimationData(0, sk.doc.findAnimation("a"), true, 0);
+		st.update(0.1);
+		st.setAnimationData(0, sk.doc.findAnimation("c"), true, 1);
+		st.update(0.3);
+		near("plain fade x", posed(sk, st, "b", b -> b.x), -100 + 200 * 0.3);
+		near("plain fade rotation", posed(sk, st, "b", b -> b.rotation), 180 * 0.3);
+
+		// A state machine interrupted mid-fade moves smoothly.
+		var inst = new OpenBoneInstance(poses(false));
+		var sm = inst.useStateMachine("sm");
+		var dt = 1.0 / 120;
+		inst.advance(dt);
+		sm.setInput("to", 1.0);
+		for (i in 0...60)
+			inst.advance(dt);
+		sm.setInput("to", 2.0);
+		var prev = inst.skeleton.findBone("b").x, maxJump = 0.0;
+		for (i in 0...180) {
+			inst.advance(dt);
+			var bx = inst.skeleton.findBone("b").x;
+			maxJump = Math.max(maxJump, Math.abs(bx - prev));
+			prev = bx;
+		}
+		ok("state machine chain: jump of " + maxJump, maxJump < 2.5);
+		near("state machine chain settles on c", prev, 100);
+	}
+
+	static function easedCrossFades() {
+		// AnimationState: the fade weight follows the curve.
+		var sk = new Skeleton(poses(false));
+		var st = new AnimationState(sk);
+		st.setAnimationData(0, sk.doc.findAnimation("a"), true, 0);
+		st.update(0.1);
+		var e = st.setAnimationData(0, sk.doc.findAnimation("c"), true, 1, EASE);
+		ok("eased: mixCurve kept", e.mixCurve == EASE);
+		st.update(0.25);
+		near("eased AnimationState fade", posed(sk, st, "b", b -> b.x), -100 + 200 * EASE.apply(0.25));
+
+		// A transition's curve eases the state machine's fade.
+		var inst = new OpenBoneInstance(poses(true));
+		var sm = inst.useStateMachine("sm");
+		inst.advance(0);
+		sm.setInput("to", 2.0);
+		inst.advance(0);
+		inst.advance(0.25);
+		near("eased transition", inst.skeleton.findBone("b").x, -100 + 200 * EASE.apply(0.25));
+
+		// An overshooting curve is clamped to the two poses.
+		sk = new Skeleton(poses(false));
+		st = new AnimationState(sk);
+		st.setAnimationData(0, sk.doc.findAnimation("a"), true, 0);
+		st.update(0.1);
+		st.setAnimationData(0, sk.doc.findAnimation("c"), true, 1, Curve.makeBezier(0.34, 1.56, 0.64, 1));
+		st.update(0.6);
+		ok("overshooting curve clamped", posed(sk, st, "b", b -> b.x) <= 100 + 1e-9);
 	}
 
 	static function jsNumberStrings() {

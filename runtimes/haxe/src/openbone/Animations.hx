@@ -87,7 +87,30 @@ class Animations {
 
 	/** Pose the skeleton with an animation at local time `time`, mixed over the current pose by `alpha`. */
 	public static function apply(sk:Skeleton, anim:AnimationData, time:Float, alpha:Float, ?mixOut:MixOut):Void {
-		applyTimelines(sk, anim, anim.timelines, time, alpha, mixOut);
+		applyTimelinesChain(sk, anim, anim.timelines, time, alpha, toChain(mixOut));
+	}
+
+	/** The same, for a member of a chain of cross-fades (see `MixChain`). */
+	public static function applyChain(sk:Skeleton, anim:AnimationData, time:Float, alpha:Float, chain:MixChain):Void {
+		applyTimelinesChain(sk, anim, anim.timelines, time, alpha, chain);
+	}
+
+	static function toChain(m:MixOut):MixChain {
+		return m == null ? null : new MixChain([new MixLink(m.into, 1 - m.alpha)], 1);
+	}
+
+	/** The lerp weight a chain member applies a blending timeline with (see `MixChain`). */
+	public static function chainAlpha(chain:MixChain, tl:Timeline):Float {
+		var remaining = 1.0;
+		var claimed = 0.0;
+		for (link in chain.newer) {
+			if (keyedBy(link.animations, tl))
+				claimed += remaining * link.weight;
+			remaining *= 1 - link.weight;
+		}
+		var share = remaining * chain.weight;
+		var free = 1 - claimed;
+		return free > 1e-9 ? Math.min(1, share / free) : 0;
 	}
 
 	/** True for timelines whose values blend (a mix fades them); false for the ones that switch at keys. */
@@ -112,14 +135,22 @@ class Animations {
 	}
 
 	public static function applyTimelines(sk:Skeleton, anim:AnimationData, timelines:Array<Timeline>, time:Float, full:Float, ?mixOut:MixOut):Void {
+		applyTimelinesChain(sk, anim, timelines, time, full, toChain(mixOut));
+	}
+
+	/** Apply `timelines` at weight `full`; with `chain` (may be null), as a member of a chain of cross-fades. */
+	public static function applyTimelinesChain(sk:Skeleton, anim:AnimationData, timelines:Array<Timeline>, time:Float, full:Float, chain:MixChain):Void {
 		if (full <= 0)
 			return;
-		if (full >= 0.5 || sk.animationTime == null)
+		// Switches (attachments, inherit modes, IK steps) follow the fade's own weight: they change at its halfway point.
+		var own = chain != null ? full * chain.weight : full;
+		// Sequences follow the dominant animation's time.
+		if (own >= 0.5 || sk.animationTime == null)
 			sk.animationTime = time;
 		for (tl in timelines) {
 			if (tl.keys.length == 0)
 				continue;
-			var alpha = mixOut != null && blends(tl) && !keyedBy(mixOut.into, tl) ? mixOut.alpha : full;
+			var alpha = chain != null && blends(tl) ? full * chainAlpha(chain, tl) : own;
 			if (alpha <= 0)
 				continue;
 			switch (tl.target) {

@@ -459,6 +459,8 @@ struct TransitionData {
   Id id, from, to;
   std::vector<Condition> conditions;
   double duration = 0;
+  /** How the cross-fade's weight eases over `duration`, like a key curve (stepped holds the old state, then switches). */
+  Curve curve;
   std::optional<double> exitTime;
 };
 

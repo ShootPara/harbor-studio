@@ -431,7 +431,47 @@ function mapping(): OpenBoneDocument {
   return s.doc;
 }
 
-export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping };
+/**
+ * Eased cross-fades and fade chains: idle → run fades over 1.5 s with ease-in-out; the duck transition (its own
+ * curve) starts at 1.5 s and interrupts it, so idle and run keep fading out under duck. Colour, attachment and
+ * rotation keys, and a bone only idle keys (fades to setup through the chain).
+ */
+function easedMix(): OpenBoneDocument {
+  const s = store("easedMix");
+  image(s, "part", 30, 12);
+  s.apply("addBone", { name: "body", y: 80, length: 40 });
+  s.apply("addBone", { name: "head", parent: "body", x: 40, length: 20 });
+  s.apply("addBone", { name: "tail", parent: "body", x: -10, rotation: 180, length: 30 });
+  for (const b of ["body", "head", "tail"]) {
+    s.apply("addSlot", { name: b, bone: b });
+    s.apply("addRegion", { slot: b, image: "part", x: 15 });
+  }
+  s.apply("addRegion", { slot: "head", image: "part", name: "shout", activate: false });
+  const key = (anim: string, target: string, id: string, property: string, keys: unknown[]) => s.apply("setKeys", { animation: anim, target, id, property, keys });
+  s.apply("createAnimation", { name: "idle", duration: 1 });
+  key("idle", "bone", "body", "rotation", [{ time: 0, value: 80 }, { time: 0.5, value: 100 }, { time: 1, value: 80 }]);
+  key("idle", "bone", "tail", "rotation", [{ time: 0, value: 150 }, { time: 0.5, value: 210 }, { time: 1, value: 150 }]);
+  s.apply("createAnimation", { name: "run", duration: 0.6 });
+  key("run", "bone", "body", "rotation", [{ time: 0, value: 20 }, { time: 0.3, value: 40 }, { time: 0.6, value: 20 }]);
+  key("run", "bone", "body", "x", [{ time: 0, value: 30 }]);
+  key("run", "bone", "head", "rotation", [{ time: 0, value: -30 }, { time: 0.3, value: 30 }, { time: 0.6, value: -30 }]);
+  key("run", "slot", "body", "color", [{ time: 0, value: "#ff8040ff" }]);
+  s.apply("createAnimation", { name: "duck", duration: 1 });
+  key("duck", "bone", "body", "y", [{ time: 0, value: 40 }]);
+  key("duck", "bone", "body", "rotation", [{ time: 0, value: -60 }]);
+  key("duck", "slot", "head", "attachment", [{ time: 0, value: "shout" }]);
+  key("duck", "slot", "body", "color", [{ time: 0, value: "#4060ffff" }]);
+  s.apply("createStateMachine", { name: "mover" });
+  s.apply("addInput", { stateMachine: "mover", name: "run", type: "bool", default: false });
+  s.apply("addInput", { stateMachine: "mover", name: "duck", type: "bool", default: false });
+  for (const n of ["idle", "run", "duck"]) s.apply("addState", { stateMachine: "mover", name: n, animation: n });
+  s.apply("addTransition", { stateMachine: "mover", from: "idle", to: "run", duration: 1.5, curve: "easeInOut", conditions: [{ input: "run", op: "==", value: true }] });
+  s.apply("addTransition", { stateMachine: "mover", from: "@any", to: "duck", duration: 0.8, curve: [0.2, 0.9, 0.3, 1], conditions: [{ input: "duck", op: "==", value: true }] });
+  s.apply("addTransition", { stateMachine: "mover", from: "duck", to: "idle", duration: 0.5, curve: "stepped", conditions: [{ input: "duck", op: "==", value: false }] });
+  return s.doc;
+}
+
+export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix };
 
 /** Bounding-box queries recorded for a fixture (see conformance/README.md). Candidates unstable under a tiny nudge are dropped. */
 export interface BoundsQueries {

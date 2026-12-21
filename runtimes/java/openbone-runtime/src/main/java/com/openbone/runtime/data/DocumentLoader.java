@@ -662,6 +662,7 @@ public final class DocumentLoader {
           tr.conditions.add(co);
         }
         tr.duration = num(t, "duration", 0);
+        tr.curve = curve(t.get("curve"));
         tr.exitTime = optNum(t, "exitTime");
         layer.transitions.add(tr);
       }

@@ -1,6 +1,7 @@
 package com.openbone.runtime;
 
 import com.openbone.runtime.data.AnimationData;
+import com.openbone.runtime.data.Curve;
 import com.openbone.runtime.data.EventData;
 import com.openbone.runtime.data.Inherit;
 import com.openbone.runtime.data.OpenBoneDocument;
@@ -59,10 +60,35 @@ public final class StateMachineInstance {
     }
   }
 
+  /** A state in a layer's chain of cross-fades, fading in over the next (older) one. {@code state} null: the layer's exit. */
+  private static final class Fade {
+    final StateInstance state;
+    double mixTime;
+    final double mixDuration;
+    final Curve curve;
+
+    Fade(StateInstance state, double mixDuration, Curve curve) {
+      this.state = state;
+      this.mixDuration = mixDuration;
+      this.curve = curve != null ? curve : Curve.LINEAR;
+    }
+  }
+
+  /** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+  private static final int MAX_MIX_CHAIN = 8;
+
+  /** A fade's eased weight: 1 once it is over (or for the oldest state, which fades over nothing). */
+  private static double fadeWeight(Fade f, boolean older) {
+    if (!older) return 1;
+    // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+    return Math.min(1, Math.max(0, f.curve.apply(f.mixDuration > 0 ? Math.min(1, f.mixTime / f.mixDuration) : 1)));
+  }
+
   private static final class LayerInstance {
     final Layer data;
-    StateInstance current, from;
-    double mixTime, mixDuration;
+    StateInstance current;
+    /** The cross-fade chain, newest first ({@code fades.get(0).state} is {@code current}). The oldest one isn't fading in. */
+    List<Fade> fades = new ArrayList<>();
     boolean exited;
 
     LayerInstance(Layer data) {
@@ -494,24 +520,28 @@ public final class StateMachineInstance {
   }
 
   private void enter(LayerInstance l, State state, double mix) {
+    enter(l, state, mix, Curve.LINEAR);
+  }
+
+  private void enter(LayerInstance l, State state, double mix, Curve curve) {
     StateInstance prev = l.current;
     if (prev != null) {
       for (ScriptHandle h : prev.scripts) disposeQuietly(h);
       audio.stopOwner(prev.uid, mix, false);
       stateSounds(prev.data, "exit", null);
     }
+    // A fade that is still running keeps fading out under the new one, so interrupting it doesn't pop.
+    List<Fade> fades = mix > 0 ? new ArrayList<>(l.fades.subList(0, Math.min(l.fades.size(), MAX_MIX_CHAIN - 1))) : new ArrayList<>();
     if (state.type.equals("exit")) {
       l.exited = true;
-      l.from = prev;
       l.current = null;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      fades.add(0, new Fade(null, mix, curve));
+      l.fades = fades;
     } else {
       StateInstance inst = new StateInstance(state);
-      l.from = mix > 0 ? prev : null;
       l.current = inst;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      fades.add(0, new Fade(inst, mix, curve));
+      l.fades = fades;
       l.exited = false;
       stateSounds(state, "enter", inst.uid);
       for (StateMachineData.Emitter e : state.emitters) setEmitter(e.slot, e.emitting);
@@ -596,7 +626,7 @@ public final class StateMachineInstance {
       if (!canTake(t, cur)) continue;
       State to = stateById(l, t.to);
       if (to == null) continue;
-      enter(l, to, t.duration);
+      enter(l, to, t.duration, t.curve);
       return t;
     }
     String next = cur != null ? cur.data.onComplete : null;
@@ -672,15 +702,25 @@ public final class StateMachineInstance {
     return out;
   }
 
-  /** A layer's from/current application (§9.1 step 8). */
+  /** A layer's cross-fade chain application (§9.1 step 8). */
   private void applyLayer(LayerInstance l) {
-    double mixA = l.mixDuration > 0 ? Math.min(1, l.mixTime / l.mixDuration) : 1;
-    if (l.from != null) {
-      // Fading to a state: what it doesn't key fades from the old state's value to the pose underneath.
-      if (l.current != null) applyState(l.from, 1, stateAnimations(l.current), 1 - mixA);
-      else applyState(l.from, l.exited ? 1 - mixA : 1);
+    List<Fade> fades = l.fades;
+    if (fades.isEmpty()) return;
+    // Fading to the exit: everything under it fades out to the pose underneath.
+    boolean exiting = fades.get(0).state == null;
+    double scale = exiting ? 1 - fadeWeight(fades.get(0), fades.size() > 1) : 1;
+    List<Fade> chain = exiting ? fades.subList(1, fades.size()) : fades;
+    int n = chain.size();
+    List<MixLink> links = new ArrayList<>(n);
+    for (int i = 0; i < n; i++) {
+      Fade f = chain.get(i);
+      links.add(new MixLink(f.state != null ? stateAnimations(f.state) : new ArrayList<>(), fadeWeight(f, i < n - 1)));
     }
-    if (l.current != null) applyState(l.current, l.from != null ? mixA : 1);
+    // Oldest first, each over the ones before it: what a newer state doesn't key eases to the pose underneath.
+    for (int i = n - 1; i >= 0; i--) {
+      StateInstance s = chain.get(i).state;
+      if (s != null) applyState(s, scale, new MixChain(links.subList(0, i), links.get(i).weight));
+    }
   }
 
   private static final String[] BONE_PROPS = {"x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"};
@@ -715,25 +755,18 @@ public final class StateMachineInstance {
     }
   }
 
-  private void applyState(StateInstance s, double alpha) {
-    applyState(s, alpha, null, 0);
-  }
-
-  /**
-   * Pose a state at weight {@code alpha}. With {@code into} (the state being faded to) and its outgoing weight
-   * {@code outAlpha}, the blending values none of {@code into} key are applied at {@code outAlpha} instead (spec §5.1a).
-   */
-  private void applyState(StateInstance s, double alpha, List<AnimationData> into, double outAlpha) {
+  /** Pose a state at weight {@code alpha}, as a member of its layer's cross-fade chain (see {@link MixChain}). */
+  private void applyState(StateInstance s, double alpha, MixChain chain) {
     State d = s.data;
     if (d.type.equals("animation")) {
       AnimationData anim = doc.animationById(d.animation);
-      if (anim != null) Animations.apply(skeleton, anim, Animations.localTime(anim, s.time, d.loop), alpha, into == null ? null : new MixOut(into, outAlpha));
+      if (anim != null) Animations.apply(skeleton, anim, Animations.localTime(anim, s.time, d.loop), alpha, chain);
     } else if (d.type.equals("blend1d")) {
       BlendPair pair = blendPair(d);
       if (pair == null) return;
-      if (pair.lo != null) Animations.apply(skeleton, pair.lo, Animations.localTime(pair.lo, s.time, d.loop), alpha, into == null ? null : new MixOut(into, outAlpha));
+      if (pair.lo != null) Animations.apply(skeleton, pair.lo, Animations.localTime(pair.lo, s.time, d.loop), alpha, chain);
       if (pair.hi != null && pair.hi != pair.lo && pair.t > 0)
-        Animations.apply(skeleton, pair.hi, Animations.localTime(pair.hi, s.time, d.loop), alpha * pair.t, into == null ? null : new MixOut(into, outAlpha * pair.t));
+        Animations.apply(skeleton, pair.hi, Animations.localTime(pair.hi, s.time, d.loop), alpha * pair.t, chain);
     }
   }
 
@@ -772,15 +805,21 @@ public final class StateMachineInstance {
     fired.clear();
 
     for (LayerInstance l : layers) {
-      for (StateInstance s : new StateInstance[] {l.current, l.from}) {
+      for (Fade f : l.fades) {
+        StateInstance s = f.state;
         if (s == null) continue;
         s.prevTime = s.time > 0 ? s.time : Math.min(s.prevTime, s.time);
         s.time += dt * s.data.speed;
       }
       if (l.current != null && dt > 0) collectEvents(l.current);
-      if (l.from != null) {
-        l.mixTime += dt;
-        if (l.mixTime >= l.mixDuration) l.from = null;
+      // A finished fade lets go of everything under it.
+      for (int i = 0; i < l.fades.size() - 1; i++) {
+        Fade f = l.fades.get(i);
+        f.mixTime += dt;
+        if (f.mixTime >= f.mixDuration) {
+          l.fades.subList(i + 1, l.fades.size()).clear();
+          break;
+        }
       }
     }
 

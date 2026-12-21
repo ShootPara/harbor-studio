@@ -254,6 +254,11 @@ transitions, `listeners` and `scripts`.
   change from the setup pose is added on top of the layers before it (breathing, a recoil or a head turn over any
   walk). Other keys (colours, attachments, constraint values) take over on either kind. See
   [runtime-spec.md §9.1](runtime-spec.md#91-advancedt-order).
+- **Cross-fades**: a transition's `duration` (seconds) cross-fades from the old state to the new one, and its optional
+  `curve` eases that fade like a key curve: `"linear"` (default), `"stepped"` (hold the old state, then switch) or
+  bezier handles `[cx1, cy1, cx2, cy2]`, e.g. `[0.42, 0, 0.58, 1]` for ease-in-out. A transition taken while another
+  fade is still running doesn't cut it short: the older states keep fading out under the new one. See
+  [runtime-spec.md §5.1a](runtime-spec.md#51a-mix-chains-applyanimationsk-anim-time-alpha-mix).
 - **Flow**: a state's `onComplete` names the state to go to once its animation has played through (after the first
   cycle when it loops). The state's own transitions are checked first, so a trigger can still interrupt it.
 - **Conditions** on `string` inputs compare with `==` / `!=`.

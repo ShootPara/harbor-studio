@@ -780,6 +780,7 @@ std::shared_ptr<const Document> build(const json& j) {
               if (const json* cs = get(t, "conditions"))
                 for (const auto& c : *cs) td.conditions.push_back({str(c, "input"), str(c, "op", "=="), valueAt(c, "value")});
               td.duration = num(t, "duration");
+              td.curve = curve(t);
               td.exitTime = optNum(t, "exitTime");
               ld.transitions.push_back(std::move(td));
             }

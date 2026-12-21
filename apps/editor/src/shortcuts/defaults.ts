@@ -46,10 +46,14 @@ export const DEFAULT_SHORTCUTS: ShortcutDef[] = [
 
   // ---- View
   { id: "view.fit", label: "Fit artboard", group: "View", keys: ["F", "Shift+1"], scope: "editor" },
-  { id: "view.focus", label: "Focus selection", group: "View", keys: ["Shift+2"], scope: "editor" },
+  { id: "view.focus", label: "Frame selection", group: "View", keys: ["Shift+2"], scope: "editor" },
   { id: "view.zoomIn", label: "Zoom in", group: "View", keys: ["=", "Plus"], scope: "editor", repeat: true },
   { id: "view.zoomOut", label: "Zoom out", group: "View", keys: ["-"], scope: "editor", repeat: true },
   { id: "view.zoom100", label: "Zoom to 100%", group: "View", keys: ["Shift+0"], scope: "editor" },
+  { id: "view.rotateLeft", label: "Rotate view left (15°)", group: "View", keys: ["["], scope: "editor", repeat: true },
+  { id: "view.rotateRight", label: "Rotate view right (15°)", group: "View", keys: ["]"], scope: "editor", repeat: true },
+  { id: "view.flip", label: "Flip view (mirror, to check the drawing)", group: "View", keys: ["X"], scope: "editor" },
+  { id: "view.resetOrientation", label: "Reset view rotation and flip", group: "View", keys: ["\\"], scope: "editor" },
   { id: "view.grid", label: "Toggle grid", group: "View", keys: ["G"], scope: "editor" },
   { id: "view.pixelGrid", label: "Toggle pixel grid", group: "View", keys: [], scope: "editor" },
   { id: "view.smoothing", label: "Toggle image smoothing (pixel art)", group: "View", keys: [], scope: "editor" },

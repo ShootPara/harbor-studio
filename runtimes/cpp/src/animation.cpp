@@ -91,15 +91,30 @@ bool keyedBy(const std::vector<const AnimationData*>& anims, const Timeline& tl)
 
 }  // namespace
 
+double chainAlpha(const MixChain& chain, const Timeline& tl) {
+  double remaining = 1;
+  double claimed = 0;
+  for (const MixLink& link : chain.newer) {
+    if (keyedBy(link.animations, tl)) claimed += remaining * link.weight;
+    remaining *= 1 - link.weight;
+  }
+  const double share = remaining * chain.weight;
+  const double free = 1 - claimed;
+  return free > 1e-9 ? std::min(1.0, share / free) : 0;
+}
+
 /** filter: 0 = every timeline, 1 = bone timelines only, 2 = everything but bone timelines. */
-void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double full, int filter, const MixOut* mixOut) {
-  if (full <= 0) return;
-  if (full >= 0.5 || !sk.animationTime) sk.animationTime = time;
+void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double base, int filter, const MixChain* chain) {
+  if (base <= 0) return;
+  // Switches (attachments, inherit modes, IK steps) follow the fade's own weight: they change at its halfway point.
+  const double own = chain ? base * chain->weight : base;
+  // Sequences follow the dominant animation's time.
+  if (own >= 0.5 || !sk.animationTime) sk.animationTime = time;
   for (const Timeline& tl : anim.timelines) {
     if (tl.keys.empty()) continue;
     if (filter == 1 && tl.target != TimelineTarget::Bone) continue;
     if (filter == 2 && tl.target == TimelineTarget::Bone) continue;
-    const double alpha = mixOut && blends(tl) && !keyedBy(mixOut->into, tl) ? mixOut->alpha : full;
+    const double alpha = chain && blends(tl) ? base * chainAlpha(*chain, tl) : own;
     if (alpha <= 0) continue;
     switch (tl.target) {
       case TimelineTarget::Bone: {
@@ -202,7 +217,14 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
 
 void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha) { applyTimelines(sk, anim, time, alpha, 0, nullptr); }
 void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha, const MixOut& mixOut) {
-  applyTimelines(sk, anim, time, alpha, 0, &mixOut);
+  // Same as a chain with one newer link: `into` fading in at 1 - alpha.
+  MixChain chain;
+  chain.newer.push_back({mixOut.into, 1 - mixOut.alpha});
+  chain.weight = 1;
+  applyTimelines(sk, anim, time, alpha, 0, &chain);
+}
+void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha, const MixChain& chain) {
+  applyTimelines(sk, anim, time, alpha, 0, &chain);
 }
 
 double localTime(const AnimationData& anim, double total, bool loop) {
@@ -426,6 +448,26 @@ long long entryCounter = 0;
 
 TrackEntry::TrackEntry(const AnimationData* a, bool l) : uid("entry_" + std::to_string(++entryCounter)), animation(a), loop(l) {}
 
+double TrackEntry::mixWeight() const {
+  if (!mixingFrom) return 1;
+  // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+  return std::min(1.0, std::max(0.0, evalCurve(mixCurve, std::min(1.0, mixTime / orNum(mixDuration, 1)))));
+}
+
+namespace {
+/** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+constexpr int MAX_MIX_CHAIN = 8;
+
+void trimChain(TrackEntry& e) {
+  TrackEntry* n = &e;
+  for (int depth = 1; n->mixingFrom; depth++, n = n->mixingFrom.get())
+    if (depth >= MAX_MIX_CHAIN) {
+      n->mixingFrom = nullptr;
+      break;
+    }
+}
+}  // namespace
+
 double TrackEntry::localTime() const { return openbone::localTime(*animation, time, loop); }
 
 AnimationState::AnimationState(Skeleton& sk)
@@ -443,16 +485,19 @@ void AnimationState::endEntry(TrackEntry* e, double fade) {
   if (e) audio.stopOwner(e->uid, fade);
 }
 
-std::shared_ptr<TrackEntry> AnimationState::setAnimation(int track, const std::string& anim, bool loop, std::optional<double> mixOpt) {
+std::shared_ptr<TrackEntry> AnimationState::setAnimation(int track, const std::string& anim, bool loop, std::optional<double> mixOpt,
+                                                         std::optional<Curve> curve) {
   const double mix = mixOpt.value_or(defaultMix);
   auto entry = std::make_shared<TrackEntry>(resolve(anim), loop);
   if ((int)tracks.size() <= track) tracks.resize(track + 1);
   auto cur = tracks[track];
   endEntry(cur.get(), mix);
+  entry->mixCurve = curve.value_or(defaultMixCurve);
+  // A fade that is still running keeps fading out underneath, so interrupting it doesn't pop.
   if (cur && mix > 0) {
     entry->mixingFrom = cur;
-    cur->mixingFrom = nullptr;
     entry->mixDuration = mix;
+    trimChain(*entry);
   }
   tracks[track] = entry;
   queue.erase(std::remove_if(queue.begin(), queue.end(), [&](const Queued& q) { return q.track == track; }), queue.end());
@@ -460,9 +505,11 @@ std::shared_ptr<TrackEntry> AnimationState::setAnimation(int track, const std::s
   return entry;
 }
 
-std::shared_ptr<TrackEntry> AnimationState::addAnimation(int track, const std::string& anim, bool loop, double delay, std::optional<double> mixOpt) {
+std::shared_ptr<TrackEntry> AnimationState::addAnimation(int track, const std::string& anim, bool loop, double delay, std::optional<double> mixOpt,
+                                                         std::optional<Curve> curve) {
   const double mix = mixOpt.value_or(defaultMix);
   auto entry = std::make_shared<TrackEntry>(resolve(anim), loop);
+  entry->mixCurve = curve.value_or(defaultMixCurve);
   if ((int)tracks.size() <= track) tracks.resize(track + 1);
   if (!tracks[track]) {
     tracks[track] = entry;
@@ -492,11 +539,13 @@ void AnimationState::update(double dt) {
     if (!e) continue;
     e->prevTime = e->time > 0 ? e->time : std::min(e->prevTime, e->time);
     e->time += dt * e->speed;
-    if (e->mixingFrom) {
-      e->mixingFrom->prevTime = e->mixingFrom->time;
-      e->mixingFrom->time += dt * e->mixingFrom->speed;
-      e->mixTime += dt;
-      if (e->mixTime >= e->mixDuration) e->mixingFrom = nullptr;
+    // Every fade in the chain keeps running; a finished fade lets go of everything under it.
+    for (TrackEntry* n = e.get(); n && n->mixingFrom; n = n->mixingFrom.get()) {
+      TrackEntry& from = *n->mixingFrom;
+      from.prevTime = from.time;
+      from.time += dt * from.speed;
+      n->mixTime += dt;
+      if (n->mixTime >= n->mixDuration) n->mixingFrom = nullptr;
     }
     if (dt > 0) {
       playAudioKeys(audio, *e->animation, e->prevTime, e->time, e->loop, e->uid);
@@ -527,6 +576,7 @@ void AnimationState::update(double dt) {
       endEntry(e.get(), qq.mix);
       qq.entry->mixingFrom = e;
       qq.entry->mixDuration = qq.mix;
+      trimChain(*qq.entry);
       tracks[track] = qq.entry;
       if (onStart) onStart(*qq.entry, (int)track);
     }
@@ -538,14 +588,22 @@ void AnimationState::apply() { apply(skeleton); }
 void AnimationState::apply(Skeleton& sk) {
   for (const auto& e : tracks) {
     if (!e) continue;
-    if (e->mixingFrom) {
-      const double mix = std::min(1.0, e->mixTime / orNum(e->mixDuration, 1));
-      // What the new animation doesn't key fades from the old one's value to the pose underneath.
-      const std::vector<const AnimationData*> into{e->animation};
-      applyAnimation(sk, *e->mixingFrom->animation, e->mixingFrom->localTime(), e->alpha, MixOut{into, e->alpha * (1 - mix)});
-      applyAnimation(sk, *e->animation, e->localTime(), e->alpha * mix);
-    } else
+    if (!e->mixingFrom) {
       applyAnimation(sk, *e->animation, e->localTime(), e->alpha);
+      continue;
+    }
+    // The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
+    std::vector<const TrackEntry*> chain;
+    for (const TrackEntry* n = e.get(); n; n = n->mixingFrom.get()) chain.push_back(n);
+    std::vector<MixLink> links;
+    links.reserve(chain.size());
+    for (const TrackEntry* n : chain) links.push_back({{n->animation}, n->mixWeight()});
+    for (size_t i = chain.size(); i-- > 0;) {
+      MixChain mc;
+      mc.newer.assign(links.begin(), links.begin() + (std::ptrdiff_t)i);
+      mc.weight = links[i].weight;
+      applyAnimation(sk, *chain[i]->animation, chain[i]->localTime(), e->alpha, mc);
+    }
   }
 }
 

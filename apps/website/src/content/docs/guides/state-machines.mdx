@@ -36,7 +36,9 @@ click it.
 1. Open the **State Machine** panel (bottom dock) and press the **plus** button in the left panel's **State machines** list.
 2. Add **inputs** with the **plus** button at the top of the inputs list.
 3. Add states with **State**, pick each state's animation in the Inspector, and **Shift-drag** from one state to
-   another to add a transition. Select the transition to set its conditions, fade time and exit time.
+   another to add a transition. Select the transition to set its conditions, fade time, fade curve and exit time.
+   **Fade curve** eases the cross-fade (ease-in-out starts and lands softly; stepped holds the old state, then
+   switches). A transition taken while another fade is still running doesn't cut it: the older states keep fading out.
 4. Add **hit boxes** to the slots people should click (**Hit box** in the slot's Inspector, or the Pen tool for a
    custom outline), then add **listeners**: pick the event, the slot and the action.
 5. Press **Run** in the panel (or **Play** in the toolbar) to try it.

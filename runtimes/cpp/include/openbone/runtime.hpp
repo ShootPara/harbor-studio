@@ -355,10 +355,36 @@ struct MixOut {
   double alpha;
 };
 
+/** One cross-fade that is fading in over an older pose: what it plays and its (eased) weight, 0..1. */
+struct MixLink {
+  std::vector<const AnimationData*> animations;
+  double weight = 1;
+};
+
+/**
+ * Where an animation sits in a chain of cross-fades (a fade interrupted by another fade keeps fading out instead of
+ * popping). `newer`: the fades started after this one, newest first. `weight`: this one's own eased fade-in weight
+ * (1 when it isn't fading in).
+ *
+ * Every blending value ends up a weighted mix of the chain and the pose underneath. Going from the newest fade to the
+ * oldest, a fade that keys the value takes `remaining * weight` of it, and every fade (keying it or not) leaves
+ * `remaining * (1 - weight)` for the older ones, so values a newer fade doesn't key ease towards the pose underneath.
+ * Applied oldest first, each animation lerps by its share over what is left. With one fade this is MixOut.
+ */
+struct MixChain {
+  std::vector<MixLink> newer;
+  double weight = 1;
+};
+
+/** The lerp weight a chain member applies a blending timeline with (see MixChain). */
+double chainAlpha(const MixChain& chain, const Timeline& tl);
+
 /** Pose `sk` with `anim` at local time `time`, blended over the current pose by `alpha`. */
 void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha = 1);
 /** The same, for an animation being faded out (see MixOut). */
 void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha, const MixOut& mixOut);
+/** The same, for a member of a chain of cross-fades (see MixChain). */
+void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha, const MixChain& chain);
 double localTime(const AnimationData& anim, double total, bool loop);
 std::vector<FiredEvent> eventsBetween(const Document& doc, const AnimationData& anim, double prev, double next, bool loop);
 
@@ -413,9 +439,14 @@ class TrackEntry {
   const AnimationData* animation;
   bool loop;
   double time = 0, prevTime = -1e-6, speed = 1, alpha = 1;
+  /** The entry this one is fading in over (which may itself still be fading in over an older one). */
   std::shared_ptr<TrackEntry> mixingFrom;
   double mixTime = 0, mixDuration = 0;
+  /** How the fade-in weight eases over `mixDuration`: linear or a bezier, like key curves. */
+  Curve mixCurve;
   double completedLoops = 0;
+  /** The eased fade-in weight, 0..1 (1 once the fade is over or when there is none). */
+  double mixWeight() const;
   double duration() const { return animation->computedDuration; }
   double localTime() const;
   bool isComplete() const { return !loop && time >= duration(); }
@@ -427,13 +458,23 @@ class AnimationState {
   Skeleton& skeleton;
   std::vector<std::shared_ptr<TrackEntry>> tracks;
   double defaultMix = 0.2;
+  /** Curve new fades use unless one is given: linear or a bezier. */
+  Curve defaultMixCurve;
   AudioDirector audio;
   std::function<void(const FiredEvent&, int track)> onEvent;
   std::function<void(const TrackEntry&, int track)> onStart, onComplete;
   std::function<void(const AudioCommand&)> onAudio;
 
-  std::shared_ptr<TrackEntry> setAnimation(int track, const std::string& anim, bool loop = true, std::optional<double> mix = std::nullopt);
-  std::shared_ptr<TrackEntry> addAnimation(int track, const std::string& anim, bool loop = true, double delay = 0, std::optional<double> mix = std::nullopt);
+  /**
+   * Play an animation on a track, fading from what it plays now over `mix` seconds (default `defaultMix`) with `curve`
+   * (default `defaultMixCurve`). A fade that is still running keeps fading out underneath, so interrupting a fade
+   * doesn't pop.
+   */
+  std::shared_ptr<TrackEntry> setAnimation(int track, const std::string& anim, bool loop = true, std::optional<double> mix = std::nullopt,
+                                           std::optional<Curve> curve = std::nullopt);
+  /** Queue an animation to start after the current one completes (non-looping) or after `delay` seconds. */
+  std::shared_ptr<TrackEntry> addAnimation(int track, const std::string& anim, bool loop = true, double delay = 0, std::optional<double> mix = std::nullopt,
+                                           std::optional<Curve> curve = std::nullopt);
   void clearTrack(int track);
   void clearTracks();
   void update(double dt);

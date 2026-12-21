@@ -1189,6 +1189,9 @@ class SmTransition {
 	public final conditions:Array<SmCondition> = [];
 	public var duration = 0.0;
 
+	/** How the cross-fade's weight eases over `duration`, like a key curve (stepped holds the old state, then switches). */
+	public var curve = Curve.LINEAR;
+
 	/** Null when absent. */
 	public var exitTime:Null<Float>;
 

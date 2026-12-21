@@ -1,4 +1,5 @@
-import { BONE_PROPERTIES, type BoneProperty, getAttachment } from "@openbone/core";
+import { BONE_PROPERTIES, type BoneProperty, type Curve, EASINGS, getAttachment } from "@openbone/core";
+import { createSignal } from "solid-js";
 import { showPanel } from "./layout.ts";
 import { activeSkin, animationId, apply, autoKey, mode, ownerSkinArg, setAnimationId, setMode, setPlaying, store, time, toast, transaction } from "./state.ts";
 
@@ -32,13 +33,60 @@ export function enterAnimate(): boolean {
   return true;
 }
 
+// ---- last-used curve: new keys take the curve picked last (remembered between sessions) ----
+const CURVE_KEY = "openbone.lastCurve";
+const loadCurve = (): Curve => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CURVE_KEY) ?? "null");
+    if (v === "linear" || v === "stepped" || (Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === "number"))) return v as Curve;
+  } catch {
+    // no storage (private window) or a bad value: linear
+  }
+  return "linear";
+};
+const [lastCurve, setLastCurveSignal] = createSignal<Curve>(loadCurve());
+export { lastCurve };
+/** Remember a curve (or an EASINGS name) for the next new keys. */
+export function setLastCurve(c: Curve | string) {
+  const curve: Curve = typeof c === "string" && c in EASINGS ? EASINGS[c] : (c as Curve);
+  setLastCurveSignal(curve);
+  try {
+    localStorage.setItem(CURVE_KEY, JSON.stringify(curve));
+  } catch {
+    // not persisted
+  }
+}
+
+type KeyArgs = { animation: string; target?: unknown; id?: unknown; property?: unknown; attachment?: unknown; keys: { time: number; curve?: unknown; [k: string]: unknown }[]; [k: string]: unknown };
+
+/**
+ * Fill in the curve of keys that don't name one: a key replacing one at the same time keeps that key's curve, a new
+ * key takes the last-used curve. Keys that name a curve (stepped attachment keys) are left alone.
+ */
+export function withCurves<T extends KeyArgs>(args: T): T {
+  if (args.keys.every((k) => k.curve !== undefined)) return args;
+  const tl = store.doc.animations
+    .find((a) => a.id === args.animation || a.name === args.animation)
+    ?.timelines.find((t) => t.target === args.target && t.id === args.id && t.property === args.property && ("attachment" in t ? t.attachment : undefined) === args.attachment);
+  // Inherit modes are always stepped (the op forces it).
+  const fallback = lastCurve();
+  return {
+    ...args,
+    keys: args.keys.map((k) => {
+      if (k.curve !== undefined) return k;
+      const old = tl?.keys.find((o) => Math.abs(o.time - k.time) < 1e-6);
+      return { ...k, curve: old ? old.curve : fallback };
+    }),
+  };
+}
+
 /**
  * Set keys like the `setKeys` op, and when a key lands past an animation's fixed length, extend the length to it
  * (recording past the end grows the animation, as in Spine). One undo step.
  */
 export function setKeysExtending(args: { animation: string; keys: { time: number; [k: string]: unknown }[]; [k: string]: unknown }) {
   transaction("key", () => {
-    store.apply("setKeys", args);
+    store.apply("setKeys", withCurves(args));
     const a = store.doc.animations.find((x) => x.id === args.animation);
     const last = Math.max(...args.keys.map((k) => k.time));
     if (a && a.duration > 0 && last > a.duration + 1e-6) store.apply("updateAnimation", { animation: a.id, duration: last });

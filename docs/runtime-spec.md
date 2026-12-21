@@ -261,21 +261,44 @@ Arrays (`sampleArray`) lerp element-wise to the longer length, missing elements 
 `localTime(anim, total, loop)`: `d = animationDuration` (explicit `duration` if > 0, else the max time of every key,
 event key and audio key); `d ≤ 0` ⇒ 0; loop ⇒ `((total % d) + d) % d`; else `clamp(total, 0, d)`.
 
-### 5.1a Mixing out (`applyAnimation(sk, anim, time, alpha, mixOut)`)
-During a cross-fade the outgoing animation is applied with `mixOut = {into, alpha: outAlpha}`, where `into` is the
-list of animations being faded to and `outAlpha` the outgoing weight (`1 − mix`). For each timeline of the outgoing
-animation that **blends** and that **no animation in `into` keys**, `outAlpha` is used instead of `alpha`, so the value
-eases from the outgoing animation's value back to whatever is underneath (the setup pose on the first track / layer,
-the lower tracks' / layers' pose above it) and arrives there as the fade ends, instead of holding and snapping. Like
-Spine: timelines the incoming animation doesn't have are mixed out towards the setup pose.
+### 5.1a Mix chains (`applyAnimation(sk, anim, time, alpha, mix)`)
+A cross-fade can be interrupted by another before it ends, so the animations fading on a track or state-machine layer
+form a chain, newest first. Each member fades in over the ones older than it with its own weight `w` (the newest's
+eased mix; the oldest has nothing under it, `w = 1`). The chain is applied **oldest first**, each animation called
+with `mix = {newer, weight}`: `weight` its own `w`, `newer` the links `{animations, weight}` of every newer member,
+newest first.
+
+Per timeline of the animation being applied:
+- It **blends** and the chain is given ⇒ `alpha · chainAlpha(mix, tl)`:
+  ```
+  remaining = 1; claimed = 0
+  for link in newer (newest first):
+      if keys(link.animations, tl): claimed += remaining · link.weight
+      remaining *= 1 − link.weight
+  share = remaining · weight            // this animation's part of the final pose
+  free  = 1 − claimed                   // what newer animations that key it left over
+  return free > 1e-9 ? min(1, share / free) : 0
+  ```
+  Applied oldest first with ordinary lerps, these alphas give every animation its `share` of the value, and what no
+  animation keys keeps the pose underneath (the setup pose on the first track / layer, the lower tracks' / layers'
+  pose above it). So a value only an outgoing animation keys eases back to that pose and arrives there as the fade
+  ends, instead of holding and snapping; and an interrupted fade carries on fading out under the new one instead of
+  popping.
+- It doesn't blend, or no chain is given ⇒ `own = alpha · weight` (no chain: `alpha`).
 - Blends: bone x, y, rotation, scaleX/Y, shearX/Y; slot colour and dark; IK mix and softness; every transform, path and
   physics property; particle rate; deform offsets.
-- Doesn't (switches, unchanged, applied at `alpha`: the outgoing value holds until the fade ends unless the incoming
-  side keys it and is the stronger side): bone inherit, slot attachment, IK bend/stretch/compress, particle emitting,
+- Doesn't (switches at `own ≥ 0.5`, §5.1): bone inherit, slot attachment, IK bend/stretch/compress, particle emitting,
   sequence frame, draw order.
-- "Keys" = `into` has a timeline with at least one key and the same `target`, `id`, `property` and (deform, sequence)
-  `attachment`. Timelines both sides key are unchanged: the outgoing one at full `alpha`, the incoming one lerped over it.
-- A timeline whose resulting alpha is ≤ 0 is skipped. `sk.animationTime` still uses the call's `alpha`.
+- "Keys" = one of the link's animations has a timeline with at least one key and the same `target`, `id`, `property`
+  and (deform, sequence) `attachment`.
+- A timeline whose resulting alpha is ≤ 0 is skipped. `sk.animationTime = time` when `own ≥ 0.5` (or when unset).
+- The older form `mixOut = {into, alpha: outAlpha}` is the chain `{newer: [{animations: into, weight: 1 − outAlpha}],
+  weight: 1}`. With a single fade (outgoing at `alpha`, incoming lerped over it at `alpha · w`) the results are those
+  of a plain cross-fade.
+
+**Fade weight.** A fade of `duration` seconds with curve `c` (default `"linear"`) has, `mixTime` seconds in,
+`w = clamp(evalCurve(c, duration > 0 ? min(1, mixTime / duration) : 1), 0, 1)` — the same curve evaluation as keys
+(§5), clamped so overshooting curves don't push past either pose. `"stepped"` holds the outgoing pose to the end.
 
 ### 5.2 Events crossed (`animation.ts:eventsBetween`)
 For total (unwrapped) times `prev` (exclusive) → `next` (inclusive), nothing if `next ≤ prev`. For each event key **in
@@ -287,18 +310,23 @@ and the animation name. Audio keys use the same rule (`audio.ts:audioKeysBetween
 ## 6. AnimationState
 
 `animation-state.ts`. Each track holds a `TrackEntry {time = 0, prevTime = −1e-6, speed = 1, alpha = 1, mixingFrom,
-mixTime, mixDuration, completedLoops = 0}`.
+mixTime, mixDuration, mixCurve = "linear", completedLoops = 0}`. `mixingFrom` links to the entry faded from, which
+may itself still be mixing from an older one (a chain, §5.1a); a chain is cut at 8 entries.
+`entry.mixWeight = mixingFrom ? fade weight (§5.1a) of mixTime / (mixDuration ‖ 1) with mixCurve : 1`.
+`AnimationState.defaultMixCurve` (linear) is the curve used when none is passed.
 
-- `setAnimation(track, anim, loop, mix = 0.2)`: stops the current entry's looping sounds (fade `max(mix, fadeOut)`);
-  if there was an entry and `mix > 0`, the new entry mixes from it (`mixingFrom = cur`, `cur.mixingFrom = null`,
-  `mixDuration = mix`); queued entries for the track are dropped. The suite only calls it on an empty track 0.
-- `addAnimation(track, anim, loop, delay, mix)`: empty track ⇒ start now; else queue.
+- `setAnimation(track, anim, loop, mix = 0.2, curve = defaultMixCurve)`: stops the current entry's looping sounds
+  (fade `max(mix, fadeOut)`); if there was an entry and `mix > 0`, the new entry mixes from it (`mixingFrom = cur`,
+  which keeps its own `mixingFrom`, `mixDuration = mix`, `mixCurve = curve`); queued entries for the track are
+  dropped. The suite only calls it on an empty track 0.
+- `addAnimation(track, anim, loop, delay, mix, curve = defaultMixCurve)`: empty track ⇒ start now; else queue.
 - `update(dt)`: `audio.update(dt)`, then for each track in index order:
   ```
   e.prevTime = e.time > 0 ? e.time : min(e.prevTime, e.time)   // first step keeps −1e-6: keys at 0 fire once
   e.time += dt·e.speed
-  if e.mixingFrom: from.prevTime = from.time; from.time += dt·from.speed
-                   e.mixTime += dt; if e.mixTime ≥ e.mixDuration: e.mixingFrom = null
+  for each entry m along e's mixingFrom chain: m.prevTime = m.time; m.time += dt·m.speed
+  for each entry n from e along the chain while n.mixingFrom:
+      n.mixTime += dt; if n.mixTime ≥ n.mixDuration: n.mixingFrom = null; stop   // drops everything older
   if dt > 0: play audio keys crossed (prevTime, time]   (§10), then for each event crossed:
              play its audio (owner = entry), emit "event"
   d = duration; if d > 0:
@@ -306,15 +334,14 @@ mixTime, mixDuration, completedLoops = 0}`.
       if (loop ? loops > completedLoops : prevTime < d ≤ time): completedLoops = loops; emit "complete";
                                                                 if !loop: stop the entry's looping sounds
   queued q for this track: if (q.delay > 0 ? time ≥ q.delay : (!loop && time ≥ d) || (loop && d > 0 && time ≥ d)):
-      stop entry's loops (fade q.mix); q.entry.mixingFrom = e; mixDuration = q.mix; replace; emit "start"
+      stop entry's loops (fade q.mix); q.entry.mixingFrom = e; mixDuration = q.mix; cut the chain at 8; replace;
+      emit "start"
   ```
-  The mixed-out entry fires no events or audio.
-- `apply()`: tracks in index order (higher tracks lerp over lower ones):
-  `mixingFrom` ⇒ `mix = min(1, mixTime / (mixDuration ‖ 1))`;
-  `applyAnimation(from, from.localTime, alpha, {into: [entry.animation], alpha: alpha·(1 − mix)})` then
-  `applyAnimation(entry, entry.localTime, alpha·mix)`; else `applyAnimation(entry, localTime, alpha)`.
-  The outgoing animation is applied at full alpha and the incoming one lerped over it; what only the outgoing one keys
-  is mixed out towards the pose underneath (§5.1a).
+  Mixed-out entries fire no events or audio.
+- `apply()`: tracks in index order (higher tracks lerp over lower ones). Chain `[e, e.mixingFrom, …]` (newest first),
+  links `{animations: [n.animation], weight: n.mixWeight}`; for i from oldest to newest:
+  `applyAnimation(n_i, n_i.localTime, e.alpha, {newer: links[0..i), weight: links[i].weight})` (§5.1a). With one fade:
+  the outgoing animation at full alpha, the incoming one lerped over it at `alpha · mixWeight`.
 
 ## 7. Constraints
 
@@ -727,7 +754,9 @@ A snapshot of the current world pose, in skeleton space (y up, the draw list's c
 ## 9. State machines
 
 `state-machine.ts:StateMachineInstance`. Inputs start at their defaults (triggers `false`). Layers each hold
-`current`, `from`, `mixTime`, `mixDuration`, `exited`. A state instance has `time = 0`, `prevTime = −1e-6`.
+`current`, `exited` and `fades`: the cross-fade chain, newest first, each `{state (null = the exit), mixTime,
+mixDuration, curve}`; `fades[0].state` is `current` (or null when exited). A state instance has `time = 0`,
+`prevTime = −1e-6`.
 
 ### 9.1 `advance(dt)` order
 ```
@@ -737,15 +766,17 @@ A snapshot of the current world pose, in skeleton space (y up, the draw list's c
 4  onUpdate(dt): machine scripts, then each layer's current-state scripts
 5  per layer: settle(l)                                // §9.3
 6  clear all fired triggers
-7  per layer: for s in [current, from]: s.prevTime = s.time > 0 ? s.time : min(s.prevTime, s.time); s.time += dt·speed
+7  per layer: for each fade's state s: s.prevTime = s.time > 0 ? s.time : min(s.prevTime, s.time); s.time += dt·speed
              if current and dt > 0: collectEvents(current)          // §9.4
-             if from: mixTime += dt; if mixTime ≥ mixDuration: from = null
+             for i in 0 … fades.length − 2 (the oldest isn't fading): fades[i].mixTime += dt
+                 if fades[i].mixTime ≥ fades[i].mixDuration: fades.length = i + 1; stop   // drops the older ones
 8  skeleton.setToSetupPose()
-   per layer: mixA = mixDuration > 0 ? min(1, mixTime/mixDuration) : 1
-              if from: current ? applyState(from, 1, into = animations(current), outAlpha = 1 − mixA)   // §5.1a
-                               : applyState(from, exited ? 1 − mixA : 1)
-              if current: applyState(current, from ? mixA : 1)
-              a layer with blend "add" wraps those two lines in additive(…), below
+   per layer: w(f, i) = i is the last of its chain ? 1 : fade weight of f (§5.1a: mixTime/mixDuration, f.curve)
+              exiting = fades[0].state is null
+              scale = exiting ? 1 − w(fades[0]) (1 if it's alone) : 1;  chain = exiting ? fades[1…] : fades
+              links = chain mapped to {animations: animations(state), weight: w}
+              for i from chain.length − 1 down to 0: applyState(chain[i].state, scale, {newer: links[0..i), weight: links[i].weight})
+              a layer with blend "add" wraps the loop in additive(…), below
 9  script overrides: bone props (Object.assign onto the local pose), slot colour (parseHex) and attachment
 10 every number input → skeleton.inputValues;  emitter overrides → particleValues[slot].emitting
 11 applyBindings()                                     // §9.6
@@ -767,11 +798,12 @@ Non-bone timelines (slot colour and attachment, draw order, constraint values, d
 layer: they mix onto what earlier layers left, with the same alphas. Fading inside an additive layer fades its bone
 change towards zero (the setup pose underneath).
 
-### 9.2 Entering a state (`enter(l, state, mix)`)
+### 9.2 Entering a state (`enter(l, state, mix, curve)`)
 If there is a current state: dispose its scripts, stop its looping sounds (fade `max(mix, fadeOut)`), run its
-`exit` sound hooks. Exit state: `exited = true`, `from = previous`, `current = null`, `mixTime = 0`, `mixDuration = mix`
-(the layer fades out and never evaluates again). Otherwise: new instance; `from = mix > 0 ? previous : null` (an older
-`from` is dropped); `mixTime = 0`; `mixDuration = mix`; `exited = false`; `enter` sound hooks (owner = instance,
+`exit` sound hooks. `older = mix > 0 ? fades[0 … 7) : []` (an interrupted fade keeps fading out under the new one;
+the chain is cut at 8). Exit state: `exited = true`, `current = null`, `fades = [{null, 0, mix, curve}, …older]` (the
+layer fades out and never evaluates again). Otherwise: new instance; `fades = [{instance, 0, mix, curve}, …older]`;
+`exited = false`; `enter` sound hooks (owner = instance,
 tag `hook:<sound>`); `emitters` (`setEmitter`: override, and restart the emitter if switching on); `inputs`
 (`setInput`, only for inputs that exist); state scripts loaded fresh and `onStart` called. Emits `stateChange`.
 
@@ -779,7 +811,7 @@ tag `hook:<sound>`); `emitters` (`setEmitter`: override, and restart the emitter
 `settle`: up to 4 hops per layer: `t = evaluate(l)`; stop if null; else remove from the fired set every input named in
 `t`'s conditions. `evaluate`: nothing if exited. Candidates = transitions with `from` = current id or `@any`, stably
 sorted specific-first. Take the first with `canTake` whose target state exists (one to a missing state is skipped and
-keeps its triggers); enter it with `duration`. If none: if the current state has `onComplete` and `progress ≥ 1`, enter it with mix **0.1** and return null.
+keeps its triggers); enter it with `duration` and `curve` (default `"linear"`). If none: if the current state has `onComplete` and `progress ≥ 1`, enter it with mix **0.1** and return null.
 ```
 canTake(t, s):
   from != @any and to == s.id and no conditions ⇒ false
@@ -796,12 +828,11 @@ compare `String(v)` and `String(w)`. `==`: `v === w` (strict: `true ≠ 1`) or b
 Transitions use state time from *before* this frame's increment.
 
 ### 9.4 Applying states and collecting events
-`animation` state: `applyAnimation(anim, localTime(anim, s.time, loop), alpha)`. `blend1d`: `v = Number(input ?? 0)`;
+`applyState(s, alpha, chain)`. `animation` state: `applyAnimation(anim, localTime(anim, s.time, loop), alpha, chain)`. `blend1d`: `v = Number(input ?? 0)`;
 entries sorted by value (stable); `v ≥ last` ⇒ `lo = hi = last, t = 0`; else the first `i` with
 `e[i] ≤ v ≤ e[i+1]` gives `lo, hi`, `t = (v − lo)/((hi − lo) ‖ 1)`; below the first ⇒ `lo = hi = first`. Apply `lo` at
 `alpha`, then `hi` at `alpha·t` if it is a different animation and `t > 0` (each with its own `localTime`).
-When the state is being faded out to another one (`into` given), each call also passes `mixOut = {into, alpha:
-outAlpha}` (`outAlpha·t` for `hi`). `animations(state)`: `[anim]` for an animation state (none if missing), the
+Both calls pass the same `chain` (§5.1a). `animations(state)`: `[anim]` for an animation state (none if missing), the
 blend pair `[lo, hi]` (missing ones left out; `hi` included even when `t = 0` or `hi == lo`) for blend1d, none otherwise.
 `collectEvents(current)` (only the current state; for blend1d only `t ≥ 0.5 ? hi : lo`): audio keys crossed
 `(prevTime, time]` (owner = state instance), then each event crossed: play its audio (owner = state instance) and

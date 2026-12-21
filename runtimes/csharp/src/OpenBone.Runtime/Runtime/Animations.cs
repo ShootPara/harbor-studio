@@ -42,6 +42,31 @@ namespace OpenBone
         public double Alpha;
     }
 
+    /// <summary>One cross-fade that is fading in over an older pose: what it plays and its (eased) weight, 0..1.</summary>
+    public sealed class MixLink
+    {
+        public IReadOnlyList<AnimationData> Animations;
+        public double Weight;
+    }
+
+    /// <summary>
+    /// Where an animation sits in a chain of cross-fades (a fade interrupted by another fade keeps fading out instead of
+    /// popping). <see cref="Newer"/>: the fades started after this one, newest first. <see cref="Weight"/>: this one's own
+    /// eased fade-in weight (1 when it isn't fading in).
+    /// </summary>
+    /// <remarks>
+    /// Every blending value ends up a weighted mix of the chain and the pose underneath. Going from the newest fade to the
+    /// oldest, a fade that keys the value takes <c>remaining * weight</c> of it, and every fade (keying it or not) leaves
+    /// <c>remaining * (1 - weight)</c> for the older ones, so values a newer fade doesn't key ease towards the pose
+    /// underneath. Applied oldest first, each animation lerps by its share over what is left. With one fade this is
+    /// <see cref="MixOut"/>.
+    /// </remarks>
+    public sealed class MixChain
+    {
+        public IReadOnlyList<MixLink> Newer = Array.Empty<MixLink>();
+        public double Weight = 1;
+    }
+
     /// <summary>runtime/animation.ts: timeline sampling and application.</summary>
     public static class Animations
     {
@@ -104,6 +129,24 @@ namespace OpenBone
 
         public static void Apply(Skeleton sk, AnimationData anim, double time, double alpha = 1, MixOut mixOut = null) => Apply(sk, anim, anim.Timelines, time, alpha, mixOut);
 
+        /// <summary>Pose a member of a chain of cross-fades (see <see cref="MixChain"/>).</summary>
+        public static void Apply(Skeleton sk, AnimationData anim, double time, double alpha, MixChain chain) => Apply(sk, anim, anim.Timelines, time, alpha, chain);
+
+        /// <summary>The lerp weight a chain member applies a blending timeline with (see <see cref="MixChain"/>).</summary>
+        public static double ChainAlpha(MixChain chain, Timeline tl)
+        {
+            double remaining = 1;
+            double claimed = 0;
+            foreach (var link in chain.Newer)
+            {
+                if (KeyedBy(link.Animations, tl)) claimed += remaining * link.Weight;
+                remaining *= 1 - link.Weight;
+            }
+            double share = remaining * chain.Weight;
+            double free = 1 - claimed;
+            return free > 1e-9 ? Math.Min(1, share / free) : 0;
+        }
+
         /// <summary>True for timelines whose values blend (a mix fades them); false for the ones that switch at keys.</summary>
         static bool Blends(Timeline tl)
         {
@@ -132,14 +175,21 @@ namespace OpenBone
 
         /// <summary>Pose the skeleton with an animation's timelines at local time, blended over the current pose by alpha (§5).
         /// With <paramref name="mixOut"/> (an animation being faded out), blending timelines none of its <c>Into</c> key use its alpha (§5.1a).</summary>
-        public static void Apply(Skeleton sk, AnimationData anim, List<Timeline> timelines, double time, double full, MixOut mixOut = null)
+        public static void Apply(Skeleton sk, AnimationData anim, List<Timeline> timelines, double time, double full, MixOut mixOut = null) =>
+            Apply(sk, anim, timelines, time, full, mixOut == null ? null : new MixChain { Newer = new[] { new MixLink { Animations = mixOut.Into, Weight = 1 - mixOut.Alpha } }, Weight = 1 });
+
+        /// <summary>The same, for a member of a chain of cross-fades (see <see cref="MixChain"/>).</summary>
+        public static void Apply(Skeleton sk, AnimationData anim, List<Timeline> timelines, double time, double full, MixChain chain)
         {
             if (full <= 0) return;
-            if (full >= 0.5 || sk.AnimationTime == null) sk.AnimationTime = time;
+            // Switches (attachments, inherit modes, IK steps) follow the fade's own weight: they change at its halfway point.
+            double own = chain != null ? full * chain.Weight : full;
+            // Sequences follow the dominant animation's time.
+            if (own >= 0.5 || sk.AnimationTime == null) sk.AnimationTime = time;
             foreach (var tl in timelines)
             {
                 if (tl.Keys.Count == 0) continue;
-                double alpha = mixOut != null && Blends(tl) && !KeyedBy(mixOut.Into, tl) ? mixOut.Alpha : full;
+                double alpha = chain != null && Blends(tl) ? full * ChainAlpha(chain, tl) : own;
                 if (alpha <= 0) continue;
                 switch (tl.Target)
                 {

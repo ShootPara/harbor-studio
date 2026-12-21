@@ -45,6 +45,9 @@ at the top, with the waveform of each sound.
 Each key has a curve to the next one: **linear**, **stepped** or **bezier**. Click a key and set its curve in the
 **Key curve** panel. The **Graph** view shows the value curves themselves, with bezier handles you can drag.
 
+New keys take the curve you picked last, shown in the timeline's **New keys** list (pick one there to change it
+without touching any key). Keying over an existing key keeps that key's curve.
+
 <Shot name="anim-graph" alt="The Graph view of the walk: coloured curves for front-foot x, y and rotation, back-foot, hip, torso, head and arm rotations, with key points and the playhead" caption="The Graph view: tick the properties to show, Normalize to compare curves of different ranges, and drag handles to shape the easing." />
 
 ## Free-form deformation
@@ -104,7 +107,9 @@ moves** you type. Slots, events and sounds come along as with **Import from proj
 
 Animations play on **tracks**. A higher track overrides a lower one for the properties it keys, so an `aim` animation
 on track 1 can run over a `walk` on track 0. Changing animation on a track **cross-fades**; properties only the
-outgoing animation keyed ease back to the setup pose. State machines do all of this for you: see
+outgoing animation keyed ease back to the setup pose. A fade can follow a curve (`setAnimation(0, "run", true, 0.3,
+"easeInOut")` in code, or a transition's **Fade curve**), and changing again mid-fade doesn't pop: the earlier
+animations keep fading out under the new one. State machines do all of this for you: see
 [State machines](/guides/state-machines/).
 
 <LivePlayer example="knight" />

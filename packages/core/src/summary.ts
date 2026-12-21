@@ -55,7 +55,7 @@ export function summarize(d: OpenBoneDocument): string {
         const cond = t.conditions
           .map((c) => `${sm.inputs.find((i) => i.id === c.input)?.name} ${c.op} ${JSON.stringify(c.value)}`)
           .join(" && ");
-        lines.push(`    ${sn(t.from)} → ${sn(t.to)} [${t.id}] ${cond || "(always)"} fade ${t.duration}s${t.exitTime != null ? ` exit@${t.exitTime}` : ""}`);
+        lines.push(`    ${sn(t.from)} → ${sn(t.to)} [${t.id}] ${cond || "(always)"} fade ${t.duration}s${t.curve && t.curve !== "linear" ? ` ${JSON.stringify(t.curve)}` : ""}${t.exitTime != null ? ` exit@${t.exitTime}` : ""}`);
       }
     }
     for (const b of sm.bindings ?? [])

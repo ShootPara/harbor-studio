@@ -114,24 +114,65 @@ export function keyedBy(anims: readonly AnimationData[], tl: Timeline): boolean 
  * How an animation being faded out is applied during a cross-fade: its blending timelines that none of `into` key
  * use `alpha` (the outgoing weight, `1 - mix`) instead of the full weight, so they ease back to the pose underneath
  * (the setup pose on the first track / layer) instead of holding and snapping when the fade ends.
+ * Same as a `MixChain` with one newer link `{ animations: into, weight: 1 - alpha }` and weight 1.
  */
 export interface MixOut {
   into: readonly AnimationData[];
   alpha: number;
 }
 
+/** One cross-fade that is fading in over an older pose: what it plays and its (eased) weight, 0..1. */
+export interface MixLink {
+  animations: readonly AnimationData[];
+  weight: number;
+}
+
+/**
+ * Where an animation sits in a chain of cross-fades (a fade interrupted by another fade keeps fading out instead of
+ * popping). `newer`: the fades started after this one, newest first. `weight`: this one's own eased fade-in weight
+ * (1 when it isn't fading in).
+ *
+ * Every blending value ends up a weighted mix of the chain and the pose underneath. Going from the newest fade to the
+ * oldest, a fade that keys the value takes `remaining × weight` of it, and every fade (keying it or not) leaves
+ * `remaining × (1 − weight)` for the older ones, so values a newer fade doesn't key ease towards the pose underneath.
+ * Applied oldest first, each animation lerps by its share over what is left: `share / (1 − shares of newer fades)`.
+ * With one fade this is the usual cross-fade (`MixOut`).
+ */
+export interface MixChain {
+  newer: readonly MixLink[];
+  weight: number;
+}
+
+/** The lerp weight a chain member applies a blending timeline with (see `MixChain`). */
+export function chainAlpha(chain: MixChain, tl: Timeline): number {
+  let remaining = 1;
+  let claimed = 0;
+  for (const link of chain.newer) {
+    if (keyedBy(link.animations, tl)) claimed += remaining * link.weight;
+    remaining *= 1 - link.weight;
+  }
+  const share = remaining * chain.weight;
+  const free = 1 - claimed;
+  return free > 1e-9 ? Math.min(1, share / free) : 0;
+}
+
+const toChain = (m: MixOut | MixChain): MixChain => ("into" in m ? { newer: [{ animations: m.into, weight: 1 - m.alpha }], weight: 1 } : m);
+
 /**
  * Pose the skeleton with an animation at local time `time`, blended over the current pose by `alpha`.
  * Values are absolute (not relative to setup), so un-keyed properties keep whatever is underneath.
  */
-export function applyAnimation(sk: Skeleton, anim: AnimationData, time: number, alpha = 1, mixOut?: MixOut) {
+export function applyAnimation(sk: Skeleton, anim: AnimationData, time: number, alpha = 1, mix?: MixOut | MixChain) {
   if (alpha <= 0) return;
+  const chain = mix && toChain(mix);
+  const base = alpha;
+  // Switches (attachments, inherit modes, IK steps) follow the fade's own weight: they change at its halfway point.
+  const own = chain ? base * chain.weight : base;
   // Sequences follow the dominant animation's time.
-  if (alpha >= 0.5 || sk.animationTime === null) sk.animationTime = time;
-  const full = alpha;
+  if (own >= 0.5 || sk.animationTime === null) sk.animationTime = time;
   for (const tl of anim.timelines) {
     if (!tl.keys.length) continue;
-    alpha = mixOut && blends(tl) && !keyedBy(mixOut.into, tl) ? mixOut.alpha : full;
+    alpha = chain && blends(tl) ? base * chainAlpha(chain, tl) : own;
     if (alpha <= 0) continue;
     switch (tl.target) {
       case "bone": {

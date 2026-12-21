@@ -918,6 +918,11 @@ export interface TransitionData {
   conditions: Condition[];
   /** Cross-fade seconds. */
   duration: number;
+  /**
+   * How the cross-fade's weight eases over `duration`, like a key curve: "linear" (default) or a bezier
+   * `[cx1, cy1, cx2, cy2]` ("stepped" holds the old state for the whole fade, then switches).
+   */
+  curve?: Curve;
   /** If set, only fires once the source animation has played this fraction (0..1, may exceed 1 for loops). */
   exitTime: number | null;
 }

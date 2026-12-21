@@ -662,7 +662,7 @@ namespace OpenBone
                 }
                 foreach (var t in l.Arr("transitions"))
                 {
-                    var tr = new TransitionData { Id = S(t, "id"), From = S(t, "from"), To = S(t, "to"), Duration = t.Num("duration"), ExitTime = t.NumOpt("exitTime") };
+                    var tr = new TransitionData { Id = S(t, "id"), From = S(t, "from"), To = S(t, "to"), Duration = t.Num("duration"), Curve = BuildCurve(t.Get("curve")), ExitTime = t.NumOpt("exitTime") };
                     foreach (var c in t.Arr("conditions")) tr.Conditions.Add(new Condition { Input = S(c, "input"), Op = c.Str("op", "=="), Value = Js.FromJson(c.Get("value")) });
                     layer.Transitions.Add(tr);
                 }

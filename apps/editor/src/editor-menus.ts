@@ -13,6 +13,7 @@ import { askForm } from "./dialogs.tsx";
 import type { MenuItem } from "./menu.tsx";
 import { anyLocked, cycleVisTo, isIsolated, isLocked, showImages, toggleLock, unlockAll, visOf } from "./visibility.ts";
 import { view3d, zView } from "./zview.ts";
+import { viewFlipped, viewTurned } from "./view-orient.ts";
 import { type AttTransform, type BoneTransform, attTransformsFor, transformAttachment, transformBone } from "./transform-actions.ts";
 import { attachmentOwner, getAttachment } from "@openbone/core";
 import { retraceMesh, traceRegion } from "./mesh-trace.ts";
@@ -248,7 +249,7 @@ export function selectionItems(): MenuItem[] {
       { label: isLocked(b.id) ? "Unlock" : "Lock (it and everything under it)", action: () => toggleLock(b.id) },
       "sep",
       { label: "Duplicate", shortcut: "edit.duplicate", disabled: !b.parent },
-      { label: "Focus in viewport", shortcut: "view.focus" },
+      { label: "Frame in viewport", shortcut: "view.focus" },
       ...(mode() === "animate" ? [{ label: "Set key", shortcut: "anim.setKey" } as MenuItem] : []),
       "sep",
       { label: `Delete “${b.name}”`, shortcut: "edit.delete", danger: true, disabled: !b.parent },
@@ -279,7 +280,7 @@ export function selectionItems(): MenuItem[] {
       "sep",
       { label: "Duplicate", shortcut: "edit.duplicate" },
       { label: slot.folder ? `Move to folder… (now “${slot.folder}”)` : "Move to folder…", action: () => void moveToFolder("slot", slot.id, slot.folder) },
-      { label: "Focus in viewport", shortcut: "view.focus" },
+      { label: "Frame in viewport", shortcut: "view.focus" },
       ...(mode() === "animate" ? [{ label: "Set key", shortcut: "anim.setKey" } as MenuItem] : []),
       "sep",
       { label: `Delete “${slot.name}”`, shortcut: "edit.delete", danger: true },
@@ -312,6 +313,11 @@ export function contextItems(target: HTMLElement): MenuItem[] | null {
       "sep",
       { label: "Fit artboard", shortcut: "view.fit" },
       { label: "Zoom to 100%", shortcut: "view.zoom100" },
+      { label: "Frame selection", shortcut: "view.focus" },
+      { label: "Rotate view left", shortcut: "view.rotateLeft" },
+      { label: "Rotate view right", shortcut: "view.rotateRight" },
+      { label: "Flip view", shortcut: "view.flip", checked: viewFlipped() },
+      { label: "Reset rotation and flip", shortcut: "view.resetOrientation", disabled: !viewTurned() },
       "sep",
       { label: "Bones", shortcut: "view.bones", checked: showBones() },
       { label: "Mesh wireframe", shortcut: "view.mesh", checked: showMesh() },

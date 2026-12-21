@@ -100,7 +100,10 @@ for (DrawItem it : inst.drawList()) { /* vertices, uvs, indices, color, dark, bl
 ```
 
 `inst.skeleton` gives bones (`world` matrices), slots, `setSkin`, `findBone`, `hitTest`, particle controls and
-`setText`. `inst.animationState` queues and mixes animations on tracks (`setAnimation`, `addAnimation`).
+`setText`. `inst.animationState` queues and mixes animations on tracks (`setAnimation`, `addAnimation`); a fade
+eases with an optional `Curve` (`setAnimation(track, anim, loop, mix, Curve.bezier(0.42, 0, 0.58, 1))`, default
+`defaultMixCurve`, linear), state-machine transitions with their `curve`, and interrupting a fade keeps the older
+one fading out underneath instead of popping.
 Draw item vertices are skeleton space (y up); uvs are in the item's texture (an image, or an atlas page when packed).
 Document fonts are in `doc.fonts` (`FontAsset`: family, `data:` URL or relative path, weight, style);
 `doc.findFont(family, weight)` picks the one a text of that family and weight uses (null: use an installed font).

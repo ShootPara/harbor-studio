@@ -2,7 +2,7 @@ import { type AnimationMarker, type Curve, EASINGS, type Key, type Timeline as T
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { isMac, tip } from "../shortcuts/index.ts";
 import { bakeConstraintsAsk } from "../bake.ts";
-import { enterAnimate } from "../edit.ts";
+import { enterAnimate, lastCurve, setLastCurve } from "../edit.ts";
 import { apply, currentAnimation, doc, mode, playing, selection, setMode, setPlaying, setTime, time, setAnimationId, autoKey, setAutoKey, toast, transaction } from "../state.ts";
 import { askForm, askText, confirmDelete } from "../dialogs.tsx";
 import { AudioTrack, addSoundKey } from "./AudioPanel.tsx";
@@ -61,7 +61,8 @@ function liveTimeline(tl: TL): TL | undefined {
   );
 }
 
-function curveName(c: Curve): string {
+/** "linear", "stepped", an EASINGS name, or "custom" for other bezier handles. */
+export function curveName(c: Curve): string {
   if (typeof c === "string") return c;
   const hit = Object.entries(EASINGS).find(([, v]) => v.every((x, i) => Math.abs(x - c[i]) < 1e-6));
   return hit ? hit[0] : "custom";
@@ -572,6 +573,8 @@ export function Timeline() {
                 onChange={(e) => {
                   const a = anim();
                   const curve = e.currentTarget.value;
+                  // New keys take this curve from now on.
+                  setLastCurve(curve);
                   // Every selected key gets the curve (one undo step).
                   if (a)
                     transaction("Set curve", () => {
@@ -599,6 +602,15 @@ export function Timeline() {
             Graph
           </button>
         </div>
+        <label class="new-curve" title="Curve new keys get (picking a curve for keys also sets it). Keying over an existing key keeps that key's curve.">
+          New keys
+          <select value={curveName(lastCurve())} onChange={(e) => setLastCurve(e.currentTarget.value)}>
+            <For each={["linear", "stepped", ...Object.keys(EASINGS)]}>{(c) => <option value={c} selected={c === curveName(lastCurve())}>{c}</option>}</For>
+            <option value="custom" disabled selected={curveName(lastCurve()) === "custom"}>
+              custom
+            </option>
+          </select>
+        </label>
         <Show when={timelineView() === "dopesheet"}>
           <label class="check" title="Show the ease editor for the selected key beside the dopesheet">
             <input type="checkbox" checked={showGraph()} onChange={(e) => setShowGraph(e.currentTarget.checked)} /> Key curve
@@ -965,6 +977,7 @@ function CurveEditor(props: { tl: TL; time: number }) {
       setDraft(null);
       const a = currentAnimation();
       if (!a || !c || c.every((v, i) => v === start[i])) return;
+      setLastCurve(c);
       apply("moveKey", { animation: a.id, ...keyArgs(props.tl), time: props.time, curve: c });
     };
     el.addEventListener("pointermove", move as EventListener);
@@ -972,6 +985,7 @@ function CurveEditor(props: { tl: TL; time: number }) {
   };
 
   const preset = (c: Curve | string) => {
+    setLastCurve(c);
     const a = currentAnimation();
     if (a) apply("moveKey", { animation: a.id, ...keyArgs(props.tl), time: props.time, curve: c });
   };

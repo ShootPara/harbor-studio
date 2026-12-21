@@ -3,12 +3,9 @@ import { animationDuration, descendantIds, get, getAttachment, newId } from "../
 import { cropKeys, keyKind, sampleKeys, wrapShiftKeys } from "../keys.ts";
 import type { AnimationData, Curve, Key, OpenBoneDocument, Timeline } from "../types.ts";
 import { BONE_PROPERTIES, CONSTRAINT_PROPERTIES, INHERIT_MODES, PARTICLE_PROPERTIES } from "../types.ts";
-import { EASINGS, curve as curveSchema, defineOp, hex, optId, ref, unchanged } from "./registry.ts";
+import { EASINGS, curve as curveSchema, defineOp, hex, namedCurve, optId, ref, unchanged } from "./registry.ts";
 
-const curveIn = z
-  .union([curveSchema, z.enum(["easeIn", "easeOut", "easeInOut", "backOut"])])
-  .default("linear")
-  .transform((c): Curve => (typeof c === "string" && c in EASINGS ? EASINGS[c] : (c as Curve)));
+const curveIn = namedCurve.default("linear");
 
 const target = z
   .enum(["bone", "slot", "ik", "transform", "path", "physics", "particles", "deform", "sequence", "drawOrder"])

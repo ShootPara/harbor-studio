@@ -45,13 +45,31 @@ struct StateInstance {
   std::vector<std::unique_ptr<ScriptHandle>> scripts;
 };
 
+/** A state in a layer's chain of cross-fades, fading in over the next (older) one. `state` null: the layer's exit. */
+struct Fade {
+  std::shared_ptr<StateInstance> state;
+  double mixTime = 0, mixDuration = 0;
+  Curve curve;
+};
+
+/** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+constexpr size_t MAX_MIX_CHAIN = 8;
+
 struct LayerInstance {
   explicit LayerInstance(const LayerData* d) : data(d) {}
   const LayerData* data;
-  std::shared_ptr<StateInstance> current, from;
-  double mixTime = 0, mixDuration = 0;
+  std::shared_ptr<StateInstance> current;
+  /** The cross-fade chain, newest first (`fades[0].state` is `current`). The oldest one isn't fading in. */
+  std::vector<Fade> fades;
   bool exited = false;
 };
+
+/** A fade's eased weight: 1 once it is over (or for the oldest state, which fades over nothing). */
+double fadeWeight(const Fade& f, bool older) {
+  if (!older) return 1;
+  // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+  return std::min(1.0, std::max(0.0, evalCurve(f.curve, f.mixDuration > 0 ? std::min(1.0, f.mixTime / f.mixDuration) : 1)));
+}
 
 struct BoneOverride {
   std::optional<double> v[7];
@@ -284,25 +302,26 @@ struct StateMachineInstance::Impl {
     }
   }
 
-  void enter(LayerInstance& l, const StateData& state, double mix) {
+  void enter(LayerInstance& l, const StateData& state, double mix, const Curve& curve = Curve()) {
     std::shared_ptr<StateInstance> prev = l.current;
     if (prev) {
       prev->scripts.clear();
       sm.audio.stopOwner(prev->uid, mix);
       stateSounds(*prev->data, false, nullptr);
     }
+    // A fade that is still running keeps fading out under the new one, so interrupting it doesn't pop.
+    std::vector<Fade> fades;
+    if (mix > 0) fades.assign(l.fades.begin(), l.fades.begin() + (std::ptrdiff_t)std::min(l.fades.size(), MAX_MIX_CHAIN - 1));
     if (state.type == StateType::Exit) {
       l.exited = true;
-      l.from = prev;
       l.current = nullptr;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      fades.insert(fades.begin(), Fade{nullptr, 0, mix, curve});
+      l.fades = std::move(fades);
     } else {
       auto inst = std::make_shared<StateInstance>(&state);
-      l.from = mix > 0 ? prev : nullptr;
       l.current = inst;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      fades.insert(fades.begin(), Fade{inst, 0, mix, curve});
+      l.fades = std::move(fades);
       l.exited = false;
       stateSounds(state, true, &inst->uid);
       for (const auto& e : state.emitters) sm.setEmitter(e.slot, e.emitting);
@@ -414,7 +433,7 @@ struct StateMachineInstance::Impl {
       for (const auto& s : l.data->states)
         if (s.id == t->to) to = &s;
       if (!to) continue;
-      enter(l, *to, t->duration);
+      enter(l, *to, t->duration, t->curve);
       return t;
     }
     if (cur && cur->data->onComplete && !cur->data->onComplete->empty() && progress(*cur) >= 1) {
@@ -563,25 +582,17 @@ struct StateMachineInstance::Impl {
     return out;
   }
 
-  void applyOne(const AnimationData& a, double time, double alpha, const std::vector<const AnimationData*>* into, double outAlpha) {
-    if (into) applyAnimation(sm.skeleton, a, time, alpha, MixOut{*into, outAlpha});
-    else applyAnimation(sm.skeleton, a, time, alpha);
-  }
-
-  /**
-   * Pose a state at weight `alpha`. With `into` (the state being faded to) and its outgoing weight `outAlpha`, the
-   * blending values none of `into` key are applied at `outAlpha` instead, so they fade towards the pose underneath.
-   */
-  void applyState(const StateInstance& s, double alpha, const std::vector<const AnimationData*>* into = nullptr, double outAlpha = 0) {
+  /** Pose a state at weight `alpha`, as a member of its layer's cross-fade chain (see MixChain). */
+  void applyState(const StateInstance& s, double alpha, const MixChain& chain) {
     const StateData& d = *s.data;
     if (d.type == StateType::Animation) {
-      if (const AnimationData* a = anim(d.animation)) applyOne(*a, localTime(*a, s.time, d.loop), alpha, into, outAlpha);
+      if (const AnimationData* a = anim(d.animation)) applyAnimation(sm.skeleton, *a, localTime(*a, s.time, d.loop), alpha, chain);
     } else if (d.type == StateType::Blend1d) {
       auto pair = blendPair(d);
       if (!pair) return;
-      if (pair->lo) applyOne(*pair->lo, localTime(*pair->lo, s.time, d.loop), alpha, into, outAlpha);
+      if (pair->lo) applyAnimation(sm.skeleton, *pair->lo, localTime(*pair->lo, s.time, d.loop), alpha, chain);
       if (pair->hi && pair->hi != pair->lo && pair->t > 0)
-        applyOne(*pair->hi, localTime(*pair->hi, s.time, d.loop), alpha * pair->t, into, outAlpha * pair->t);
+        applyAnimation(sm.skeleton, *pair->hi, localTime(*pair->hi, s.time, d.loop), alpha * pair->t, chain);
     }
   }
 
@@ -657,31 +668,49 @@ struct StateMachineInstance::Impl {
     for (auto& l : layers) settle(l);
     fired.clear();
     for (auto& l : layers) {
-      for (StateInstance* s : {l.current.get(), l.from.get()}) {
+      for (Fade& f : l.fades) {
+        StateInstance* s = f.state.get();
         if (!s) continue;
         s->prevTime = s->time > 0 ? s->time : std::min(s->prevTime, s->time);
         s->time += dt * s->data->speed;
       }
       if (l.current && dt > 0) collectEvents(*l.current);
-      if (l.from) {
-        l.mixTime += dt;
-        if (l.mixTime >= l.mixDuration) l.from = nullptr;
+      // A finished fade lets go of everything under it.
+      for (size_t i = 0; i + 1 < l.fades.size(); i++) {
+        Fade& f = l.fades[i];
+        f.mixTime += dt;
+        if (f.mixTime >= f.mixDuration) {
+          l.fades.resize(i + 1);
+          break;
+        }
       }
     }
     Skeleton& sk = sm.skeleton;
     sk.setToSetupPose();
     for (auto& l : layers) {
-      const double mixA = l.mixDuration > 0 ? std::min(1.0, l.mixTime / l.mixDuration) : 1;
       auto apply = [&] {
-        if (l.from) {
-          // Fading to a state: what it doesn't key fades from the old state's value to the pose underneath.
-          if (l.current) {
-            const auto into = stateAnimations(*l.current);
-            applyState(*l.from, 1, &into, 1 - mixA);
-          } else
-            applyState(*l.from, l.exited ? 1 - mixA : 1);
+        const std::vector<Fade>& fades = l.fades;
+        if (fades.empty()) return;
+        // Fading to the exit: everything under it fades out to the pose underneath.
+        const bool exiting = !fades[0].state;
+        const double scale = exiting ? 1 - fadeWeight(fades[0], fades.size() > 1) : 1;
+        const size_t first = exiting ? 1 : 0;
+        const size_t n = fades.size() - first;
+        std::vector<MixLink> links;
+        links.reserve(n);
+        for (size_t i = 0; i < n; i++) {
+          const Fade& f = fades[first + i];
+          links.push_back({f.state ? stateAnimations(*f.state) : std::vector<const AnimationData*>{}, fadeWeight(f, i + 1 < n)});
         }
-        if (l.current) applyState(*l.current, l.from ? mixA : 1);
+        // Oldest first, each over the ones before it: what a newer state doesn't key eases to the pose underneath.
+        for (size_t i = n; i-- > 0;) {
+          const StateInstance* s = fades[first + i].state.get();
+          if (!s) continue;
+          MixChain mc;
+          mc.newer.assign(links.begin(), links.begin() + (std::ptrdiff_t)i);
+          mc.weight = links[i].weight;
+          applyState(*s, scale, mc);
+        }
       };
       if (l.data->blend == LayerBlend::Add) additive(apply);
       else apply();

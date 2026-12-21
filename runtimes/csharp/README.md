@@ -60,6 +60,8 @@ hero.AudioCommand += c => audioBackend.Handle(c);                // play / stop 
 hero.Skeleton.SetSkin("armored");
 hero.Play("walk");                                                // or: var sm = hero.UseStateMachine("main");
 hero.AnimationState.AddAnimation(0, "jump", loop: false);
+// fades ease with an optional curve (default AnimationState.DefaultMixCurve, linear); transitions use their Curve
+hero.AnimationState.SetAnimation(0, "run", mix: 0.3, curve: new Curve { Kind = CurveKind.Bezier, X1 = 0.42, Y1 = 0, X2 = 0.58, Y2 = 1 });
 
 // every frame
 hero.Advance(dt);

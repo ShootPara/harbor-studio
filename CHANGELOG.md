@@ -11,6 +11,15 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
   Haxe runtimes with their engine samples. Draw lists carry `clip.inverse`, and the conformance suite has a new
   `clipping` fixture (`clipInverse: true` in its expected output). Files without the field draw as before.
 - MCP and ops: `add_clipping` takes `inverse`, and `update_attachment` can turn it on or off.
+- **Eased cross-fades.** A state machine transition's optional `curve` (`"linear"` default, `"stepped"` or bezier
+  handles, like key curves) eases its cross-fade, and `AnimationState.setAnimation` / `addAnimation` take a mix curve
+  (`TrackEntry.mixCurve`, `AnimationState.defaultMixCurve`). Every runtime supports it; the format change is additive.
+- **Interrupted fades no longer pop.** Changing state or animation while a cross-fade is still running keeps the older
+  animations fading out under the new one (a chain of up to 8), instead of dropping them. Values only older animations
+  key ease back to the pose underneath through the whole chain (runtime spec §5.1a). Uninterrupted fades give the
+  same results as before; the `example-knight`, `example-walker`, `example-crash` and atlas conformance outputs
+  changed only where a fade was interrupted, and a new `easedMix` fixture covers curves and interruptions.
+- MCP and ops: `add_transition` / `update_transition` take `curve` (also `"easeIn"`, `"easeOut"`, `"easeInOut"`).
 
 ### Editor
 - Mask Inspector: an **Inverse** checkbox.
@@ -18,6 +27,13 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
   the editor's preview. Not saved; Play and exports always use every timeline.
 - **Eyedropper** in colour fields: picks a colour from the screen where the browser supports it (Chromium, the Windows
   app), otherwise from the viewport or any other canvas in the editor.
+- Transition Inspector: a **Fade curve** list (linear, ease in, ease out, ease in-out, stepped).
+- **Last-used curve**: new keys take the curve picked last (in the key curve list, the Key curve panel or the
+  timeline's new **New keys** list), remembered between sessions. Keying over an existing key keeps its curve.
+- **Frame selection** (<kbd>Shift</kbd>+<kbd>2</kbd>) now fits every selected bone and part, not just the primary bone.
+- **Rotate and flip the view**: <kbd>[</kbd> / <kbd>]</kbd> turn the viewport 15° at a time, <kbd>X</kbd> mirrors it and
+  <kbd>\\</kbd> resets both (also in the View menu). Tools, picking and snapping work as usual in a turned view;
+  rulers hide while it's turned.
 
 ### C#
 - Fixed the ambiguous `cref` warning on `OpenBoneRenderer.SamplerState`.

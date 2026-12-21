@@ -2,7 +2,7 @@ import { BONE_PROPERTIES, animationDuration } from "@openbone/core";
 import { deleteBoneAsk, deleteSlotAsk } from "../destructive.ts";
 import { Skeleton, applyAnimation } from "@openbone/runtime";
 import { createSignal } from "solid-js";
-import { ensureAnimation, enterAnimate } from "../edit.ts";
+import { ensureAnimation, enterAnimate, withCurves } from "../edit.ts";
 import { toggleViewAid } from "../guides.ts";
 import { setVideoAnimOpen } from "../mocap/VideoToAnimationDialog.tsx";
 import { type PanelId, showPanel } from "../layout.ts";
@@ -109,13 +109,13 @@ function setKey() {
         const b = sk.boneById_(id);
         if (!b) continue;
         for (const property of BONE_PROPERTIES)
-          store.apply("setKeys", { animation: anim, target: "bone", id, property, keys: [{ time: t, value: Math.round((b as unknown as Record<string, number>)[property] * 1000) / 1000 }] });
+          store.apply("setKeys", withCurves({ animation: anim, target: "bone", id, property, keys: [{ time: t, value: Math.round((b as unknown as Record<string, number>)[property] * 1000) / 1000 }] }));
       }
     } else {
       const slot = sk.slotById_(s.id);
       if (!slot) return;
       const [r, g, bl, al] = slot.color;
-      store.apply("setKeys", { animation: anim, target: "slot", id: s.id, property: "color", keys: [{ time: t, value: `#${hex2(r)}${hex2(g)}${hex2(bl)}${hex2(al)}` }] });
+      store.apply("setKeys", withCurves({ animation: anim, target: "slot", id: s.id, property: "color", keys: [{ time: t, value: `#${hex2(r)}${hex2(g)}${hex2(bl)}${hex2(al)}` }] }));
       store.apply("setKeys", { animation: anim, target: "slot", id: s.id, property: "attachment", keys: [{ time: t, value: slot.attachmentName, curve: "stepped" }] });
     }
   });

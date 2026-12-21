@@ -181,6 +181,8 @@ namespace OpenBone
         public string Id, From, To;
         public List<Condition> Conditions = new List<Condition>();
         public double Duration;
+        /// <summary>How the cross-fade's weight eases over <see cref="Duration"/>, like a key curve (stepped holds the old state, then switches).</summary>
+        public Curve Curve = Curve.Linear;
         public double? ExitTime;
     }
 

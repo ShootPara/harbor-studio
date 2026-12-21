@@ -1,6 +1,7 @@
 package com.openbone.runtime;
 
 import com.openbone.runtime.data.AnimationData;
+import com.openbone.runtime.data.Curve;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -35,7 +36,11 @@ public final class AnimationState {
   public final List<TrackEntry> tracks = new ArrayList<>();
   private final List<Queued> queue = new ArrayList<>();
   public double defaultMix = 0.2;
+  /** Curve new fades use unless one is given: linear or a bezier. */
+  public Curve defaultMixCurve = Curve.LINEAR;
   public final AudioDirector audio;
+  /** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+  private static final int MAX_MIX_CHAIN = 8;
   private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
   public AnimationState(Skeleton skeleton) {
@@ -72,18 +77,37 @@ public final class AnimationState {
     tracks.set(track, e);
   }
 
+  private static void trimChain(TrackEntry e) {
+    TrackEntry n = e;
+    for (int depth = 1; n.mixingFrom != null; depth++, n = n.mixingFrom)
+      if (depth >= MAX_MIX_CHAIN) {
+        n.mixingFrom = null;
+        break;
+      }
+  }
+
   public TrackEntry setAnimation(int track, String anim, boolean loop) {
     return setAnimation(track, resolve(anim), loop, defaultMix);
   }
 
   public TrackEntry setAnimation(int track, AnimationData anim, boolean loop, double mix) {
+    return setAnimation(track, anim, loop, mix, defaultMixCurve);
+  }
+
+  /**
+   * Play an animation on a track, fading from what it plays now over {@code mix} seconds with {@code curve} (null =
+   * {@link #defaultMixCurve}). A fade that is still running keeps fading out underneath, so interrupting a fade
+   * doesn't pop.
+   */
+  public TrackEntry setAnimation(int track, AnimationData anim, boolean loop, double mix, Curve curve) {
     TrackEntry entry = new TrackEntry(anim, loop);
     TrackEntry cur = get(track);
     endEntry(cur, mix);
+    entry.mixCurve = curve != null ? curve : defaultMixCurve;
     if (cur != null && mix > 0) {
       entry.mixingFrom = cur;
-      cur.mixingFrom = null;
       entry.mixDuration = mix;
+      trimChain(entry);
     }
     put(track, entry);
     queue.removeIf(q -> q.track == track);
@@ -97,7 +121,13 @@ public final class AnimationState {
   }
 
   public TrackEntry addAnimation(int track, AnimationData anim, boolean loop, double delay, double mix) {
+    return addAnimation(track, anim, loop, delay, mix, defaultMixCurve);
+  }
+
+  /** {@link #addAnimation(int, AnimationData, boolean, double, double)} with the fade eased by {@code curve} (null = {@link #defaultMixCurve}). */
+  public TrackEntry addAnimation(int track, AnimationData anim, boolean loop, double delay, double mix, Curve curve) {
     TrackEntry entry = new TrackEntry(anim, loop);
+    entry.mixCurve = curve != null ? curve : defaultMixCurve;
     if (get(track) == null) {
       put(track, entry);
       for (Listener l : listeners) l.start(entry, track);
@@ -124,11 +154,13 @@ public final class AnimationState {
       if (e == null) continue;
       e.prevTime = e.time > 0 ? e.time : Math.min(e.prevTime, e.time);
       e.time += dt * e.speed;
-      if (e.mixingFrom != null) {
-        e.mixingFrom.prevTime = e.mixingFrom.time;
-        e.mixingFrom.time += dt * e.mixingFrom.speed;
-        e.mixTime += dt;
-        if (e.mixTime >= e.mixDuration) e.mixingFrom = null;
+      // Every fade in the chain keeps running; a finished fade lets go of everything under it.
+      for (TrackEntry n = e; n != null && n.mixingFrom != null; n = n.mixingFrom) {
+        TrackEntry from = n.mixingFrom;
+        from.prevTime = from.time;
+        from.time += dt * from.speed;
+        n.mixTime += dt;
+        if (n.mixTime >= n.mixDuration) n.mixingFrom = null;
       }
       if (dt > 0) {
         AudioDirector.playAudioKeys(audio, e.animation, e.prevTime, e.time, e.loop, e.uid);
@@ -163,6 +195,7 @@ public final class AnimationState {
         endEntry(e, q.mix);
         q.entry.mixingFrom = e;
         q.entry.mixDuration = q.mix;
+        trimChain(q.entry);
         tracks.set(track, q.entry);
         for (Listener l : listeners) l.start(q.entry, track);
       }
@@ -176,14 +209,19 @@ public final class AnimationState {
   public void apply(Skeleton sk) {
     for (TrackEntry e : tracks) {
       if (e == null) continue;
-      if (e.mixingFrom != null) {
-        double md = e.mixDuration == 0 || Double.isNaN(e.mixDuration) ? 1 : e.mixDuration;
-        double mix = Math.min(1, e.mixTime / md);
-        // What the new animation doesn't key fades from the old one's value to the pose underneath.
-        Animations.apply(sk, e.mixingFrom.animation, e.mixingFrom.localTime(), e.alpha,
-            new MixOut(java.util.Collections.singletonList(e.animation), e.alpha * (1 - mix)));
-        Animations.apply(sk, e.animation, e.localTime(), e.alpha * mix);
-      } else Animations.apply(sk, e.animation, e.localTime(), e.alpha);
+      if (e.mixingFrom == null) {
+        Animations.apply(sk, e.animation, e.localTime(), e.alpha);
+        continue;
+      }
+      // The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
+      List<TrackEntry> chain = new ArrayList<>();
+      for (TrackEntry n = e; n != null; n = n.mixingFrom) chain.add(n);
+      List<MixLink> links = new ArrayList<>(chain.size());
+      for (TrackEntry n : chain) links.add(new MixLink(java.util.Collections.singletonList(n.animation), n.mixWeight()));
+      for (int i = chain.size() - 1; i >= 0; i--) {
+        TrackEntry n = chain.get(i);
+        Animations.apply(sk, n.animation, n.localTime(), e.alpha, new MixChain(links.subList(0, i), links.get(i).weight));
+      }
     }
   }
 }

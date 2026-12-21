@@ -324,7 +324,7 @@ final class ConformanceTests: XCTestCase {
 
     /// Every reference file, by name. `testEveryFileIsListed` keeps this list in step with the directory.
     static let files = [
-        "atlas-knight", "atlas-polygons", "atlas-walker", "bounds", "clipping", "constraints", "dynamics", "example-button",
+        "atlas-knight", "atlas-polygons", "atlas-walker", "bounds", "clipping", "constraints", "dynamics", "easedMix", "example-button",
         "example-campfire", "example-crash", "example-fox", "example-knight", "example-robot", "example-rocket",
         "example-tail", "example-walker", "example-windswept", "interactive", "layers", "mapping", "meshes", "mixing", "paths", "rigging",
         "transforms",
@@ -388,6 +388,7 @@ final class ConformanceTests: XCTestCase {
     func testClipping() throws { try run("clipping") }
     func testConstraints() throws { try run("constraints") }
     func testDynamics() throws { try run("dynamics") }
+    func testEasedMix() throws { try run("easedMix") }
     func testExampleButton() throws { try run("example-button") }
     func testExampleCampfire() throws { try run("example-campfire") }
     func testExampleCrash() throws { try run("example-crash") }

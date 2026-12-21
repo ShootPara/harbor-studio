@@ -117,11 +117,13 @@ state.addAnimation(0, "idle"); // once attack completes
 for (let i = 0; i < 180; i++) inst.advance(1 / 60);
 ```
 
-- `setAnimation(track, anim, loop = true, mix = defaultMix)` replaces what a track plays, cross-fading over `mix` seconds.
-- `addAnimation(track, anim, loop = true, delay = 0, mix = defaultMix)` queues an animation. It starts after `delay`
+- `setAnimation(track, anim, loop = true, mix = defaultMix, curve = defaultMixCurve)` replaces what a track plays,
+  cross-fading over `mix` seconds. `curve` eases the fade like a key curve (`"linear"`, `"stepped"` or bezier handles
+  such as `[0.42, 0, 0.58, 1]`). Changing again mid-fade keeps the earlier animations fading out (no pop).
+- `addAnimation(track, anim, loop = true, delay = 0, mix = defaultMix, curve = defaultMixCurve)` queues an animation. It starts after `delay`
   seconds, or when the current one completes (or finishes a loop) if `delay` is 0.
 - Higher tracks are applied on top of lower ones. `clearTrack(track)` and `clearTracks()` stop them.
-- `TrackEntry` has `speed`, `alpha`, `time`, `localTime`, `duration` and `isComplete`.
+- `TrackEntry` has `speed`, `alpha`, `time`, `localTime`, `duration`, `isComplete`, `mixCurve` and `mixWeight`.
 - `AnimationState` events: `start`, `complete`, `event` and `audio`.
 
 ### State machines and inputs

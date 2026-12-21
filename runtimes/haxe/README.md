@@ -76,7 +76,10 @@ class Main {
 ```
 
 `inst.skeleton` gives bones (`world` matrices), slots, `setSkin`, `findBone`, `hitTest`, particle controls and
-`setText`. `inst.animationState` queues and mixes animations on tracks (`setAnimation`, `addAnimation`). Draw item
+`setText`. `inst.animationState` queues and mixes animations on tracks (`setAnimation`, `addAnimation`); a fade
+eases with an optional `Curve` (`setAnimationData(track, anim, loop, mix, Curve.makeBezier(0.42, 0, 0.58, 1))`,
+default `defaultMixCurve`, linear), state-machine transitions with their `curve`, and interrupting a fade keeps the
+older one fading out underneath instead of popping. Draw item
 vertices are skeleton space (y up); uvs are in the item's texture (an image, or an atlas page when packed), v down.
 
 Bounding boxes (like Spine's `SkeletonBounds`, docs/runtime-spec.md §8.10): `inst.skeleton.boundingBoxes()` returns an

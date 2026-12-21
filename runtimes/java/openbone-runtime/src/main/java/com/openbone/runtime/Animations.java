@@ -84,12 +84,34 @@ public final class Animations {
 
   /** Pose the skeleton with an animation at local time {@code time}, mixed over the current pose by {@code alpha}. */
   public static void apply(Skeleton sk, AnimationData anim, double time, double alpha) {
-    apply(sk, anim, anim.timelines, time, alpha, null);
+    apply(sk, anim, anim.timelines, time, alpha, (MixChain) null);
   }
 
   /** The same, for an animation being faded out (see {@link MixOut}); {@code mixOut} may be null. */
   public static void apply(Skeleton sk, AnimationData anim, double time, double alpha, MixOut mixOut) {
-    apply(sk, anim, anim.timelines, time, alpha, mixOut);
+    apply(sk, anim, anim.timelines, time, alpha, toChain(mixOut));
+  }
+
+  /** The same, for a member of a chain of cross-fades (see {@link MixChain}); {@code chain} may be null. */
+  public static void apply(Skeleton sk, AnimationData anim, double time, double alpha, MixChain chain) {
+    apply(sk, anim, anim.timelines, time, alpha, chain);
+  }
+
+  private static MixChain toChain(MixOut m) {
+    return m == null ? null : new MixChain(java.util.Collections.singletonList(new MixLink(m.into, 1 - m.alpha)), 1);
+  }
+
+  /** The lerp weight a chain member applies a blending timeline with (see {@link MixChain}). */
+  public static double chainAlpha(MixChain chain, Timeline tl) {
+    double remaining = 1;
+    double claimed = 0;
+    for (MixLink link : chain.newer) {
+      if (keyedBy(link.animations, tl)) claimed += remaining * link.weight;
+      remaining *= 1 - link.weight;
+    }
+    double share = remaining * chain.weight;
+    double free = 1 - claimed;
+    return free > 1e-9 ? Math.min(1, share / free) : 0;
   }
 
   /** True for timelines whose values blend (a mix fades them); false for the ones that switch at keys. */
@@ -117,15 +139,18 @@ public final class Animations {
   }
 
   static void apply(Skeleton sk, AnimationData anim, List<Timeline> timelines, double time, double alpha) {
-    apply(sk, anim, timelines, time, alpha, null);
+    apply(sk, anim, timelines, time, alpha, (MixChain) null);
   }
 
-  static void apply(Skeleton sk, AnimationData anim, List<Timeline> timelines, double time, double full, MixOut mixOut) {
+  static void apply(Skeleton sk, AnimationData anim, List<Timeline> timelines, double time, double full, MixChain chain) {
     if (full <= 0) return;
-    if (full >= 0.5 || sk.animationTime == null) sk.animationTime = time;
+    // Switches (attachments, inherit modes, IK steps) follow the fade's own weight: they change at its halfway point.
+    double own = chain != null ? full * chain.weight : full;
+    // Sequences follow the dominant animation's time.
+    if (own >= 0.5 || sk.animationTime == null) sk.animationTime = time;
     for (Timeline tl : timelines) {
       if (tl.keys.length == 0) continue;
-      double alpha = mixOut != null && blends(tl) && !keyedBy(mixOut.into, tl) ? mixOut.alpha : full;
+      double alpha = chain != null && blends(tl) ? full * chainAlpha(chain, tl) : own;
       if (alpha <= 0) continue;
       switch (tl.target) {
         case "bone": {
