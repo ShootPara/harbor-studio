@@ -52,6 +52,97 @@
       ],
       "port": 5187,
       "url": "http://127.0.0.1:5187"
+    },
+    {
+      "name": "editor-pen",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@openbone/editor",
+        "exec",
+        "vite",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5188",
+        "--strictPort"
+      ],
+      "port": 5188,
+      "url": "http://127.0.0.1:5188"
+    },
+    {
+      "name": "windswept-web",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5193",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/tmp/claude-1000/-home-user-projects-uxcentury-OpenBone/7edb766f-3b4a-41ff-a3cd-47829508ebbf/scratchpad/web/windswept-web"
+      ],
+      "port": 5193,
+      "url": "http://127.0.0.1:5193"
+    },
+    {
+      "name": "website",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@openbone/website",
+        "dev"
+      ],
+      "port": 5195,
+      "url": "http://127.0.0.1:5195"
+    },
+    {
+      "name": "wahala",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5197",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/home/user/projects/slots/wahala"
+      ],
+      "port": 5197,
+      "url": "http://127.0.0.1:5197"
+    },
+    {
+      "name": "website-dist",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5196",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/home/user/projects/uxcentury/OpenBone/apps/website/dist"
+      ],
+      "port": 5196,
+      "url": "http://127.0.0.1:5196"
+    },
+    {
+      "name": "engines-phaser3",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "OPENBONE_PHASER=3",
+        "pnpm",
+        "--filter",
+        "@openbone/examples",
+        "exec",
+        "vite",
+        "--config",
+        "engines/vite.config.ts",
+        "--port",
+        "5191",
+        "--strictPort"
+      ],
+      "port": 5191
     }
   ]
 }

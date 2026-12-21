@@ -277,6 +277,48 @@ export class CanvasRenderer {
       ctx.globalAlpha = it.color[3];
       const iw = tex.width;
       const ih = tex.height;
+      // Triangles that share one image->world map (a region's two triangles,
+      // flat parts of a mesh) are drawn once through one combined clip. Drawn
+      // one by one, their grown clips overlap along the shared edges and the
+      // overlap is painted twice: a bright seam under additive blending.
+      const tr = it.textureRect;
+      let group: number[][] = [];
+      let gm: number[] | null = null;
+      const flush = () => {
+        if (!gm || !group.length || !img) return;
+        ctx.save();
+        ctx.beginPath();
+        // Slightly expand each clip triangle around its centroid to hide seams
+        // with neighbouring groups; every triangle is wound the same way so the
+        // nonzero rule fills overlaps instead of cutting them out.
+        const grow = 0.6 / zoom;
+        for (const [x0, y0, x1, y1, x2, y2] of group) {
+          const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
+          const ex = (x: number, y: number): [number, number] => {
+            const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1;
+            return [x + (dx / l) * grow, y + (dy / l) * grow];
+          };
+          const ccw = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0) > 0;
+          ctx.moveTo(...ex(x0, y0));
+          if (ccw) {
+            ctx.lineTo(...ex(x1, y1));
+            ctx.lineTo(...ex(x2, y2));
+          } else {
+            ctx.lineTo(...ex(x2, y2));
+            ctx.lineTo(...ex(x1, y1));
+          }
+          ctx.closePath();
+        }
+        ctx.clip();
+        ctx.transform(gm[0], gm[1], gm[2], gm[3], gm[4], gm[5]);
+        // A packed image draws only its own rect of the page (not its neighbours or edge padding).
+        if (tr && tintedImg) ctx.drawImage(img, 0, 0, tr.width, tr.height, tr.x, tr.y, tr.width, tr.height);
+        else if (tr) ctx.drawImage(img, tr.x, tr.y, tr.width, tr.height, tr.x, tr.y, tr.width, tr.height);
+        else ctx.drawImage(img, 0, 0);
+        ctx.restore();
+        group = [];
+        gm = null;
+      };
       for (let t = 0; t < idx.length; t += 3) {
         const i0 = idx[t] * 2;
         const i1 = idx[t + 1] * 2;
@@ -304,28 +346,12 @@ export class CanvasRenderer {
         const d = ((y2 - y0) * (u1 - u0) - (y1 - y0) * (u2 - u0)) / det;
         const e = x0 - a * u0 - c * w0;
         const f = y0 - b * u0 - d * w0;
-        ctx.save();
-        // Slightly expand the clip triangle around its centroid to hide seams.
-        const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
-        const grow = 0.6 / zoom;
-        const ex = (x: number, y: number): [number, number] => {
-          const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1;
-          return [x + (dx / l) * grow, y + (dy / l) * grow];
-        };
-        ctx.beginPath();
-        ctx.moveTo(...ex(x0, y0));
-        ctx.lineTo(...ex(x1, y1));
-        ctx.lineTo(...ex(x2, y2));
-        ctx.closePath();
-        ctx.clip();
-        ctx.transform(a, b, c, d, e, f);
-        // A packed image draws only its own rect of the page (not its neighbours or edge padding).
-        const tr = it.textureRect;
-        if (tr && tintedImg) ctx.drawImage(img, 0, 0, tr.width, tr.height, tr.x, tr.y, tr.width, tr.height);
-        else if (tr) ctx.drawImage(img, tr.x, tr.y, tr.width, tr.height, tr.x, tr.y, tr.width, tr.height);
-        else ctx.drawImage(img, 0, 0);
-        ctx.restore();
+        const m = [a, b, c, d, e, f];
+        if (gm && !sameMap(gm, m)) flush();
+        gm ??= m;
+        group.push([x0, y0, x1, y1, x2, y2]);
       }
+      flush();
       if (tint && !tintedImg) {
         // No offscreen canvas to tint into: approximate by multiplying a colour fill over the geometry.
         ctx.save();
@@ -789,3 +815,9 @@ function extrude(ctx: Ctx2D, r: { x: number; y: number; width: number; height: n
 }
 
 export * from "./atlas.ts";
+
+/** True when two affine maps place every image pixel within ~1/100 px of each other. */
+function sameMap(p: number[], q: number[]): boolean {
+  for (let i = 0; i < 4; i++) if (Math.abs(p[i] - q[i]) > 1e-5 * Math.max(1, Math.abs(p[i]))) return false;
+  return Math.abs(p[4] - q[4]) < 1e-2 && Math.abs(p[5] - q[5]) < 1e-2;
+}
