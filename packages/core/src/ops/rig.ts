@@ -2,7 +2,7 @@ import { z } from "zod";
 import { attachmentOwner, defaultSkin, descendantIds, get, getAttachment, newId, sortBones } from "../document.ts";
 import { distToSegmentSq, gridMesh, shapeOutline, triangulate } from "../geometry.ts";
 import { smoothKnots } from "../path.ts";
-import { apply as applyM, invert, worldRotation } from "../math.ts";
+import { apply as applyM, invert, lerpColor, parseHex, toHex, worldRotation } from "../math.ts";
 import { setupWorld } from "../setup.ts";
 import { constraintOrder, nextConstraintOrder } from "../constraints.ts";
 import type { Attachment, BoneData, OpenBoneDocument, SkinData, SliderData, TransformConstraintData, TransformMapping, VertexWeight } from "../types.ts";
@@ -464,6 +464,7 @@ defineOp({
     triangles: z.array(z.number().int()).optional(),
     hull: z.number().int().optional(),
     color: hex.default("#ffffff"),
+    colors: z.array(hex).optional().describe("Vertex colours: one per vertex (explicit vertices only), blended across each triangle"),
   }),
   apply(doc, a) {
     const img = get.image(doc, a.image);
@@ -478,7 +479,7 @@ defineOp({
       doc,
       a.slot,
       a.skin,
-      { type: "mesh", name: a.name ?? img.name, image: img.id, ...mesh, color: a.color },
+      { type: "mesh", name: a.name ?? img.name, image: img.id, ...mesh, color: a.color, ...(a.colors ? { colors: checkVertexColors(a.colors, mesh.vertices.length / 2) } : {}) },
       a.activate,
     );
   },
@@ -709,13 +710,17 @@ function rebindWeights(doc: OpenBoneDocument, slotBone: string, att: Weighted & 
  */
 function updateMesh(doc: OpenBoneDocument, slotBone: string, att: MeshAtt, props: Record<string, unknown>) {
   if (att.linked) {
-    const geometry = ["vertices", "uvs", "triangles", "hull", "weights"].filter((k) => k in props);
+    const geometry = ["vertices", "uvs", "triangles", "hull", "weights", "colors"].filter((k) => k in props);
     if (geometry.length && props.linked !== null)
       throw new Error(`"${att.name}" is a linked mesh: its ${geometry.join(", ")} come from "${att.linked.mesh}". Edit that mesh, or unlink this one first (props: {linked: null}).`);
   }
   if (props.linked === null) {
     delete att.linked;
     delete props.linked;
+  }
+  if (props.colors === null) {
+    delete att.colors;
+    delete props.colors;
   }
   const oldN = att.vertices.length / 2;
   const next = { ...att, ...props } as MeshAtt;
@@ -734,6 +739,9 @@ function updateMesh(doc: OpenBoneDocument, slotBone: string, att: MeshAtt, props
     throw new Error(`triangles must be index triples in 0..${n - 1}`);
   // Re-bind the weighted mesh so the new vertex positions take effect.
   if ("vertices" in props && !("weights" in props) && att.weights) next.weights = rebindWeights(doc, slotBone, { vertices: att.vertices, weights: att.weights }, next.vertices);
+  // Vertex colours follow the vertices: a new vertex takes the colour of the nearest old one.
+  if ("vertices" in props && !("colors" in props) && att.colors && n !== oldN) next.colors = nearestColors(doc, slotBone, { ...att, colors: att.colors }, next.vertices);
+  if (next.colors) next.colors = checkVertexColors(next.colors, n);
   if (next.weights) {
     if (!Array.isArray(next.weights) || next.weights.length !== n) throw new Error(`weights must have one entry per vertex (${n})`);
     for (const list of next.weights)
@@ -742,6 +750,82 @@ function updateMesh(doc: OpenBoneDocument, slotBone: string, att: MeshAtt, props
   Object.assign(att, next);
   return { vertices: n, triangles: next.triangles.length / 3 };
 }
+
+/** Validate vertex colours: one hex colour per vertex. */
+function checkVertexColors(colors: unknown, n: number): string[] {
+  if (!Array.isArray(colors) || colors.length !== n || colors.some((c) => typeof c !== "string" || !hex.safeParse(c).success))
+    throw new Error(`colors must have one hex colour per vertex (${n})`);
+  return colors as string[];
+}
+
+/** Vertex colours for new `vertices` (slot-bone local): each takes the colour of the nearest old vertex in the setup pose. */
+function nearestColors(doc: OpenBoneDocument, slotBone: string, att: MeshAtt & { colors: string[] }, vertices: number[]): string[] {
+  const world = setupWorld(doc);
+  const slotM = world.get(slotBone)!;
+  const old = Array.from({ length: att.vertices.length / 2 }, (_, v) => vertexSetupWorld(att, world, slotBone, v));
+  return Array.from({ length: vertices.length / 2 }, (_, v) => {
+    const [wx, wy] = applyM(slotM, vertices[v * 2], vertices[v * 2 + 1]);
+    let best = Infinity;
+    let from = 0;
+    old.forEach(([ox, oy], i) => {
+      const d = (ox - wx) ** 2 + (oy - wy) ** 2;
+      if (d < best) [best, from] = [d, i];
+    });
+    return att.colors[Math.min(from, att.colors.length - 1)];
+  });
+}
+
+defineOp({
+  name: "setVertexColors",
+  group: "attachment",
+  description:
+    "Colour a mesh's vertices (multiplied with its image; blended smoothly across each triangle). Give `color` for some or all vertices, a `gradient` between two setup-pose world points, or `clear: true` to remove vertex colours.",
+  schema: z.object({
+    slot: ref("Slot"),
+    attachment: z.string(),
+    skin: ref("Skin").optional(),
+    color: hex.optional().describe("Colour for `vertices` (default every vertex)"),
+    vertices: z.array(z.number().int().min(0)).optional().describe("Vertex indices to colour (default all)"),
+    gradient: z
+      .object({
+        from: z.object({ x: z.number(), y: z.number() }),
+        to: z.object({ x: z.number(), y: z.number() }),
+        colors: z.array(hex).length(2).describe("Colour at `from` and at `to`"),
+      })
+      .optional()
+      .describe("Linear gradient across the mesh, in setup-pose world coordinates (applied to `vertices`, default all)"),
+    clear: z.boolean().optional().describe("Remove the vertex colours"),
+  }),
+  apply(doc, a) {
+    const slot = get.slot(doc, a.slot);
+    const att = getAttachment(doc, slot.id, a.attachment, a.skin ? get.skin(doc, a.skin).id : undefined);
+    if (!att || att.type !== "mesh") throw new Error(`"${a.attachment}" on slot "${slot.name}" is not a mesh`);
+    if (att.linked) throw new Error(`"${att.name}" is a linked mesh: its vertex colours come from "${att.linked.mesh}"`);
+    if (a.clear) {
+      delete att.colors;
+      return { vertices: 0 };
+    }
+    if (!a.color && !a.gradient) throw new Error("Give a color, a gradient or clear: true");
+    const n = att.vertices.length / 2;
+    const verts = a.vertices ?? Array.from({ length: n }, (_, i) => i);
+    for (const v of verts) if (v >= n) throw new Error(`Vertex ${v} is out of range (the mesh has ${n})`);
+    const colors = att.colors?.length === n ? att.colors.slice() : Array.from({ length: n }, () => "#ffffff");
+    const world = a.gradient ? setupWorld(doc) : null;
+    for (const v of verts) {
+      if (a.gradient && world) {
+        const { from, to } = a.gradient;
+        const [wx, wy] = vertexSetupWorld(att, world, slot.bone, v);
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 > 1e-12 ? Math.min(1, Math.max(0, ((wx - from.x) * dx + (wy - from.y) * dy) / len2)) : 0;
+        colors[v] = toHex(lerpColor(parseHex(a.gradient.colors[0]), parseHex(a.gradient.colors[1]), t));
+      } else colors[v] = a.color!;
+    }
+    att.colors = colors.map((c) => toHex(parseHex(c)));
+    return { vertices: verts.length };
+  },
+});
 
 defineOp({
   name: "deleteAttachment",
@@ -762,6 +846,23 @@ defineOp({
   },
 });
 
+/** Extra meshes for the weight ops: the same operation on several meshes, as one step. */
+const moreMeshes = z
+  .array(z.object({ slot: ref("Slot"), attachment: z.string(), skin: ref("Skin").optional() }))
+  .optional()
+  .describe("More meshes to do the same to, in the same step");
+
+type MeshRef = { slot: string; attachment: string; skin?: string };
+
+/** Run `fn` on the op's own mesh, then on each of `more`; a single mesh returns its own result. */
+function forEachMesh(a: MeshRef & { more?: MeshRef[] }, fn: (t: MeshRef, first: boolean) => Record<string, unknown>) {
+  const first = fn({ slot: a.slot, attachment: a.attachment, skin: a.skin }, true);
+  if (!a.more?.length) return first;
+  let vertices = Number(first.vertices ?? 0);
+  for (const t of a.more) vertices += Number(fn({ slot: t.slot, attachment: t.attachment, skin: t.skin }, false).vertices ?? 0);
+  return { meshes: a.more.length + 1, vertices };
+}
+
 defineOp({
   name: "autoWeights",
   group: "attachment",
@@ -774,8 +875,13 @@ defineOp({
     bones: z.array(ref("Bone")).min(1).describe("Bones that may influence the mesh"),
     maxInfluences: z.number().int().min(1).max(4).default(2),
     falloff: z.number().positive().default(2).describe("Higher = sharper transitions"),
+    more: moreMeshes,
   }),
-  apply(doc, a) {
+  apply: (doc, a) => forEachMesh(a, (t) => autoWeightsOne(doc, { ...a, ...t })),
+});
+
+function autoWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: string; skin?: string; bones: string[]; maxInfluences: number; falloff: number }) {
+  {
     const slot = get.slot(doc, a.slot);
     const att = getAttachment(doc, slot.id, a.attachment, a.skin ? get.skin(doc, a.skin).id : undefined);
     if (!att || (att.type !== "mesh" && att.type !== "path" && att.type !== "boundingBox")) throw new Error("autoWeights needs a mesh, path or bounding-box attachment");
@@ -803,8 +909,8 @@ defineOp({
     }
     att.weights = weights;
     return { vertices: weights.length };
-  },
-});
+  }
+}
 
 type MeshAtt = Extract<Attachment, { type: "mesh" }>;
 type World = ReturnType<typeof setupWorld>;
@@ -1005,10 +1111,15 @@ defineOp({
     slot: ref("Slot"),
     attachment: z.string(),
     skin: ref("Skin").optional(),
-    vertices: z.array(z.number().int().min(0)).optional().describe("Vertex indices (default all)"),
+    vertices: z.array(z.number().int().min(0)).optional().describe("Vertex indices (default all; only for the first mesh)"),
     strength: z.number().min(0).max(1).default(0.5),
+    more: moreMeshes,
   }),
-  apply(doc, a) {
+  apply: (doc, a) => forEachMesh(a, (t, first) => smoothWeightsOne(doc, { ...a, ...t, vertices: first ? a.vertices : undefined })),
+});
+
+function smoothWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: string; skin?: string; vertices?: number[]; strength: number }) {
+  {
     const { att, table, n } = meshWeightTable(doc, a.slot, a.attachment, a.skin);
     const verts = a.vertices ?? Array.from({ length: n }, (_, i) => i);
     const nb = new Map<number, Set<number>>();
@@ -1028,8 +1139,8 @@ defineOp({
     });
     verts.forEach((v, i) => (table[v] = next[i]));
     return writeWeights(doc, a.slot, a.attachment, toEdits(table, verts), "smoothWeights", a.skin);
-  },
-});
+  }
+}
 
 defineOp({
   name: "pruneWeights",
@@ -1039,11 +1150,16 @@ defineOp({
     slot: ref("Slot"),
     attachment: z.string(),
     skin: ref("Skin").optional(),
-    vertices: z.array(z.number().int().min(0)).optional(),
+    vertices: z.array(z.number().int().min(0)).optional().describe("Vertex indices (default all; only for the first mesh)"),
     threshold: z.number().min(0).max(1).default(0.05),
     maxInfluences: z.number().int().min(1).max(8).default(4),
+    more: moreMeshes,
   }),
-  apply(doc, a) {
+  apply: (doc, a) => forEachMesh(a, (t, first) => pruneWeightsOne(doc, { ...a, ...t, vertices: first ? a.vertices : undefined })),
+});
+
+function pruneWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: string; skin?: string; vertices?: number[]; threshold: number; maxInfluences: number }) {
+  {
     const { table, n } = meshWeightTable(doc, a.slot, a.attachment, a.skin);
     const verts = (a.vertices ?? Array.from({ length: n }, (_, i) => i)).filter((v) => {
       const kept = [...table[v]].sort((x, y) => y[1] - x[1]).filter(([, w], i) => i === 0 || (w >= a.threshold && i < a.maxInfluences));
@@ -1054,8 +1170,8 @@ defineOp({
     });
     if (!verts.length) return { vertices: 0 };
     return writeWeights(doc, a.slot, a.attachment, toEdits(table, verts), "pruneWeights", a.skin);
-  },
-});
+  }
+}
 
 defineOp({
   name: "swapWeights",

@@ -154,7 +154,7 @@ Sliders apply in order, before IK and the other constraints.
 | `type` | What it is |
 |---|---|
 | `region` | An image quad |
-| `mesh` | `uvs`, `triangles`, `vertices` or per-vertex `weights: [{bone, x, y, weight}]`, and the `hull` |
+| `mesh` | `uvs`, `triangles`, `vertices` or per-vertex `weights: [{bone, x, y, weight}]`, and the `hull`. Optional `colors`: one `#rrggbb[aa]` per vertex, multiplied with the image, the attachment colour and the slot colour and blended across each triangle (gradients, shading, fades); ignored unless there is exactly one per vertex. Linked meshes use their parent's |
 | `shape` | A rect, ellipse or polygon with fill and stroke |
 | `boundingBox` | A hit polygon |
 | `point` | A position and rotation on a bone |

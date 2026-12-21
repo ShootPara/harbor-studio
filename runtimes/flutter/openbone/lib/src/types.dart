@@ -335,7 +335,8 @@ class OpenBoneDrawItem {
   /// Two-colour tint dark RGB: output = dark + (color - dark) * texture.rgb. Null = plain multiply.
   final Float32List? dark;
 
-  /// Per-vertex straight RGBA (particles).
+  /// Per-vertex straight RGBA, tint included (replaces [color]): particle batches and meshes with vertex colours
+  /// (whose [color] stays the slot × attachment tint).
   final Float32List? colors;
 
   /// Index into [OpenBoneDrawList.clips], or -1.

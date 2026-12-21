@@ -371,6 +371,13 @@ namespace OpenBone
                             Hull = (int)a.Num("hull"),
                             Color = a.Str("color", "#ffffff"),
                         };
+                        var vc = a.Get("colors");
+                        if (vc != null && vc.Kind == JsonKind.Array)
+                        {
+                            var list = new List<string>();
+                            foreach (var x in vc.Items) list.Add(x.IsString ? x.AsString : "#ffffff");
+                            m.Colors = list.ToArray();
+                        }
                         var l = a.Get("linked");
                         if (l != null && l.IsObject) m.Linked = new LinkedMesh { Mesh = S(l, "mesh"), Slot = S(l, "slot"), Skin = S(l, "skin"), Deform = l.Bool("deform") };
                         r = m;

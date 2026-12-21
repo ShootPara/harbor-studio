@@ -113,7 +113,7 @@ void draw(SDL_Renderer* r, Textures& textures, const ob::Instance& inst, float o
       SDL_Vertex& v = verts[i];
       v.position = {ox + it.vertices[i * 2] * scale, oy - it.vertices[i * 2 + 1] * scale};
       v.tex_coord = {i * 2 + 1 < it.uvs.size() ? it.uvs[i * 2] : 0.f, i * 2 + 1 < it.uvs.size() ? it.uvs[i * 2 + 1] : 0.f};
-      const float* c = it.isParticles ? &it.colors[i * 4] : nullptr;
+      const float* c = i * 4 + 3 < it.colors.size() ? &it.colors[i * 4] : nullptr;  // particles, mesh vertex colours
       v.color = c ? SDL_FColor{ch(c[0]), ch(c[1]), ch(c[2]), ch(c[3])} : SDL_FColor{ch(it.color[0]), ch(it.color[1]), ch(it.color[2]), ch(it.color[3])};
     }
     indices.assign(it.indices.begin(), it.indices.end());

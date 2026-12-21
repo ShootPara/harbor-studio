@@ -893,3 +893,8 @@ body.eyedropper, body.eyedropper * { cursor: crosshair !important; }
 /* Timeline toolbar: the curve new keys get. */
 .new-curve { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 .new-curve select { max-width: 92px; }
+
+/* Inspector: vertex colours (solid colour, gradient row). */
+.vertex-colors { gap: 4px; }
+.vertex-colors .gradient-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.vertex-colors .gradient-row .field { flex: 1 1 45%; }

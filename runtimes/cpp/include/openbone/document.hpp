@@ -169,6 +169,9 @@ struct Attachment {
   std::vector<std::vector<VertexWeight>> weights;
   bool weighted = false;
   int hull = 0;
+  /** Mesh vertex colours, parsed: RGBA (straight alpha) per vertex, 4 floats each; empty when unset. Used only when
+   * there is exactly one per vertex. */
+  std::vector<float> vertexColors;
   bool linkedDeform = false;
   std::string linkedMesh;
   bool closed = false;            // path

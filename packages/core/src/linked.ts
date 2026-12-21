@@ -16,7 +16,7 @@ export function linkedParent(doc: OpenBoneDocument, skin: SkinData, slotId: Id, 
   return null;
 }
 
-const GEOMETRY = ["vertices", "uvs", "triangles", "hull", "weights"] as const;
+const GEOMETRY = ["vertices", "uvs", "triangles", "hull", "weights", "colors"] as const;
 
 /**
  * Copy each linked mesh's parent geometry into it (after every op, so renderers, exports and other runtimes read a

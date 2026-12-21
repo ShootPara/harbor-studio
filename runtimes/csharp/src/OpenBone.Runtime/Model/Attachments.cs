@@ -56,7 +56,33 @@ namespace OpenBone
         public VertexWeight[][] Weights;
         public int Hull;
         public string Color = "#ffffff";
+        /// <summary>
+        /// Vertex colours (hex, one per vertex), multiplied with the image, <see cref="Color"/> and the slot tint; null
+        /// when unset. Ignored unless there is exactly one per vertex.
+        /// </summary>
+        public string[] Colors;
         public LinkedMesh Linked;
+
+        private string[] _parsedFrom;
+        private float[] _parsed;
+
+        /// <summary><see cref="Colors"/> parsed to RGBA (4 floats per vertex), cached per array.</summary>
+        internal float[] ParsedColors()
+        {
+            if (Colors == null) return null;
+            if (!ReferenceEquals(_parsedFrom, Colors))
+            {
+                var p = new float[Colors.Length * 4];
+                for (int i = 0; i < Colors.Length; i++)
+                {
+                    var c = MathUtil.ParseHex(Colors[i] ?? "#ffffff");
+                    for (int k = 0; k < 4; k++) p[i * 4 + k] = (float)c[k];
+                }
+                _parsed = p;
+                _parsedFrom = Colors;
+            }
+            return _parsed;
+        }
     }
 
     public sealed class ShapeAttachment : Attachment

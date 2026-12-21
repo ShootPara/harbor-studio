@@ -207,13 +207,29 @@ class CanvasRenderer(
       }
     }
     val cs = it.colors
+    val c = it.color
     if (cs != null) {
-      // Particles: per-vertex colours modulate the texture (or are the fill for untextured squares).
+      // Particles and meshes with vertex colours: per-vertex colours modulate the texture (or are the fill for
+      // untextured squares).
       for (i in 0 until n) colors[i] = argb(cs[i * 4], cs[i * 4 + 1], cs[i * 4 + 2], cs[i * 4 + 3])
+      val d = it.dark
+      if (paint.shader != null && d != null && (d[0] > 0 || d[1] > 0 || d[2] > 0)) {
+        // Two-colour tint on top: the colour filter sees m = vertex colour × texture, so rgb' = dark + m × (1 − dark /
+        // tint) (tint = the item colour without vertex colours). Exact where a vertex colour is white; close otherwise.
+        fun k(t: Double, dk: Double) = if (t > 0) (1 - dk / t).toFloat() else 1f
+        colorMatrix.set(
+          floatArrayOf(
+            k(c[0], d[0]), 0f, 0f, 0f, d[0].toFloat() * 255,
+            0f, k(c[1], d[1]), 0f, 0f, d[1].toFloat() * 255,
+            0f, 0f, k(c[2], d[2]), 0f, d[2].toFloat() * 255,
+            0f, 0f, 0f, 1f, 0f,
+          ),
+        )
+        paint.colorFilter = ColorMatrixColorFilter(colorMatrix)
+      }
       canvas.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, verts, 0, if (paint.shader != null) texs else null, 0, colors, 0, idx, 0, it.indices.size, paint)
       return
     }
-    val c = it.color
     if (paint.shader == null) {
       // Solid fill (shapes): every vertex the item colour.
       val col = argb(c)

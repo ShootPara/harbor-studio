@@ -116,6 +116,20 @@ Weights say how much each bone moves each vertex.
 
 <Shot name="rig-weights" alt="Painting weights on Walker's scarf: the weights panel with Brush and Direct modes, Pies and Overlay toggles, the bone list with colours and locks, Smooth, Auto, Prune and Swap, and vertex pies over the scarf" caption="Weights on Walker's scarf. Each vertex shows a pie of its bones' colours; the overlay tints the mesh by the selected bone's weight." />
 
+### Several meshes at once
+
+<kbd>Shift</kbd>-click more parts in the Hierarchy or the viewport and the Inspector shows a **Meshes** section for all of
+them: **Trace** turns every selected image into a mesh, **Bind to bones** and **Auto weights** bind them all to the same
+bones, and **Smooth** and **Prune** clean them up together, each as a single undo step. With the **Weights** tool, one
+brush stroke paints every selected mesh.
+
+### Vertex colours
+
+A mesh can carry a colour per vertex, blended across its triangles and multiplied with the image and the slot's colour:
+shading, a glow at one end, a fade to transparent. In the mesh's Inspector, set one colour for the selected vertices (or
+all of them), or apply a **Gradient** in a chosen direction; with several meshes selected the gradient runs across all
+of them. **Clear vertex colours** removes them. Vertex colours survive editing and re-tracing the mesh.
+
 ## 6. Add IK
 
 Legs and arms are easier to animate with inverse kinematics: you move the foot, and the thigh and shin follow.

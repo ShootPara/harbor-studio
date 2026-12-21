@@ -1957,7 +1957,7 @@ final class ob_draw_item extends ffi.Struct {
   @ffi.Array.multi([3])
   external ffi.Array<ffi.Float> dark;
 
-  /// Per-vertex RGBA (particles), or NULL.
+  /// Per-vertex RGBA (4 floats per vertex, tint included), or NULL: particle batches and meshes with vertex colours.
   external ffi.Pointer<ffi.Float> colors;
 
   /// Index of the clipping mask (ob_instance_clip) this item is drawn inside, or -1.

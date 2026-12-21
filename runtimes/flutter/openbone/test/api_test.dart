@@ -76,6 +76,27 @@ void main() {
     inst.dispose();
   });
 
+  test('mesh vertex colours reach the draw list (tinted; a wrong count is ignored)', () {
+    // Slot "a" (#ff8040) holds a mesh (#ffffff80) with three vertex colours; slot "b" a mesh with two for three vertices.
+    final d = OpenBoneDocument.bytes(Uint8List.fromList(
+        '{"format":"openbone","version":1,"name":"vc","width":100,"height":100,"originX":0,"originY":0,"background":null,"fps":30,"images":[{"id":"img","name":"img","src":"","width":10,"height":10}],"skeleton":{"bones":[{"id":"b","name":"root","parent":null,"length":0,"x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"shearX":0,"shearY":0,"inherit":"normal"}],"slots":[{"id":"s1","name":"a","bone":"b","color":"#ff8040","attachment":"m","blend":"normal"},{"id":"s2","name":"b","bone":"b","color":"#ffffff","attachment":"m","blend":"normal"}],"skins":[{"id":"skin_default","name":"default","attachments":{"s1":{"m":{"type":"mesh","name":"m","image":"img","vertices":[0,0,10,0,0,10],"uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"hull":3,"color":"#ffffff80","colors":["#f00","#00ff0080","#0000ffff"]}},"s2":{"m":{"type":"mesh","name":"m","image":"img","vertices":[0,0,10,0,0,10],"uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"hull":3,"color":"#ffffff","colors":["#f00","#0f0"]}}}}],"ik":[],"transform":[],"path":[],"physics":[]},"events":[],"animations":[],"stateMachines":[],"scripts":[]}'.codeUnits));
+    final inst = d.createInstance();
+    inst.advance(0);
+    final items = inst.drawList().items;
+    expect(items.length, 2);
+    const h = 128 / 255, q = 64 / 255;
+    final want = [1, 0, 0, h, 0, h, 0, h * h, 0, 0, q, h];
+    expect(items[0].colors, isNotNull);
+    expect(items[0].colors!.length, 12);
+    for (var k = 0; k < 12; k++) {
+      expect(items[0].colors![k], closeTo(want[k], 1e-6));
+    }
+    expect(items[0].color[1], closeTo(h, 1e-6));
+    expect(items[1].colors, isNull);
+    inst.dispose();
+    d.dispose();
+  });
+
   test('bad input reports the native error', () {
     expect(() => OpenBoneDocument.bytes(Uint8List.fromList([1, 2, 3])), throwsA(isA<OpenBoneException>()));
     expect(() => doc.createInstance().setSkin('nope'), throwsA(isA<OpenBoneException>()));

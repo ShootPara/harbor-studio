@@ -84,7 +84,10 @@ public final class DrawItem {
   public String blend;
   public Stroke stroke;
   public ClipRegion clip;
-  /** Per-vertex RGBA for particles (replaces {@link #color}), or null. */
+  /**
+   * Per-vertex RGBA (4 per vertex, slot tint included; replaces {@link #color}), or null. Set on particle batches and on
+   * meshes with vertex colours (whose {@link #color} stays the slot x attachment tint, for renderers that ignore it).
+   */
   public double[] colors;
   /** Particle batches: look ("circle", "square", "spark", "image") and quad count; null otherwise. */
   public String particleLook;

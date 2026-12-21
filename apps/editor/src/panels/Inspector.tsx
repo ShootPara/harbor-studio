@@ -6,7 +6,8 @@ import { kbd, tip } from "../shortcuts/index.ts";
 import { For, Match, Show, Switch, createSignal } from "solid-js";
 import { commitBone, keyBoneInherit, keyBoneProperty, keyConstraint, keySlot } from "../edit.ts";
 import { imageFor } from "../images.ts";
-import { activeSkin, apply, currentAnimation, doc, mode, selection, setSelection, setTool, skinArg, store, time, transaction } from "../state.ts";
+import { activeSkin, apply, currentAnimation, doc, mode, selectedSlotIds, selection, setSelection, setTool, skinArg, store, time, transaction } from "../state.ts";
+import { MultiMeshTools, VertexColorTools } from "./MeshTools.tsx";
 import { askConfirm, askForm, confirmDelete } from "../dialogs.tsx";
 import { deleteAttachmentAsk, deleteBoneAsk, deleteConstraintAsk, deleteSlotAsk } from "../destructive.ts";
 import { ColorField, NumberField, Section, SelectField, TextField } from "./fields.tsx";
@@ -452,6 +453,9 @@ function AttachmentEditor(p: { slotId: string; att: Attachment; owner: SkinData 
                 </Show>
                 <Show when={!m().linked}>
                   <BindBones slotId={p.slotId} attachment={m().name} skin={p.owner.id} />
+                  <Show when={selectedSlotIds().length <= 1}>
+                    <VertexColorTools />
+                  </Show>
                 </Show>
                 <button
                   disabled={!!m().linked}
@@ -561,6 +565,9 @@ function SlotInspector(p: { id: string; attachment?: string }) {
   const animate = () => mode() === "animate";
   return (
     <Show when={slot()}>
+      <Show when={selectedSlotIds().length > 1}>
+        <MultiMeshTools />
+      </Show>
       <Section title="Slot">
         <TextField label="Name" value={slot()!.name} onCommit={(v) => apply("updateSlot", { slot: p.id, name: v })} />
         <SelectField label="Bone" value={slot()!.bone} options={doc().skeleton.bones.map((b) => ({ value: b.id, label: b.name }))} onCommit={(v) => apply("updateSlot", { slot: p.id, bone: v })} />

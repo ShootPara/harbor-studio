@@ -29,6 +29,7 @@ class UnitTest {
 		setMuteOverridesTheDocumentMix();
 		crossFadeChains();
 		easedCrossFades();
+		meshVertexColors();
 		for (f in failures)
 			Platform.println("  FAIL " + f);
 		Platform.println("Haxe (" + Platform.target() + ") unit tests: " + (checks - failures.length) + "/" + checks + " passed");
@@ -150,6 +151,30 @@ class UnitTest {
 		st.setAnimationData(0, sk.doc.findAnimation("c"), true, 1, Curve.makeBezier(0.34, 1.56, 0.64, 1));
 		st.update(0.6);
 		ok("overshooting curve clamped", posed(sk, st, "b", b -> b.x) <= 100 + 1e-9);
+	}
+
+	// Slot "a" (#ff8040) holds a mesh (#ffffff80) with three vertex colours; slot "b" a mesh with two for three vertices.
+	static final VERTEX_COLORS = "{\"format\":\"openbone\",\"version\":1,\"name\":\"vc\",\"width\":100,\"height\":100,\"originX\":0,\"originY\":0,\"background\":null,\"fps\":30,\"images\":[{\"id\":\"img\",\"name\":\"img\",\"src\":\"\",\"width\":10,\"height\":10}],\"skeleton\":{\"bones\":[{\"id\":\"b\",\"name\":\"root\",\"parent\":null,\"length\":0,\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"shearX\":0,\"shearY\":0,\"inherit\":\"normal\"}],\"slots\":[{\"id\":\"s1\",\"name\":\"a\",\"bone\":\"b\",\"color\":\"#ff8040\",\"attachment\":\"m\",\"blend\":\"normal\"},{\"id\":\"s2\",\"name\":\"b\",\"bone\":\"b\",\"color\":\"#ffffff\",\"attachment\":\"m\",\"blend\":\"normal\"}],\"skins\":[{\"id\":\"skin_default\",\"name\":\"default\",\"attachments\":{\"s1\":{\"m\":{\"type\":\"mesh\",\"name\":\"m\",\"image\":\"img\",\"vertices\":[0,0,10,0,0,10],\"uvs\":[0,0,1,0,0,1],\"triangles\":[0,1,2],\"hull\":3,\"color\":\"#ffffff80\",\"colors\":[\"#f00\",\"#00ff0080\",\"#0000ffff\"]}},\"s2\":{\"m\":{\"type\":\"mesh\",\"name\":\"m\",\"image\":\"img\",\"vertices\":[0,0,10,0,0,10],\"uvs\":[0,0,1,0,0,1],\"triangles\":[0,1,2],\"hull\":3,\"color\":\"#ffffff\",\"colors\":[\"#f00\",\"#0f0\"]}}}}],\"ik\":[],\"transform\":[],\"path\":[],\"physics\":[]},\"events\":[],\"animations\":[],\"stateMachines\":[],\"scripts\":[]}";
+
+	static function meshVertexColors() {
+		// Parsed per vertex and multiplied by the slot × attachment tint; a wrong count is ignored.
+		var doc = DocumentLoader.fromJson(VERTEX_COLORS);
+		var mesh:MeshAttachment = cast doc.defaultSkin().get("s1", "m");
+		eq("vertex colours: parsed", mesh.colors.join(","), "#f00,#00ff0080,#0000ffff");
+		var sk = new Skeleton(doc);
+		sk.updateWorldTransform();
+		var items = sk.drawList();
+		eq("vertex colours: items", items.length, 2);
+		var h = 128 / 255, q = 64 / 255;
+		var tint = [1, h, q, h];
+		for (k in 0...4)
+			near("vertex colours: color " + k, items[0].color[k], tint[k]);
+		var want = [1, 0, 0, h, 0, h, 0, h * h, 0, 0, q, h];
+		eq("vertex colours: count", items[0].colors == null ? -1 : items[0].colors.length, 12);
+		if (items[0].colors != null)
+			for (k in 0...12)
+				near("vertex colours: colors " + k, items[0].colors[k], want[k]);
+		ok("vertex colours: wrong count ignored", items[1].colors == null);
 	}
 
 	static function jsNumberStrings() {

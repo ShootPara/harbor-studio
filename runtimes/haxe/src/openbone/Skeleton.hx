@@ -1609,6 +1609,7 @@ class Skeleton {
 					var pk = packed.get(imageId);
 					var uvs:Array<Float>;
 					var indices:Array<Int>;
+					var vertexColors:Array<Float> = null;
 					if (isRegion) {
 						uvs = pk != null ? pk.regionUvs : REGION_UVS;
 						indices = REGION_INDICES;
@@ -1622,6 +1623,11 @@ class Skeleton {
 						var mesh:MeshAttachment = cast att;
 						uvs = pk != null ? pk.map.remap(mesh.uvs) : f32(mesh.uvs.copy());
 						indices = mesh.triangles;
+						// Vertex colours (exactly one per vertex), each multiplied by the slot × attachment tint.
+						if (mesh.colors != null && mesh.colors.length * 2 == vertices.length) {
+							var vc = mesh.parsedColors();
+							vertexColors = [for (i in 0...vc.length) JsNum.f32(vc[i] * color[i & 3])];
+						}
 					}
 					var it = new DrawItem();
 					it.slot = slot;
@@ -1634,6 +1640,7 @@ class Skeleton {
 					it.uvs = uvs;
 					it.indices = indices;
 					it.color = color;
+					it.colors = vertexColors;
 					it.dark = slot.dark;
 					it.blend = slot.data.blend;
 					items.push(it);

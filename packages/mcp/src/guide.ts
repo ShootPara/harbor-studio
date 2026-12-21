@@ -22,6 +22,9 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    trace_mesh on a mesh re-traces it in place and rebinds the same bones (tolerance 1–2 for detailed edges such as feet).
    set_weights_in_area {slot, attachment, area:{yMax:...} | polygon, influences, blend} pins every vertex in an area
    to bones (e.g. everything below the knees to the legs bone) without listing vertex indices.
+   auto_weights, smooth_weights and prune_weights take more:[{slot, attachment}] to do several meshes in one step.
+   set_vertex_colors {slot, attachment, color | gradient:{from, to, colors:[a, b]} | clear} tints mesh vertices
+   (shading, glows, fades); gradient points are in skeleton (world) coordinates.
 5. Constraints (solved every frame in one list; default order IK, transform, path, physics — set_constraint_order
    {constraints:[every constraint, first applied first]} changes it, [] restores the default):
    add_ik_constraint {bones:["thigh","shin"], target:"foot-target"} (target must not be a child of the chain);

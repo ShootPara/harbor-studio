@@ -104,7 +104,7 @@ typedef struct ob_draw_item {
   /** Two-colour tint: output = dark + (color - dark) * texture.rgb; has_dark = 0 means black (plain multiply). */
   int has_dark;
   float dark[3];
-  /** Per-vertex RGBA (particles), or NULL. */
+  /** Per-vertex RGBA (4 floats per vertex, tint included), or NULL: particle batches and meshes with vertex colours. */
   const float* colors;
   /** Index of the clipping mask (ob_instance_clip) this item is drawn inside, or -1. */
   int clip;

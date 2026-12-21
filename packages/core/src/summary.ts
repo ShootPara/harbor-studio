@@ -18,7 +18,7 @@ export function summarize(d: OpenBoneDocument): string {
   lines.push(`## Slots (${d.skeleton.slots.length}, back→front)`);
   const skin = defaultSkin(d);
   for (const s of d.skeleton.slots) {
-    const atts = Object.values(skin.attachments[s.id] ?? {}).map((a) => `${a.name}:${a.type}${(a.type === "mesh" || a.type === "path" || a.type === "boundingBox") && a.weights ? "(weighted)" : ""}`);
+    const atts = Object.values(skin.attachments[s.id] ?? {}).map((a) => `${a.name}:${a.type}${(a.type === "mesh" || a.type === "path" || a.type === "boundingBox") && a.weights ? "(weighted)" : ""}${a.type === "mesh" && a.colors ? "(vertex colours)" : ""}`);
     lines.push(`- ${s.name} [${s.id}] on ${name(s.bone)} shows ${s.attachment ?? "nothing"}; attachments: ${atts.join(", ") || "none"}`);
   }
   if (d.fonts?.length) lines.push(`## Fonts: ${d.fonts.map((f) => `${f.family} ${f.weight ?? 400}${f.style === "italic" ? " italic" : ""} [${f.id}] ${f.src.startsWith("data:") ? "embedded" : f.src}`).join("; ")}`);

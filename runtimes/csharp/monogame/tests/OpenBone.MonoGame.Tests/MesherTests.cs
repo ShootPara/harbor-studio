@@ -92,6 +92,22 @@ namespace OpenBone.MonoGame.Tests
         }
 
         [Fact]
+        public void MeshVertexColoursArePerVertexAndKeepTheDarkTint()
+        {
+            // A textured mesh with vertex colours (tint already folded in) and a two-colour (dark) tint.
+            var it = Quad(ImgA, dark: new double[] { 0.2, 0.4, 0.6 });
+            it.Colors = new[] { 1f, 0, 0, 1, 0, 1, 0, 0.5f, 0, 0, 1, 1, 1, 1, 1, 0 };
+            var m = new DrawListMesher();
+            m.Build(new List<DrawItem> { it });
+            Assert.Equal(new Color(255, 0, 0, 255), m.Vertices[0].Color);
+            Assert.Equal(new Color(0, 128, 0, 128), m.Vertices[1].Color);
+            Assert.Equal(new Color(0, 0, 255, 255), m.Vertices[2].Color);
+            Assert.Equal(DrawListMesher.Dark(it.Dark, 0.5), m.Vertices[1].Dark);
+            Assert.Equal(DrawListMesher.Dark(it.Dark, 1), m.Vertices[0].Dark);
+            Assert.True(m.Batch(0).HasDark);
+        }
+
+        [Fact]
         public void ClippedItemsAreWrappedInStencilWriteAndClear()
         {
             var clip = Clip();

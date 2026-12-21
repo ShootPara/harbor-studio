@@ -471,7 +471,32 @@ function easedMix(): OpenBoneDocument {
   return s.doc;
 }
 
-export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix };
+/** Vertex colours: a gradient on a weighted, tinted mesh (with a dark colour), a solid-coloured additive mesh, and a linked mesh that inherits them. */
+function vertexColors(): OpenBoneDocument {
+  const s = store("vertexColors");
+  image(s, "skin", 80, 120);
+  image(s, "skin-alt", 80, 120);
+  image(s, "spark", 40, 40);
+  s.apply("addBone", { name: "base", y: 60, rotation: 90, length: 60 });
+  s.apply("addBone", { name: "tip", parent: "base", x: 60, length: 60 });
+  s.apply("addSlot", { name: "body", bone: "base", dark: "#301020" });
+  s.apply("addMesh", { slot: "body", image: "skin", x: 60, y: 0, width: 120, height: 80, cols: 2, rows: 3, color: "#c0c0ffff" });
+  s.apply("addSlot", { name: "glow", bone: "tip", blend: "additive" });
+  s.apply("addMesh", { slot: "glow", image: "spark", x: 40, cols: 1, rows: 1 });
+  // Both meshes bound in one step.
+  s.apply("autoWeights", { slot: "body", attachment: "skin", bones: ["base", "tip"], more: [{ slot: "glow", attachment: "spark" }] });
+  s.apply("setVertexColors", { slot: "body", attachment: "skin", gradient: { from: { x: 0, y: 60 }, to: { x: 0, y: 180 }, colors: ["#ff4020", "#2040ffc0"] } });
+  s.apply("setVertexColors", { slot: "body", attachment: "skin", vertices: [0], color: "#00ff0080" });
+  s.apply("setVertexColors", { slot: "glow", attachment: "spark", color: "#ffd040" });
+  s.apply("addSkin", { name: "alt" });
+  s.apply("addLinkedMesh", { slot: "body", skin: "alt", name: "skin", image: "skin-alt", parent: "skin", parentSkin: "default" });
+  s.apply("createAnimation", { name: "pulse", duration: 1 });
+  s.apply("setKeys", { animation: "pulse", target: "bone", id: "tip", property: "rotation", keys: [{ time: 0, value: -40 }, { time: 0.5, value: 40 }, { time: 1, value: -40 }] });
+  s.apply("setKeys", { animation: "pulse", target: "slot", id: "body", property: "color", keys: [{ time: 0, value: "#ffffffff" }, { time: 1, value: "#ff80ff80" }] });
+  return s.doc;
+}
+
+export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix, vertexColors };
 
 /** Bounding-box queries recorded for a fixture (see conformance/README.md). Candidates unstable under a tiny nudge are dropped. */
 export interface BoundsQueries {

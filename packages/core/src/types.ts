@@ -196,8 +196,14 @@ export interface MeshAttachment extends AttachmentBase {
   hull: number;
   color: Hex;
   /**
+   * Vertex colours: one per vertex, multiplied with the image, the attachment `color` and the slot tint, and blended
+   * smoothly across each triangle (gradients and soft shading without extra images). Ignored unless there is exactly
+   * one per vertex.
+   */
+  colors?: Hex[];
+  /**
    * Linked mesh (like Spine's): uses the geometry and weights of another mesh (the parent) with its own image, so
-   * one rig serves many looks. Core copies the parent's vertices, uvs, triangles, hull and weights into this mesh
+   * one rig serves many looks. Core copies the parent's vertices, uvs, triangles, hull, weights and vertex colours into this mesh
    * after every edit, so readers can treat it as a plain mesh. With `deform`, the parent's deform keys move it too.
    */
   linked?: LinkedMesh;

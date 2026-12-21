@@ -168,7 +168,7 @@ class OpenBoneDrawable : public sf::Drawable, public sf::Transformable {
         sf::Vertex& v = va[k];
         v.position = {it.vertices[i * 2], it.vertices[i * 2 + 1]};
         if (i * 2 + 1 < it.uvs.size()) v.texCoords = {it.uvs[i * 2] * size.x, it.uvs[i * 2 + 1] * size.y};
-        v.color = it.isParticles ? colorOf(it.colors[i * 4], it.colors[i * 4 + 1], it.colors[i * 4 + 2], it.colors[i * 4 + 3])
+        v.color = i * 4 + 3 < it.colors.size() ? colorOf(it.colors[i * 4], it.colors[i * 4 + 1], it.colors[i * 4 + 2], it.colors[i * 4 + 3])
                                  : colorOf(it.color[0], it.color[1], it.color[2], it.color[3]);
       }
       sf::RenderStates rs = states;

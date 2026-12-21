@@ -44,6 +44,7 @@ import {
   setBoneWeight,
   smoothWeights,
 } from "../mesh-edit.ts";
+import { otherMeshTargets } from "../multi-mesh.ts";
 import {
   activeSkin,
   activeSkinId,
@@ -228,7 +229,17 @@ type Drag =
     }
   /** Mesh tool lasso (screen px): a freehand loop that selects the vertices inside it; `click` runs when it was only a click. */
   | { kind: "lasso"; t: MeshTarget; pts: [number, number][]; mode: "replace" | "add" | "remove"; click: () => void }
-  | { kind: "paint"; t: MeshTarget; table: WeightTable; world: number[]; changed: Set<number>; last: [number, number]; carry: number };
+  | {
+      kind: "paint";
+      t: MeshTarget;
+      table: WeightTable;
+      world: number[];
+      changed: Set<number>;
+      /** The other selected meshes, painted by the same strokes. */
+      others: { t: MeshTarget; table: WeightTable; world: number[]; changed: Set<number> }[];
+      last: [number, number];
+      carry: number;
+    };
 
 /** Mesh tool: when on, moving existing vertices keeps their uvs (the image stretches). */
 export const [meshWarp, setMeshWarp] = createSignal(false);
@@ -313,7 +324,7 @@ export function Viewport() {
   let ghost: Skeleton | null = null;
   let ghostRev = -1;
   let ghostCanvas: HTMLCanvasElement | null = null;
-  let wtCache: { rev: number; key: string; table: WeightTable } | null = null;
+  let wtCache: { rev: number; tables: Map<string, WeightTable> } | null = null;
   // The Mesh tool also works in Animate mode, where dragging vertices keys a deform (FFD); weights are setup-only.
   const meshToolOn = () => !running() && (tool() === "mesh" || (tool() === "weights" && mode() === "setup"));
   /** Vertex positions the Mesh tool works with: posed with the current deform when animating, setup otherwise. */
@@ -1331,16 +1342,28 @@ export function Viewport() {
   }
 
   function currentWeights(t: MeshTarget): WeightTable {
-    if (drag?.kind === "paint") return drag.table;
+    const same = (o: MeshTarget) => o.slotId === t.slotId && o.name === t.name;
+    if (drag?.kind === "paint") {
+      if (same(drag.t)) return drag.table;
+      const o = drag.others.find((x) => same(x.t));
+      if (o) return o.table;
+    }
     const key = `${t.slotId}|${t.name}`;
-    if (!wtCache || wtCache.rev !== rev() || wtCache.key !== key) wtCache = { rev: rev(), key, table: weightTable(t) };
-    return wtCache.table;
+    if (wtCache?.rev !== rev()) wtCache = { rev: rev(), tables: new Map() };
+    let table = wtCache.tables.get(key);
+    if (!table) wtCache.tables.set(key, (table = weightTable(t)));
+    return table;
   }
 
-  /** Vertices, edges and (weights tool) weight heat map of the selected mesh. */
+  /** Vertices, edges and (weights tool) weight heat map of the selected mesh, and of the other selected meshes while painting. */
   function drawMeshOverlay(ctx: CanvasRenderingContext2D, v: { x: number; y: number; zoom: number }, shown: Skeleton) {
     const t = meshTarget();
     if (!t) return;
+    if (tool() === "weights") for (const o of otherMeshTargets(t)) drawMeshOverlayFor(ctx, v, shown, o, false);
+    drawMeshOverlayFor(ctx, v, shown, t, true);
+  }
+
+  function drawMeshOverlayFor(ctx: CanvasRenderingContext2D, v: { x: number; y: number; zoom: number }, shown: Skeleton, t: MeshTarget, primary: boolean) {
     const slot = shown.slotById_(t.slotId);
     const att = slot && shown.getAttachment(slot, t.name);
     if (!slot || !att || att.type !== "mesh") return;
@@ -1398,8 +1421,8 @@ export function Viewport() {
     ctx.strokeStyle = "#5b8cff";
     ctx.lineWidth = 2 * px * dpr;
     ctx.stroke();
-    const sel = new Set(meshSel());
-    const hv = hoverVertex();
+    const sel = new Set(primary ? meshSel() : []);
+    const hv = primary ? hoverVertex() : -1;
     const sz = 3.5 * px * dpr;
     if (!painting && softSelect() && sel.size) {
       // Soft selection reach: vertices that will follow, more opaque the more they move.
@@ -1451,7 +1474,7 @@ export function Viewport() {
         ctx.stroke();
       }
     }
-    if (painting && hoverPt && weightMode() === "brush") {
+    if (primary && painting && hoverPt && weightMode() === "brush") {
       ctx.beginPath();
       ctx.arc(hoverPt[0], hoverPt[1], (brushRadius() / view.zoom), 0, Math.PI * 2);
       ctx.strokeStyle = brushMode() === "add" ? "#ffffffcc" : "#ff8a8acc";
@@ -1547,13 +1570,22 @@ export function Viewport() {
           return;
         }
         const r = brushRadius() / view.zoom;
-        const near = pointInPolygon(x, y, hull) || world.some((_, i) => i % 2 === 0 && Math.hypot(world[i] - x, world[i + 1] - y) <= r);
-        if (near) {
+        const isNear = (w: number[], h: number[]) => pointInPolygon(x, y, h) || w.some((_, i) => i % 2 === 0 && Math.hypot(w[i] - x, w[i + 1] - y) <= r);
+        // Every selected mesh is painted by the same strokes (the weights panel's bone applies to all of them).
+        const others = otherMeshTargets(target).map((t) => {
+          const w = meshVerts(t);
+          return { t, world: w, hull: w.slice(0, t.att.hull * 2) };
+        });
+        if (isNear(world, hull) || others.some((o) => isNear(o.world, o.hull))) {
           const bone = weightBone();
           if (!bone) return void toast("Pick a bone to paint in the weights panel", "error");
           const table = weightTable(target);
           const changed = new Set(paintDab(table, world, x, y, r, brushStrength(), bone, brushMode()));
-          drag = { kind: "paint", t: target, table, world, changed, last: [x, y], carry: 0 };
+          const painted = others.map((o) => {
+            const tb = weightTable(o.t);
+            return { t: o.t, table: tb, world: o.world, changed: new Set(paintDab(tb, o.world, x, y, r, brushStrength(), bone, brushMode())) };
+          });
+          drag = { kind: "paint", t: target, table, world, changed, others: painted, last: [x, y], carry: 0 };
           return;
         }
       }
@@ -2199,7 +2231,10 @@ export function Viewport() {
       let s2 = spacing - drag.carry;
       while (s2 <= dist) {
         const f = s2 / dist;
-        for (const v of paintDab(drag.table, drag.world, lx + (x - lx) * f, ly + (y - ly) * f, r, brushStrength() * 0.25, weightBone()!, brushMode())) drag.changed.add(v);
+        const px = lx + (x - lx) * f;
+        const py = ly + (y - ly) * f;
+        for (const v of paintDab(drag.table, drag.world, px, py, r, brushStrength() * 0.25, weightBone()!, brushMode())) drag.changed.add(v);
+        for (const o of drag.others) for (const v of paintDab(o.table, o.world, px, py, r, brushStrength() * 0.25, weightBone()!, brushMode())) o.changed.add(v);
         s2 += spacing;
       }
       drag.carry = spacing - (s2 - dist);
@@ -2405,7 +2440,13 @@ export function Viewport() {
       if (changed && d.ffd?.offsets) keyDeform(d.t, d.ffd.offsets);
       else if (changed && !d.ffd) moveVertices(d.t, d.moved, meshWarp());
     } else if (d.kind === "paint") {
-      commitWeights(d.t, d.table, d.changed);
+      const others = d.others.filter((o) => o.changed.size);
+      if (!others.length) commitWeights(d.t, d.table, d.changed);
+      else
+        transaction(`paint weights on ${others.length + 1} meshes`, () => {
+          commitWeights(d.t, d.table, d.changed);
+          for (const o of others) commitWeights(o.t, o.table, o.changed);
+        });
     } else if (d.kind === "part") {
       const changed = d.op === "rotate" ? Math.abs(d.amount) > 1e-6 : Math.abs(d.amount - 1) > 1e-6;
       if (changed) {

@@ -79,7 +79,7 @@ try inst.pointer(.down, x: 10, y: 20)                   // skeleton space (y up)
 inst.advance(1.0 / 60)
 inst.withDrawList { list in                             // zero copy; views valid inside the closure
     for item in list.items {
-        // item.vertices / uvs / indices (UnsafeBufferPointer), item.color, item.dark, item.colors (particles),
+        // item.vertices / uvs / indices (UnsafeBufferPointer), item.color, item.dark, item.colors (particles, vertex-coloured meshes),
         // item.textureID, item.blend, item.clip (→ list.clip(i)), item.text, item.stroke
     }
 }

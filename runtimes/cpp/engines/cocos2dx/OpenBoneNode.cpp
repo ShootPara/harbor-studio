@@ -521,9 +521,9 @@ void OpenBoneNode::draw(Renderer* renderer, const Mat4& transform, uint32_t flag
       v.vertices = Vec3(it.vertices[i * 2], it.vertices[i * 2 + 1], 0);
       v.texCoords = Tex2F(i * 2 + 1 < it.uvs.size() ? it.uvs[i * 2] : 0, i * 2 + 1 < it.uvs.size() ? it.uvs[i * 2 + 1] : 0);
       auto ch = [](double x) { return (uint8_t)(x <= 0 ? 0 : x >= 1 ? 255 : x * 255 + 0.5); };
-      const float* c = it.isParticles ? &it.colors[i * 4] : nullptr;
+      const float* c = i * 4 + 3 < it.colors.size() ? &it.colors[i * 4] : nullptr;  // particles, mesh vertex colours
       const double r = c ? c[0] : it.color[0], g = c ? c[1] : it.color[1], bl = c ? c[2] : it.color[2];
-      const double a = c ? c[3] : it.color[3] * _displayedOpacity / 255.0;
+      const double a = (c ? c[3] : it.color[3]) * (it.isParticles ? 1.0 : _displayedOpacity / 255.0);
       // Premultiplied textures (Cocos2d-x premultiplies PNGs as it loads them) take a premultiplied vertex colour.
       const double k = pma ? a : 1;
       v.colors = Color4B(ch(r * k), ch(g * k), ch(bl * k), ch(a));

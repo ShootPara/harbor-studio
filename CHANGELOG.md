@@ -20,6 +20,14 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
   same results as before; the `example-knight`, `example-walker`, `example-crash` and atlas conformance outputs
   changed only where a fade was interrupted, and a new `easedMix` fixture covers curves and interruptions.
 - MCP and ops: `add_transition` / `update_transition` take `curve` (also `"easeIn"`, `"easeOut"`, `"easeInOut"`).
+- **Vertex colours.** A mesh's optional `colors` gives each vertex a colour (`#rrggbb[aa]`), blended across its triangles
+  and multiplied with the image, the attachment colour and the slot colour; two-colour tint still applies. Linked meshes
+  use their parent's. Draw lists carry them as per-vertex `colors` (runtime spec §8.4). Every runtime and renderer draws
+  them, the canvas renderer included, and the conformance suite has a new `vertexColors` fixture. Files without the field
+  draw as before.
+- MCP and ops: `set_vertex_colors` (one colour for some or all vertices, a two-colour gradient in skeleton coordinates,
+  or clear); `add_mesh` / `update_attachment` take `colors`, and changing a mesh's vertices keeps its colours on the
+  nearest vertices. `auto_weights`, `smooth_weights` and `prune_weights` take `more` to do several meshes in one step.
 
 ### Editor
 - Mask Inspector: an **Inverse** checkbox.
@@ -34,6 +42,11 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - **Rotate and flip the view**: <kbd>[</kbd> / <kbd>]</kbd> turn the viewport 15° at a time, <kbd>X</kbd> mirrors it and
   <kbd>\\</kbd> resets both (also in the View menu). Tools, picking and snapping work as usual in a turned view;
   rulers hide while it's turned.
+- **Several meshes at once.** With more than one part selected, the Inspector's **Meshes** section traces every selected
+  image, binds them all to the same bones (**Auto weights**), and smooths or prunes their weights, each as one undo step.
+  The **Weights** tool shows every selected mesh and one brush stroke paints them all.
+- **Vertex colours** in the mesh Inspector: a colour for the selected vertices (or all), a two-colour **Gradient** in a
+  chosen direction (across all selected meshes), and **Clear vertex colours**. Editing or re-tracing the mesh keeps them.
 
 ### C#
 - Fixed the ambiguous `cref` warning on `OpenBoneRenderer.SamplerState`.

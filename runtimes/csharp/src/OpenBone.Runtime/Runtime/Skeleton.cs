@@ -1302,6 +1302,7 @@ namespace OpenBone
                         Packed packed = imageId != null && _packed.TryGetValue(imageId, out var pk) ? pk : null;
                         float[] uvs;
                         ushort[] indices;
+                        float[] vertexColors = null;
                         if (att is RegionAttachment)
                         {
                             uvs = packed != null ? packed.RegionUvs : RegionUvs;
@@ -1325,6 +1326,13 @@ namespace OpenBone
                             }
                             indices = new ushort[mesh.Triangles.Length];
                             for (int i = 0; i < indices.Length; i++) indices[i] = unchecked((ushort)mesh.Triangles[i]);
+                            // Vertex colours (exactly one per vertex), each multiplied by the slot × attachment tint.
+                            var vc = mesh.Colors != null && mesh.Colors.Length * 2 == vertices.Length ? mesh.ParsedColors() : null;
+                            if (vc != null)
+                            {
+                                vertexColors = new float[vc.Length];
+                                for (int i = 0; i < vc.Length; i++) vertexColors[i] = (float)(vc[i] * color[i & 3]);
+                            }
                         }
                         items.Add(new DrawItem
                         {
@@ -1337,6 +1345,7 @@ namespace OpenBone
                             Uvs = uvs,
                             Indices = indices,
                             Color = color,
+                            Colors = vertexColors,
                             Dark = slot.Dark,
                             Blend = slot.Data.Blend,
                         });

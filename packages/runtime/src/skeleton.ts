@@ -201,7 +201,10 @@ export interface DrawItem {
   stroke?: { color: RGBA; width: number; outline: Float32Array };
   /** Clipping mask this item is drawn inside (shared object for consecutive items under the same mask). */
   clip?: ClipRegion;
-  /** Per-vertex RGBA (4 floats per vertex, slot tint included); when set it replaces `color`. */
+  /**
+   * Per-vertex RGBA (4 floats per vertex, slot tint included); when set it replaces `color`. Set on particle batches
+   * and on meshes with vertex colours (whose `color` stays the slot × attachment tint, for renderers that ignore it).
+   */
   colors?: Float32Array;
   /**
    * Set on particle batches: `count` quads (4 vertices each: TL, TR, BR, BL). `look` circle/spark sample a soft
@@ -1372,6 +1375,7 @@ export class Skeleton {
           uvs,
           indices,
           color,
+          ...(att.type === "mesh" && att.colors?.length === vertices.length / 2 ? { colors: vertexColors(att.colors, color) } : {}),
           ...(slot.dark ? { dark: slot.dark } : {}),
           blend: slot.data.blend,
         });
@@ -1575,6 +1579,27 @@ function quadPoints(q: Float32Array, uv: Float32Array): Float32Array {
 }
 
 const mulColor = (a: RGBA, b: RGBA): RGBA => [a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]];
+
+/** Parsed vertex colours, per colours array (ops replace the array rather than editing it in place). */
+const parsedVertexColors = new WeakMap<readonly string[], Float32Array>();
+
+/** A mesh's vertex colours (RGBA per vertex) multiplied by `tint` (slot × attachment colour). */
+function vertexColors(hexes: readonly string[], tint: RGBA): Float32Array {
+  let base = parsedVertexColors.get(hexes);
+  if (!base) {
+    base = new Float32Array(hexes.length * 4);
+    hexes.forEach((h, i) => base!.set(parseHex(h), i * 4));
+    parsedVertexColors.set(hexes, base);
+  }
+  const out = new Float32Array(base.length);
+  for (let i = 0; i < base.length; i += 4) {
+    out[i] = base[i] * tint[0];
+    out[i + 1] = base[i + 1] * tint[1];
+    out[i + 2] = base[i + 2] * tint[2];
+    out[i + 3] = base[i + 3] * tint[3];
+  }
+  return out;
+}
 
 function wrap(d: number) {
   d %= 360;

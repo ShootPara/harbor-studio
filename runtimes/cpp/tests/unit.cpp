@@ -201,6 +201,36 @@ static void mixChains() {
   }
 }
 
+/** Mesh vertex colours: parsed per vertex and multiplied by the slot x attachment tint; a wrong count is ignored. */
+static const char* VERTEX_COLORS = R"OBONE({"format":"openbone","version":1,"name":"vc","width":100,"height":100,"originX":0,"originY":0,"background":null,"fps":30,"images":[{"id":"img","name":"img","src":"","width":10,"height":10}],"skeleton":{"bones":[{"id":"b","name":"root","parent":null,"length":0,"x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"shearX":0,"shearY":0,"inherit":"normal"}],"slots":[{"id":"s1","name":"a","bone":"b","color":"#ff8040","attachment":"m","blend":"normal"},{"id":"s2","name":"b","bone":"b","color":"#ffffff","attachment":"m","blend":"normal"}],"skins":[{"id":"skin_default","name":"default","attachments":{"s1":{"m":{"type":"mesh","name":"m","image":"img","vertices":[0,0,10,0,0,10],"uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"hull":3,"color":"#ffffff80","colors":["#f00","#00ff0080","#0000ffff"]}},"s2":{"m":{"type":"mesh","name":"m","image":"img","vertices":[0,0,10,0,0,10],"uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"hull":3,"color":"#ffffff","colors":["#f00","#0f0"]}}}}],"ik":[],"transform":[],"path":[],"physics":[]},"events":[],"animations":[],"stateMachines":[],"scripts":[]})OBONE";
+
+static void vertexColors() {
+  Skeleton sk(loadJson(VERTEX_COLORS));
+  sk.updateWorldTransform();
+  const DrawList dl = sk.drawList();
+  if (dl.items.size() != 2) {
+    std::printf("FAIL vertex colours: %zu items\n", dl.items.size());
+    failures++;
+    return;
+  }
+  const DrawItem& a = dl.items[0];
+  const double h = 128.0 / 255, q = 64.0 / 255;
+  // Tint = slot #ff8040 x attachment #ffffff80; `color` stays the tint.
+  const double tint[4] = {1, h, q, h};
+  for (int k = 0; k < 4; k++) near(a.color[k], tint[k], "vertex colours: color");
+  const double want[12] = {1, 0, 0, h, 0, h, 0, h * h, 0, 0, q, h};  // #f00, #00ff0080, #0000ffff, each x tint
+  if (a.colors.size() != 12) {
+    std::printf("FAIL vertex colours: %zu floats\n", a.colors.size());
+    failures++;
+  } else
+    for (int k = 0; k < 12; k++) near(a.colors[k], want[k], "vertex colours: colors", 1e-6);
+  // Two colours for three vertices: ignored.
+  if (!dl.items[1].colors.empty()) {
+    std::printf("FAIL vertex colours: wrong count not ignored\n");
+    failures++;
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc >= 3) {
     // openbone_unit <a.obonb> <a.decoded.obone>...: binary decoding matches the TypeScript decoder.
@@ -234,6 +264,7 @@ int main(int argc, char** argv) {
     }
   }
   mixChains();
+  vertexColors();
   expect(jsNumberToString(0.1), "0.1", "String(0.1)");
   expect(jsNumberToString(1e21), "1e+21", "String(1e21)");
   expect(jsNumberToString(123456789012345680000.0), "123456789012345680000", "String(1.2e20)");

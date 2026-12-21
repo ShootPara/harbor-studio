@@ -229,6 +229,12 @@ std::unique_ptr<Attachment> attachment(const std::string& key, const json& a) {
     for (double v : nums(a, "triangles")) t.triangles.push_back(uint16_t(v));
     t.weights = weights(a, t.weighted);
     t.hull = (int)num(a, "hull");
+    if (const json* vc = get(a, "colors"); vc && vc->is_array()) {
+      for (const auto& c : *vc) {
+        const RGBA rgba = parseHex(c.is_string() ? c.get<std::string>() : std::string("#ffffff"));
+        for (double v : rgba) t.vertexColors.push_back(float(v));
+      }
+    }
     if (const json* l = get(a, "linked")) {
       t.linkedMesh = str(*l, "mesh");
       t.linkedDeform = boolean(*l, "deform");

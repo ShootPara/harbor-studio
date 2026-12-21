@@ -1402,6 +1402,7 @@ public final class Skeleton {
           Packed pk = packed.get(imageId);
           double[] uvs;
           int[] indices;
+          double[] vertexColors = null;
           if (att instanceof RegionAttachment) {
             uvs = pk != null ? pk.regionUvs : REGION_UVS;
             indices = REGION_INDICES;
@@ -1414,6 +1415,12 @@ public final class Skeleton {
             MeshAttachment mesh = (MeshAttachment) att;
             uvs = pk != null ? pk.map.remap(mesh.uvs) : f32(mesh.uvs.clone());
             indices = mesh.triangles;
+            // Vertex colours (exactly one per vertex), each multiplied by the slot x attachment tint.
+            if (mesh.colors != null && mesh.colors.length * 2 == vertices.length) {
+              double[] vc = mesh.parsedColors();
+              vertexColors = new double[vc.length];
+              for (int i = 0; i < vc.length; i++) vertexColors[i] = JsNum.f32(vc[i] * color[i & 3]);
+            }
           }
           DrawItem it = new DrawItem();
           it.slot = slot;
@@ -1425,6 +1432,7 @@ public final class Skeleton {
           it.uvs = uvs;
           it.indices = indices;
           it.color = color;
+          it.colors = vertexColors;
           it.dark = slot.dark;
           it.blend = slot.data.blend;
           items.add(it);

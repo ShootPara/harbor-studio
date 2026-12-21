@@ -302,7 +302,8 @@ struct Renderer {
       for (size_t i = 0; i < n; i++) {
         const float u = i * 2 + 1 < it.uvs.size() ? it.uvs[i * 2] : 0.f, v = i * 2 + 1 < it.uvs.size() ? it.uvs[i * 2 + 1] : 0.f;
         float r = (float)it.color[0], g = (float)it.color[1], b = (float)it.color[2], a = (float)it.color[3];
-        if (it.isParticles && i * 4 + 3 < it.colors.size()) r = it.colors[i * 4], g = it.colors[i * 4 + 1], b = it.colors[i * 4 + 2], a = it.colors[i * 4 + 3];
+        if (i * 4 + 3 < it.colors.size())  // particles, mesh vertex colours
+          r = it.colors[i * 4], g = it.colors[i * 4 + 1], b = it.colors[i * 4 + 2], a = it.colors[i * 4 + 3];
         verts.insert(verts.end(), {it.vertices[i * 2], it.vertices[i * 2 + 1], u, v, r, g, b, a, (float)dark[0], (float)dark[1], (float)dark[2]});
       }
       idx.assign(it.indices.begin(), it.indices.end());

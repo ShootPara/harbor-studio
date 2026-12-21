@@ -80,6 +80,37 @@ function interiorSpacing(opts: TraceOptions, width: number, height: number): Tra
   return n < 0 ? { ...opts, interior: Math.max(6, Math.min(width, height) / -n) } : opts;
 }
 
+/**
+ * Replace several regions with meshes traced from their images, asking for the detail once, as one undo step.
+ * Returns how many were traced.
+ */
+export async function traceRegions(parts: { slotId: string; skinId: string; r: Region }[]): Promise<number> {
+  if (!parts.length) return 0;
+  const opts = await askTraceOptions(parts.length > 1 ? `Trace ${parts.length} meshes` : `Trace mesh: ${parts[0].r.name}`);
+  if (!opts) return 0;
+  const traced: { slotId: string; skinId: string; r: Region; mesh: NonNullable<ReturnType<typeof traceMesh>> }[] = [];
+  const skipped: string[] = [];
+  for (const p of parts) {
+    const a = await readAlpha(p.r.image);
+    const mesh = a && traceMesh(a.alpha, a.width, a.height, { x: p.r.x, y: p.r.y, width: p.r.width, height: p.r.height, scaleX: p.r.scaleX, scaleY: p.r.scaleY, rotation: p.r.rotation }, interiorSpacing(opts, a.width, a.height));
+    if (mesh) traced.push({ ...p, mesh });
+    else skipped.push(p.r.name);
+  }
+  if (!traced.length) {
+    toast("Nothing visible to trace in these images", "error");
+    return 0;
+  }
+  transaction(traced.length > 1 ? `trace ${traced.length} meshes` : "trace mesh", () => {
+    for (const { slotId, skinId, r, mesh } of traced) {
+      store.apply("deleteAttachment", { slot: slotId, attachment: r.name, skin: skinId });
+      store.apply("addMesh", { slot: slotId, skin: skinId, name: r.name, image: r.image, ...mesh, color: r.color });
+    }
+  });
+  const verts = traced.reduce((n, t) => n + t.mesh.vertices.length / 2, 0);
+  toast(`Traced ${traced.length} mesh${traced.length > 1 ? "es" : ""} (${verts} vertices)${skipped.length ? `; nothing visible in ${skipped.join(", ")}` : ""}`, "info");
+  return traced.length;
+}
+
 /** Replace a region with a mesh traced from its image (keeps its name, place, rotation and tint). */
 export async function traceRegion(slotId: string, skinId: string, r: Region) {
   const opts = await askTraceOptions(`Trace mesh: ${r.name}`);
@@ -127,11 +158,26 @@ export async function retraceMesh(slotId: string, skinId: string, m: Mesh) {
   if (!mesh) return toast("Nothing visible to trace in this image", "error");
   transaction("re-trace mesh", () => {
     store.apply("deleteAttachment", { slot: slotId, attachment: m.name, skin: skinId });
-    store.apply("addMesh", { slot: slotId, skin: skinId, name: m.name, image: m.image, ...mesh, color: m.color });
+    store.apply("addMesh", { slot: slotId, skin: skinId, name: m.name, image: m.image, ...mesh, color: m.color, ...(m.colors?.length === m.uvs.length / 2 ? { colors: colorsByUv(m, mesh.uvs) } : {}) });
     if (bones.length) store.apply("autoWeights", { slot: slotId, attachment: m.name, skin: skinId, bones, maxInfluences });
   });
   const names = bones.map((id) => store.doc.skeleton.bones.find((b) => b.id === id)?.name ?? id);
   toast(`Re-traced: ${mesh.hull} outline + ${mesh.vertices.length / 2 - mesh.hull} inner vertices${names.length ? `, bound again to ${names.join(", ")}` : ""}`, "info");
+}
+
+/** Vertex colours for new uvs over the same image: each takes the colour of the old vertex nearest in the image. */
+function colorsByUv(m: Mesh & { colors?: string[] }, uvs: number[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < uvs.length; i += 2) {
+    let best = Infinity;
+    let from = 0;
+    for (let j = 0; j < m.uvs.length; j += 2) {
+      const d = (m.uvs[j] - uvs[i]) ** 2 + (m.uvs[j + 1] - uvs[i + 1]) ** 2;
+      if (d < best) [best, from] = [d, j / 2];
+    }
+    out.push(m.colors![from]);
+  }
+  return out;
 }
 
 /** Linked meshes (in any skin) that take their shape from this mesh. */

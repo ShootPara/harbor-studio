@@ -66,7 +66,7 @@ inst.pointer(openbone::PointerEvent::Down, x, y);        // skeleton space, y up
 
 inst.advance(dt);
 for (const openbone::DrawItem& it : inst.drawList().items) {
-  // it.vertices (x,y pairs), it.uvs, it.indices, it.color (or per-vertex it.colors for particles),
+  // it.vertices (x,y pairs), it.uvs, it.indices, it.color (or per-vertex it.colors for particles and vertex-coloured meshes),
   // it.texture (image or atlas page id + src), it.blend, it.dark (two-colour tint), it.clip, it.text
 }
 ```
@@ -142,8 +142,8 @@ channel of the constrained bones (spec §7.2). IK and physics constraints read `
 ## Drawing the draw list
 
 Each item is an indexed triangle list in skeleton space (y up). Multiply the texture by `color` (straight alpha), or
-by the per-vertex `colors` for particles. With `dark` set, use two-colour tint: `rgb = dark + (color.rgb − dark) ×
-texture.rgb`, `a = texture.a × color.a`. Items with `clip ≥ 0` are drawn inside clip mask `clips[clip]` (stencil or
+by the per-vertex `colors` when set (particles, and meshes with vertex colours; tint already included). With `dark` set,
+use two-colour tint: `rgb = dark + (color.rgb − dark) × texture.rgb`, `a = texture.a × color.a` (per vertex with `colors`). Items with `clip ≥ 0` are drawn inside clip mask `clips[clip]` (stencil or
 the engine's clipping), or only outside it when the mask is `inverse` (`ob_clip.inverse` / `ob_draw_item.clip_inverse`
 in the C API; stencil test for "not written", or `clipComplement` for engines that clip to drawn geometry). Textures are images or atlas pages (`src` is a `data:` URL or a path relative to the document;
 atlas pages may be premultiplied, `Document::atlas->premultipliedAlpha`), or the built-in soft particle dot

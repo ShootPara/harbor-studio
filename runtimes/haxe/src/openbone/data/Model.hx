@@ -510,11 +510,35 @@ class MeshAttachment extends Attachment {
 
 	public var hull = 0;
 
+	/**
+	 * Vertex colours (hex, one per vertex), multiplied with the image, `color` and the slot tint; null when unset.
+	 * Ignored unless there is exactly one per vertex.
+	 */
+	public var colors:Array<String>;
+
 	/** Linked mesh info, or null. */
 	public var linked:LinkedMesh;
 
+	var parsedFrom:Array<String>;
+	var parsed:Array<Float>;
+
 	public function new() {
 		super("mesh");
+	}
+
+	/** `colors` parsed to RGBA (4 per vertex, float32 like the reference), cached per array; null when unset. */
+	public function parsedColors():Array<Float> {
+		if (colors == null)
+			return null;
+		if (parsedFrom != colors) {
+			var p:Array<Float> = [];
+			for (h in colors)
+				for (c in openbone.MathUtil.parseHex(h != null ? h : "#ffffff"))
+					p.push(openbone.JsNum.f32(c));
+			parsed = p;
+			parsedFrom = colors;
+		}
+		return parsed;
 	}
 }
 

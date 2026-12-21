@@ -1437,6 +1437,12 @@ DrawList Skeleton::drawList() const {
           else if (image) it.texture = TextureRef{image->id, image->width, image->height, &image->src};
           it.vertices = std::move(vertices);
           it.color = color;
+          // Mesh vertex colours (exactly one per vertex): each multiplied by the slot x attachment tint.
+          if (att->type == AttachmentType::Mesh && !att->vertexColors.empty() &&
+              att->vertexColors.size() == it.vertices.size() * 2) {
+            it.colors.resize(att->vertexColors.size());
+            for (size_t i = 0; i < it.colors.size(); i++) it.colors[i] = float(double(att->vertexColors[i]) * color[i % 4]);
+          }
           it.dark = slot.dark;
           it.blend = slot.data->blend;
           items.push_back(std::move(it));

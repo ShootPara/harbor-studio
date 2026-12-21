@@ -110,6 +110,7 @@ export interface Geometry {
   triangles: number[];
   hull: number;
   weights?: MeshAttachment["weights"];
+  colors?: string[];
 }
 
 export function buildGeometry(t: MeshTarget, world: number[], hull: number, source: (number | null)[], warp = false): Geometry | string {
@@ -125,6 +126,8 @@ export function buildGeometry(t: MeshTarget, world: number[], hull: number, sour
   const vertices: number[] = [];
   const uvs: number[] = [];
   const weights: MeshAttachment["weights"] = att.weights ? [] : undefined;
+  // Vertex colours follow their vertices; a new vertex takes the colour of the nearest old one.
+  const colors: string[] | undefined = att.colors?.length === oldWorld.length / 2 ? [] : undefined;
   for (let i = 0; i < n; i++) {
     const wx = world[i * 2];
     const wy = world[i * 2 + 1];
@@ -133,6 +136,7 @@ export function buildGeometry(t: MeshTarget, world: number[], hull: number, sour
     const src = source[i];
     const unmoved = src != null && Math.abs(oldWorld[src * 2] - wx) < 1e-6 && Math.abs(oldWorld[src * 2 + 1] - wy) < 1e-6;
     const uv = src != null && (warp || unmoved) ? [att.uvs[src * 2], att.uvs[src * 2 + 1]] : toUv(lx, ly);
+    if (colors && att.colors) colors.push(att.colors[src ?? nearest(oldWorld, wx, wy)]);
     uvs.push(round(uv[0], 1e5), round(uv[1], 1e5));
     if (weights && att.weights) {
       const from = src ?? nearest(oldWorld, wx, wy);
@@ -147,7 +151,7 @@ export function buildGeometry(t: MeshTarget, world: number[], hull: number, sour
   if (hullCrosses(vertices, hull)) return "The mesh outline would cross itself";
   const triangles = triangulate(vertices.slice(0, hull * 2), vertices.slice(hull * 2));
   if (!triangles.length) return "Could not triangulate the mesh (hull edges cross?)";
-  return { vertices, uvs, triangles, hull, ...(weights ? { weights } : {}) };
+  return { vertices, uvs, triangles, hull, ...(weights ? { weights } : {}), ...(colors ? { colors } : {}) };
 }
 
 /**

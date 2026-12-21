@@ -856,7 +856,7 @@ void OpenBoneSprite::redraw() {
     idx.resize(it.indices.size());
     for (size_t i = 0; i < it.indices.size(); i++) idx.set(i, it.indices[i]);
     PackedColorArray colors;
-    if (it.isParticles)
+    if (!it.colors.empty())  // particles and meshes with vertex colours
       for (size_t i = 0; i + 3 < it.colors.size(); i += 4) colors.push_back(Color(it.colors[i], it.colors[i + 1], it.colors[i + 2], it.colors[i + 3]));
     else
       colors.push_back(Color(it.color[0], it.color[1], it.color[2], it.color[3]));

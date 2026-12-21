@@ -127,7 +127,7 @@ struct Recorder {
       d["indices"] = std::vector<int>(it.indices.begin(), it.indices.end());
       d["color"] = {it.color[0], it.color[1], it.color[2], it.color[3]};
       if (it.dark) d["dark"] = {(*it.dark)[0], (*it.dark)[1], (*it.dark)[2]};
-      if (it.isParticles) d["colors"] = std::vector<double>(it.colors.begin(), it.colors.end());
+      if (!it.colors.empty()) d["colors"] = std::vector<double>(it.colors.begin(), it.colors.end());
       if (it.clip >= 0) {
         int idx = -1;
         for (size_t k = 0; k < clipsUsed.size(); k++)

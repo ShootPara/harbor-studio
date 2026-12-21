@@ -566,7 +566,7 @@ For each slot in `drawOrder`, with its current attachment (none if the slot's bo
 | attachment | item |
 | --- | --- |
 | `clipping` | not drawn. If no mask is active and it has ≥ 3 points: becomes the active mask (polygon in world space, indices = earcut of the local vertices, `inverse` = the attachment's `inverse`, false when absent), ending at slot `end` (null = never). A mask met while one is active is ignored. |
-| `region`, `mesh` | `color = slot.color × att.color`; skip if alpha ≤ 0. Region: quad (§8.2); packed regions with a polygon draw it instead, else trimmed packed regions shrink the quad (§8.7). Mesh: §8.3. `texture` = atlas page if the image is packed, else the image (null if missing — still emitted). `dark` = slot dark if set. `blend` = slot blend. |
+| `region`, `mesh` | `color = slot.color × att.color`; skip if alpha ≤ 0. Region: quad (§8.2); packed regions with a polygon draw it instead, else trimmed packed regions shrink the quad (§8.7). Mesh: §8.3. `texture` = atlas page if the image is packed, else the image (null if missing — still emitted). `dark` = slot dark if set. `blend` = slot blend. Mesh with `colors` (one per vertex, else ignored): `colors` = 4 floats per vertex, each the parsed vertex colour × `color` (channel by channel); renderers use them as the per-vertex light colour in place of `color`, and `dark` applies as usual. |
 | `sequence` | §8.6 |
 | `particles` | §8.8 (`blend` = attachment blend) |
 | `text` | `color = slot.color` (attachment colour goes to the text record); skip if alpha ≤ 0; vertices = the unscaled box quad; uvs/indices as a region; `texture` null; record content (§8.9). |

@@ -350,6 +350,8 @@ class DocumentLoader {
 				a.weights = weights(x.get("weights"));
 				a.hull = Std.int(num(x, "hull", Std.int(a.vertices.length / 2)));
 				a.color = str(x, "color", "#ffffffff");
+				if (Std.isOfType(x.get("colors"), Array))
+					a.colors = [for (c in (x.get("colors") : Array<Dynamic>)) Std.isOfType(c, String) ? (c : String) : "#ffffff"];
 				if (Std.isOfType(x.get("linked"), JObject)) {
 					var l = map(x.get("linked"));
 					a.linked = new LinkedMesh();

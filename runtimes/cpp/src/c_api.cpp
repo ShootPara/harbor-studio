@@ -529,7 +529,7 @@ int ob_instance_draw_item(const ob_instance* o, int i, ob_draw_item* out) {
     out->has_dark = 1;
     for (int k = 0; k < 3; k++) out->dark[k] = float((*it.dark)[k]);
   }
-  out->colors = it.isParticles ? it.colors.data() : nullptr;
+  out->colors = it.colors.empty() ? nullptr : it.colors.data();
   out->clip = it.clip;
   out->clip_inverse = it.clip >= 0 && o->draw.clips[size_t(it.clip)].inverse ? 1 : 0;
   if (it.text) {

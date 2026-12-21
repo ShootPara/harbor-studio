@@ -122,7 +122,10 @@ struct DrawItem {
   BlendMode blend = BlendMode::Normal;
   /** Index into DrawList::clips, or -1. */
   int clip = -1;
-  /** Particles: per-vertex RGBA (replaces `color`). */
+  /**
+   * Per-vertex RGBA (4 floats per vertex, slot tint included; replaces `color`): set on particle batches and on meshes
+   * with vertex colours (whose `color` stays the slot x attachment tint, for renderers that ignore `colors`).
+   */
   std::vector<float> colors;
   bool isParticles = false;
   ParticleLook look = ParticleLook::Circle;

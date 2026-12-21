@@ -343,6 +343,11 @@ public final class DocumentLoader {
         a.weights = weights(x.get("weights"));
         a.hull = (int) num(x, "hull", a.vertices.length / 2);
         a.color = str(x, "color", "#ffffffff");
+        if (x.get("colors") instanceof List) {
+          List<?> cs = (List<?>) x.get("colors");
+          a.colors = new String[cs.size()];
+          for (int i = 0; i < a.colors.length; i++) a.colors[i] = cs.get(i) instanceof String ? (String) cs.get(i) : "#ffffff";
+        }
         if (x.get("linked") instanceof Map) {
           Map<String, Object> l = map(x.get("linked"));
           a.linked = new MeshAttachment.Linked();

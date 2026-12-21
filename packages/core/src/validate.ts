@@ -123,6 +123,7 @@ export function validate(d: OpenBoneDocument): Issue[] {
           if (a.triangles.some((t) => t >= n)) err(`mesh ${a.name}`, "triangle index out of range", slotRef);
           if (a.weights && a.weights.length !== n) err(`mesh ${a.name}`, "weights length mismatch", slotRef);
           a.weights?.forEach((w) => w.forEach((x) => !boneIds.has(x.bone) && err(`mesh ${a.name}`, `weight bone ${x.bone} missing`, slotRef)));
+          if (a.colors && a.colors.length !== n) warn(`mesh ${a.name}`, `vertex colours length mismatch (${a.colors.length}, needs ${n}): they are ignored`, slotRef);
         }
       }
     }
