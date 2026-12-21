@@ -149,6 +149,14 @@ struct DrawList {
   std::vector<ClipRegion> clips;
 };
 
+/**
+ * The part of a draw item inside a clipping mask, or outside it for an inverse mask, cut on the CPU: the item's
+ * triangles are clipped against the mask's triangles (the complement of the polygon around both, for an inverse mask),
+ * with uvs and per-vertex colours interpolated. For engines with no stencil buffer (SDL, SFML, Cocos2d-x samples).
+ * `out` is a copy of `item` with the cut geometry and `clip` = -1. Returns false when nothing of the item is left.
+ */
+bool clipDrawItem(const DrawItem& item, const ClipRegion& clip, DrawItem& out);
+
 struct FiredEvent {
   std::string name;
   Id id;

@@ -4,7 +4,7 @@
 //   openbone_sfml file.obone [--animation name] [--skin name] [--font file.ttf]
 //   openbone_sfml file.obone --frames 60 --out frame.png      (offscreen sf::RenderTexture, no window)
 //
-// Clipping masks are not applied (SFML 3 has stencil support, sf::StencilMode, but this sample does not use it yet).
+// Clipping masks are cut on the CPU (ob::clipDrawItem: triangles clipped to the mask), which needs no stencil buffer.
 // Text uses sf::Text with the document's own fonts (the first family of a text's font list the document ships,
 // closest weight) and otherwise the --font path.ttf (SFML can't look up installed fonts); text without either is
 // skipped. Screen blending falls back to additive.
@@ -137,7 +137,12 @@ class OpenBoneDrawable : public sf::Drawable, public sf::Transformable {
     states.transform.scale({1, -1});
     const ob::DrawList list = inst.drawList();
     const bool pma = inst.doc->atlas && inst.doc->atlas->premultipliedAlpha;
-    for (const ob::DrawItem& it : list.items) {
+    ob::DrawItem cut;
+    for (const ob::DrawItem& item : list.items) {
+      // Clipping masks: the item's triangles are cut to the mask on the CPU (text is drawn unclipped).
+      const bool clipped = !item.text && item.clip >= 0 && item.clip < (int)list.clips.size();
+      if (clipped && !ob::clipDrawItem(item, list.clips[item.clip], cut)) continue;
+      const ob::DrawItem& it = clipped ? cut : item;
       if (it.text) {
         const ob::TextDraw& t = *it.text;
         const sf::Font* font = fonts.forText(t.font, t.weight);

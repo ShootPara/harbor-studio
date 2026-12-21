@@ -117,6 +117,13 @@ skeletons (`ob_instance_set_nested_animation`, `ob_instance_get_nested_time`, `o
 circles (`ob_bounds_box_circle`).
 [`examples/c/play.c`](examples/c/play.c) is a complete program.
 
+## Clipping without a stencil
+
+`clipDrawItem(item, list.clips[item.clip], out)` gives the part of a masked draw item inside its mask (outside it for an
+inverse mask) as plain triangles, uvs and per-vertex colours interpolated, so engines with no stencil buffer can draw
+clipping masks: the item's triangles are cut against the mask's triangles (an inverse mask's complement comes from
+`clipComplement`). It returns false when nothing is left. The SDL2, SDL3, SFML and Cocos2d-x integrations use it.
+
 ## Root motion
 
 `skeleton->rootMotion = std::make_shared<RootMotion>(*skeleton, "hip")` takes the translation that animations key on
@@ -187,7 +194,7 @@ Documents can ship their fonts (`Document::fonts`: `FontAsset` with `family`, `s
 | SDL2 | [`engines/sdl2`](engines/sdl2) | `SDL_RenderGeometry` sample with mouse input and sound (WAV, a software mixer in SDL's audio callback); `--frames N --out frame.bmp` renders offscreen with the software renderer. Kept for projects still on SDL2; new ones should use the SDL3 sample | Built (SDL 2.32.10 from source) and run headless; frames checked by eye; sound checked through SDL's `disk` audio driver (the campfire loop with its fade-in) |
 | GLFW + OpenGL 3.3 | [`engines/glfw`](engines/glfw) | The WebGL2 renderer's shader and blending in plain OpenGL: two-colour tint, premultiplied pages, all four blend modes, stencil clipping masks; mouse input; `--frames N --out frame.png` renders into a hidden window. No GL loader library (functions come from `glfwGetProcAddress`) | Built (GLFW 3.5.1 from source) and run on Linux: examples, clipping, additive blending and a premultiplied polygon atlas checked by eye. Text is not rasterised; sound commands are printed |
 | SFML 3 | [`engines/sfml`](engines/sfml) | `sf::Drawable` with triangle arrays, a GLSL two-colour tint shader, mouse input, `sf::Text` for text in the document's fonts (`openFromMemory`), else `--font`, sound with `sf::Sound`; `--out frame.png` renders into an `sf::RenderTexture` | Built (SFML 3.1.0 from source with its bundled dependencies, `-DOPENBONE_FETCH_SFML=ON`, sfml-audio included) and run on Linux: knight, campfire and Windswept (Japanese text in its embedded fonts) rendered offscreen and checked by eye; run in a window with sound for a few seconds (the campfire loop starts, no errors). Audible output not checked by ear |
-| Cocos2d-x 4.0 (legacy) | [`engines/cocos2dx`](engines/cocos2dx) | `OpenBoneNode` queuing a `TrianglesCommand` per draw item (a small shader of its own for two-colour tint), `Label` text with outlines in the document's fonts, touch and mouse input; clipping masks are not applied yet (masked items draw whole). **Legacy:** Cocos2d-x 4.0 is no longer maintained; [Axmol](https://github.com/axmolengine/axmol) (MIT fork) has a near-identical API | Built and run with Cocos2d-x 4.0 on Linux (Ubuntu 22.04, GCC 11): the knight and Windswept with their state machines, textures, meshes, blend modes and text. Rendered offscreen and compared with the TypeScript reference: the knight, and mesh vertex colours with two-colour tint. Not tried with Axmol |
+| Cocos2d-x 4.0 (legacy) | [`engines/cocos2dx`](engines/cocos2dx) | `OpenBoneNode` queuing a `TrianglesCommand` per draw item (a small shader of its own for two-colour tint), `Label` text with outlines in the document's fonts, touch and mouse input, clipping masks cut on the CPU (`clipDrawItem`). **Legacy:** Cocos2d-x 4.0 is no longer maintained; [Axmol](https://github.com/axmolengine/axmol) (MIT fork) has a near-identical API | Built and run with Cocos2d-x 4.0 on Linux (Ubuntu 22.04, GCC 11): the knight and Windswept with their state machines, textures, meshes, blend modes and text. Rendered offscreen and compared with the TypeScript reference: the knight, and mesh vertex colours with two-colour tint. Not tried with Axmol |
 | Unreal Engine 5 (untested) | [`engines/unreal/OpenBone`](engines/unreal/OpenBone) | Plugin: `UOpenBoneComponent` (ProceduralMeshComponent, one section per draw item) over the C API, Blueprint events and calls; emits audio commands (`OnAudio`) but plays no sound | **Source only, never compiled or run**: no Unreal Engine was available to build it, so expect to fix compile errors |
 
 ### Godot
@@ -256,7 +263,7 @@ still on SDL2; SDL2 only gets fixes now, so new projects should start from the S
 SFML: the same with `engines/sfml`. It needs SFML 3 (C++17); `-DOPENBONE_FETCH_SFML=ON` builds SFML 3.1.0 if it
 isn't installed (CMake 3.28+; on Linux that needs the X11/Xrandr/Xcursor/Xi/udev/OpenGL development packages, and it
 downloads FreeType, HarfBuzz, SheenBidi, Ogg, Vorbis and FLAC with it). SDL's renderer has no stencil or shaders, so
-the SDL samples skip clipping masks, two-colour tint and text; the SFML sample skips clipping masks.
+the SDL samples skip two-colour tint and text. All three cut clipping masks on the CPU with `clipDrawItem`.
 
 All three samples play the document's sounds: gain `volume × bus volume (0 if muted) × master (0 if the document is
 muted)`, rate, looping, fade-in, stop fades and `fade` commands (the sound's new volume, keeping the voice's bus and

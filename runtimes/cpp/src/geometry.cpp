@@ -529,4 +529,129 @@ PathSample Spline::sample(double distance) const {
   return point(seg, std::min(1.0, t));
 }
 
+// ---------------- CPU clipping (engines without a stencil) ----------------
+
+namespace {
+
+/** A vertex being clipped: position, uv and colour (4 floats, when the item has per-vertex colours). */
+struct ClipVertex {
+  double x, y, u, v;
+  float c[4];
+};
+
+ClipVertex lerpVertex(const ClipVertex& a, const ClipVertex& b, double t) {
+  ClipVertex o;
+  o.x = a.x + (b.x - a.x) * t;
+  o.y = a.y + (b.y - a.y) * t;
+  o.u = a.u + (b.u - a.u) * t;
+  o.v = a.v + (b.v - a.v) * t;
+  for (int k = 0; k < 4; k++) o.c[k] = float(a.c[k] + (b.c[k] - a.c[k]) * t);
+  return o;
+}
+
+/** Sutherland-Hodgman: keep the part of `poly` left of the directed edge (x0,y0)->(x1,y1) (counter-clockwise inside). */
+void clipToEdge(const std::vector<ClipVertex>& poly, double x0, double y0, double x1, double y1, std::vector<ClipVertex>& out) {
+  out.clear();
+  const size_t n = poly.size();
+  if (!n) return;
+  const double ex = x1 - x0, ey = y1 - y0;
+  auto side = [&](const ClipVertex& p) { return ex * (p.y - y0) - ey * (p.x - x0); };
+  for (size_t i = 0; i < n; i++) {
+    const ClipVertex& a = poly[i];
+    const ClipVertex& b = poly[(i + 1) % n];
+    const double sa = side(a), sb = side(b);
+    if (sa >= 0) out.push_back(a);
+    if ((sa >= 0) != (sb >= 0)) out.push_back(lerpVertex(a, b, sa / (sa - sb)));
+  }
+}
+
+}  // namespace
+
+bool clipDrawItem(const DrawItem& item, const ClipRegion& clip, DrawItem& out) {
+  out = item;
+  out.clip = -1;
+  out.vertices.clear();
+  out.uvs.clear();
+  out.colors.clear();
+  out.indices.clear();
+  const bool hasUv = item.uvs.size() >= item.vertices.size();
+  const bool hasColors = !item.colors.empty() && item.colors.size() >= item.vertices.size() * 2;
+  // The mask as triangles: its own triangulation, or for an inverse mask the complement of its polygon in a rectangle
+  // around the polygon and the item.
+  std::vector<float> maskVerts;
+  std::vector<uint16_t> maskIdx;
+  if (!clip.inverse) {
+    maskVerts = clip.polygon;
+    maskIdx = clip.indices;
+  } else {
+    double minX = std::numeric_limits<double>::infinity(), minY = minX, maxX = -minX, maxY = -minX;
+    auto grow = [&](const std::vector<float>& v) {
+      for (size_t i = 0; i + 1 < v.size(); i += 2) {
+        minX = std::min(minX, (double)v[i]);
+        maxX = std::max(maxX, (double)v[i]);
+        minY = std::min(minY, (double)v[i + 1]);
+        maxY = std::max(maxY, (double)v[i + 1]);
+      }
+    };
+    grow(item.vertices);
+    grow(clip.polygon);
+    if (!(minX <= maxX)) return false;
+    if (clip.polygon.size() < 6) {
+      // No polygon: an inverse mask hides nothing.
+      out = item;
+      out.clip = -1;
+      return !item.indices.empty();
+    }
+    clipComplement(clip.polygon, minX - 1, minY - 1, maxX + 1, maxY + 1, maskVerts, maskIdx);
+  }
+  std::vector<ClipVertex> poly, tmp;
+  for (size_t t = 0; t + 2 < item.indices.size(); t += 3) {
+    ClipVertex tri[3];
+    for (int k = 0; k < 3; k++) {
+      const size_t i = item.indices[t + k];
+      ClipVertex& v = tri[k];
+      v.x = item.vertices[i * 2];
+      v.y = item.vertices[i * 2 + 1];
+      v.u = hasUv ? item.uvs[i * 2] : 0;
+      v.v = hasUv ? item.uvs[i * 2 + 1] : 0;
+      for (int c = 0; c < 4; c++) v.c[c] = hasColors ? item.colors[i * 4 + c] : 0.f;
+    }
+    for (size_t m = 0; m + 2 < maskIdx.size(); m += 3) {
+      double px[3], py[3];
+      for (int k = 0; k < 3; k++) {
+        px[k] = maskVerts[maskIdx[m + k] * 2];
+        py[k] = maskVerts[maskIdx[m + k] * 2 + 1];
+      }
+      const double area = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
+      if (area == 0) continue;
+      if (area < 0) {  // make it counter-clockwise
+        std::swap(px[1], px[2]);
+        std::swap(py[1], py[2]);
+      }
+      poly.assign(tri, tri + 3);
+      for (int e = 0; e < 3 && poly.size() >= 3; e++) {
+        clipToEdge(poly, px[e], py[e], px[(e + 1) % 3], py[(e + 1) % 3], tmp);
+        poly.swap(tmp);
+      }
+      if (poly.size() < 3) continue;
+      double polyArea = 0;  // drop slivers (e.g. along an inverse mask's bridge seam)
+      for (size_t k = 0; k < poly.size(); k++) {
+        const ClipVertex &p0 = poly[k], &p1 = poly[(k + 1) % poly.size()];
+        polyArea += p0.x * p1.y - p1.x * p0.y;
+      }
+      if (std::fabs(polyArea) < 1e-9) continue;
+      const size_t base = out.vertices.size() / 2;
+      if (base + poly.size() > 65535) return !out.indices.empty();  // uint16 indices
+      for (const ClipVertex& v : poly) {
+        out.vertices.insert(out.vertices.end(), {(float)v.x, (float)v.y});
+        if (hasUv) out.uvs.insert(out.uvs.end(), {(float)v.u, (float)v.v});
+        if (hasColors) out.colors.insert(out.colors.end(), v.c, v.c + 4);
+      }
+      for (size_t k = 1; k + 1 < poly.size(); k++)
+        out.indices.insert(out.indices.end(), {(uint16_t)base, (uint16_t)(base + k), (uint16_t)(base + k + 1)});
+    }
+  }
+  return !out.indices.empty();
+}
+
 }  // namespace openbone

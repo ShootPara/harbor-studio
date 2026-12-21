@@ -547,8 +547,13 @@ void OpenBoneNode::draw(Renderer* renderer, const Mat4& transform, uint32_t flag
   const ob::DrawList list = _instance->drawList();
   const Mat4& projection = Director::getInstance()->getMatrix(MATRIX_STACK_TYPE::MATRIX_STACK_PROJECTION);
   size_t used = 0;
-  for (const ob::DrawItem& it : list.items) {
-    if (it.text) continue;  // drawn by the Label children (syncText)
+  ob::DrawItem cut;
+  for (const ob::DrawItem& item : list.items) {
+    if (item.text) continue;  // drawn by the Label children (syncText)
+    // Clipping masks: the item's triangles are cut to the mask on the CPU (no stencil pass needed).
+    const bool clipped = item.clip >= 0 && item.clip < (int)list.clips.size();
+    if (clipped && !ob::clipDrawItem(item, list.clips[item.clip], cut)) continue;
+    const ob::DrawItem& it = clipped ? cut : item;
     if (_batches.size() <= used) {
       auto b = std::make_unique<Batch>();
       b->state = trianglesState(backend::Program::getBuiltinProgram(backend::ProgramType::POSITION_TEXTURE_COLOR));

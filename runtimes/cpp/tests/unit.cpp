@@ -719,6 +719,52 @@ static void rootMotion() {
   }
 }
 
+// ---------- CPU clipping for engines without a stencil ----------
+
+static void cpuClipping() {
+  // A 10x10 square item (two triangles, uv 0..1, per-vertex colours) and a mask: the left half as two triangles.
+  DrawItem it;
+  it.vertices = {0, 0, 10, 0, 10, 10, 0, 10};
+  it.uvs = {0, 1, 1, 1, 1, 0, 0, 0};
+  it.colors = {1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1};
+  it.indices = {0, 1, 2, 0, 2, 3};
+  it.clip = 0;
+  ClipRegion mask;
+  mask.polygon = {0, -5, 5, -5, 5, 15, 0, 15};
+  mask.indices = {0, 1, 2, 0, 2, 3};
+  auto area = [](const DrawItem& d) {
+    double a = 0;
+    for (size_t t = 0; t + 2 < d.indices.size(); t += 3) {
+      const float *p = &d.vertices[d.indices[t] * 2], *q = &d.vertices[d.indices[t + 1] * 2], *r = &d.vertices[d.indices[t + 2] * 2];
+      a += std::fabs((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])) / 2;
+    }
+    return a;
+  };
+  DrawItem in, outside;
+  check(clipDrawItem(it, mask, in), "cpu clip: something left");
+  check(std::fabs(area(in) - 50) < 1e-4, "cpu clip: half the square");
+  check(in.clip == -1 && in.uvs.size() == in.vertices.size() && in.colors.size() == in.vertices.size() * 2, "cpu clip: attributes");
+  bool uvOk = true;
+  for (size_t i = 0; i < in.vertices.size() / 2; i++) {
+    uvOk = uvOk && in.vertices[i * 2] <= 5 + 1e-4 && std::fabs(in.uvs[i * 2] - in.vertices[i * 2] / 10) < 1e-5 &&
+           std::fabs(in.uvs[i * 2 + 1] - (1 - in.vertices[i * 2 + 1] / 10)) < 1e-5;
+  }
+  check(uvOk, "cpu clip: inside the mask, uvs interpolated");
+  mask.inverse = true;
+  check(clipDrawItem(it, mask, outside), "cpu clip inverse: something left");
+  check(std::fabs(area(outside) - 50) < 1e-3, "cpu clip inverse: the other half");
+  bool right = true;
+  for (size_t i = 0; i < outside.vertices.size() / 2; i++) right = right && outside.vertices[i * 2] >= 5 - 1e-4;
+  check(right, "cpu clip inverse: outside the mask");
+  // A mask away from the item leaves nothing; inverse leaves all of it.
+  mask.inverse = false;
+  mask.polygon = {20, 20, 30, 20, 30, 30};
+  mask.indices = {0, 1, 2};
+  check(!clipDrawItem(it, mask, in), "cpu clip: disjoint");
+  mask.inverse = true;
+  check(clipDrawItem(it, mask, outside) && std::fabs(area(outside) - 100) < 1e-3, "cpu clip inverse: disjoint keeps all");
+}
+
 int main(int argc, char** argv) {
   if (argc >= 3) {
     // openbone_unit <a.obonb> <a.decoded.obone>...: binary decoding matches the TypeScript decoder.
@@ -760,6 +806,7 @@ int main(int argc, char** argv) {
   nestedSkeletons();
   versionCheck();
   rootMotion();
+  cpuClipping();
   expect(jsNumberToString(0.1), "0.1", "String(0.1)");
   expect(jsNumberToString(1e21), "1e+21", "String(1e21)");
   expect(jsNumberToString(123456789012345680000.0), "123456789012345680000", "String(1.2e20)");

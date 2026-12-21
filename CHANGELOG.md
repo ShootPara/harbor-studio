@@ -64,6 +64,9 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
   runtime supports it.
 - MCP and ops: `set_keys` / `paste_keys` take a draw order folder (`id` and `slots`, which default to the slots in that
   editor folder); `add_bounding_box` takes `radius`, and `update_attachment` sets or clears `circle`.
+- **Clipping masks in the SDL2, SDL3, SFML and Cocos2d-x integrations**, which used to draw masked parts whole (a
+  campfire's logs covered its flames). They cut masked items on the CPU with the C++ runtime's new `clipDrawItem`,
+  inverse masks included, so no stencil buffer is needed.
 - **Root motion** in Unity and Godot: tick *Root Motion* (Unity components) or set `root_motion` (Godot
   `OpenBoneSprite`) and the object moves by what the animations key on the root bone (or a bone you pick), with the
   bone held in place; loops keep going forward, fades and blend states mix the movement, flips apply. Each frame's

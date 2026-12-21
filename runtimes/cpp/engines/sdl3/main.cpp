@@ -6,8 +6,8 @@
 //   openbone_sdl3 file.obone --frames 60 --out frame.bmp     (hidden window and GPU renderer, like a window draws;
 //                                                            SDL's software renderer when there is no display)
 //
-// SDL's renderer has no stencil or shaders, so clipping masks and two-colour tint are not applied here and text is
-// not rasterised (the Godot extension and the GLFW sample do more). Screen blending falls back to additive.
+// SDL's renderer has no stencil or shaders: clipping masks are cut on the CPU (ob::clipDrawItem), two-colour tint is
+// not applied and text is not rasterised (the Godot extension and the GLFW sample do more). Screen blending falls back to additive.
 //
 // Sounds play through an SDL audio stream: WAV files (SDL_LoadWAV_IO, converted to float stereo at the stream's rate
 // once with SDL_ConvertAudioSamples) mixed in the stream callback with per-voice gain (volume × bus × master),
@@ -104,8 +104,12 @@ void draw(SDL_Renderer* r, Textures& textures, const ob::Instance& inst, float o
   std::vector<SDL_Vertex> verts;
   std::vector<int> indices;
   auto ch = [](double x) { return float(x <= 0 ? 0 : x >= 1 ? 1 : x); };
-  for (const ob::DrawItem& it : list.items) {
-    if (it.text) continue;
+  ob::DrawItem cut;
+  for (const ob::DrawItem& item : list.items) {
+    if (item.text) continue;
+    // Clipping masks: no stencil here, so the item's triangles are cut to the mask on the CPU.
+    if (item.clip >= 0 && item.clip < (int)list.clips.size() && !ob::clipDrawItem(item, list.clips[item.clip], cut)) continue;
+    const ob::DrawItem& it = item.clip >= 0 && item.clip < (int)list.clips.size() ? cut : item;
     SDL_Texture* tex = it.texture ? textures.get(*it.texture) : nullptr;
     const size_t n = it.vertices.size() / 2;
     verts.resize(n);
