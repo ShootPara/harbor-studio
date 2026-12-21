@@ -80,7 +80,13 @@ written parent-first, `core/document.ts:sortBones`). Slots whose bone is missing
 `slots` in samples too). Atlas regions whose page or image is missing are ignored. The constructor ends with
 `updateActive()` (§3.3, skin none), `setToSetupPose()` and **one `updateWorldTransform()`** (with no time pending:
 this creates physics state at rest, §7.4). The active skin starts as none (`null`); `setSkin(ref)` finds a skin by id,
-then by name (unknown or `null` ⇒ none) and recomputes the active flags (§3.3).
+then by name (unknown or `null` ⇒ none), clears the "skin keyed" flag (below) and recomputes the active flags (§3.3).
+
+**Skin keys** (`skeleton.ts:Skeleton.applySkinKey`, called by `skin` timelines, §5.1): the skeleton keeps a "skin keyed"
+flag and `skinBeforeKeys`. The first skin key applied while the flag is off sets the flag and remembers the current
+skin in `skinBeforeKeys`. The key's value is a skin id (an id no skin has counts as `null`) or `null`, which means
+`skinBeforeKeys` (the skin the game set); when the resulting skin differs from the current one, it becomes current and
+the active flags are recomputed (§3.3).
 
 ## 3. Per-frame pipeline
 
@@ -107,10 +113,12 @@ flowchart LR
 
 ### 3.1 `skeleton.ts:Skeleton.setToSetupPose`
 Bones' local pose and `inherit` ← bone data; slot colour ← `parseHex(color)`, dark ← `parseHex(dark)` or none, attachment name ←
-`slot.attachment`, deform offsets and keyed sequence frames cleared; `drawOrder` ← document slot order;
+`slot.attachment`, attachment fade cleared (`fadeFrom` null, `fadeProgress` 1), deform offsets and keyed sequence
+frames cleared; `drawOrder` ← document slot order; when the "skin keyed" flag (§2) is on: flag off, and if the current
+skin isn't `skinBeforeKeys`, it becomes current again with the active flags recomputed (§3.3);
 `animationTime` ← null; constraint values ← setup values (`setupValues`: every keyable property from the constraint,
 non-number ⇒ 0; transform constraints also get `mix = 1`; IK `bend = bendPositive ? 1 : -1`, `stretch`,
-`compress` as 1/0); particle values cleared. **Not** reset: skin and active flags (§3.3), clock, physics state,
+`compress` as 1/0); particle values cleared. **Not** reset: the skin set with `setSkin` and its active flags (§3.3), clock, physics state,
 particle emitters, input values, text overrides.
 
 ### 3.2 `skeleton.ts:Skeleton.updateWorldTransform`
@@ -249,13 +257,14 @@ Arrays (`sampleArray`) lerp element-wise to the longer length, missing elements 
 | `bone` inherit | keys are inherit-mode strings, always stepped (curves ignored); if `alpha ≥ 0.5`: `bone.inherit = sampleStep` (else untouched). Reset to `data.inherit` by `setToSetupPose` |
 | `slot` color | key colours lerped by `t` (stepped ⇒ left); `alpha ≥ 1` ⇒ replace, else `lerpColor(slot.color, v, alpha)` |
 | `slot` dark | as colour; mixing base is current dark or `[0,0,0,1]` |
-| `slot` attachment | if `alpha ≥ 0.5`: `attachmentName = sampleStep` (null hides) |
+| `slot` attachment | if `alpha ≥ 0.5`: `a` = the key `locate` picks (index `i`). If `i = 0`, `time < a.time` and `a.fade > 0`: nothing (the slot keeps what it shows). Otherwise `from` = `keys[i−1].value` (`i > 0`) or the slot's current `attachmentName` (`i = 0`); `attachmentName = a.value` (null hides); if `a.fade > 0`, `a.time ≤ time < a.time + a.fade` and `from ≠ a.value`: `fadeFrom = from` (may be null: fading in from nothing), `fadeProgress = (time − a.time) / a.fade`; else `fadeFrom = null`, `fadeProgress = 1` (§8.4) |
 | `ik` bend, stretch, compress | if `alpha ≥ 0.5`: `values[p] = Number(sampleStep)` (true ⇒ 1) |
 | `ik` mix, softness; `transform` *; `path` *; `physics` * | `values[p] = lerp(values[p] ‖ 0, v, alpha)` (transform `mix` multiplies all four mixes, setup 1) |
 | `particles` emitting | if `alpha ≥ 0.5`: `particleValues[slot].emitting = sampleStep` |
 | `particles` rate | `rate = lerp(current rate ‖ attachment rate (0 if not particles), v, alpha)` |
 | `deform` offsets | `v = sampleArray`; existing offsets and `alpha < 1` ⇒ element-wise `lerp(cur[i] ‖ 0, v[i], alpha)`; none and `alpha < 1` ⇒ `v·alpha`; else replace (store a copy) |
 | `sequence` frame | if `alpha ≥ 0.5`: `slot.sequenceFrames[attachment] = sampleNumber` |
+| `skin` | if `alpha ≥ 0.5`: `applySkinKey(sampleStep)` (§2) |
 | `drawOrder` | if `alpha ≥ 0.5`: like Spine, unlisted slots keep their setup (document) index; the listed slots that exist fill the remaining indices in listed order, back to front |
 
 `localTime(anim, total, loop)`: `d = animationDuration` (explicit `duration` if > 0, else the max time of every key,
@@ -573,6 +582,15 @@ For each slot in `drawOrder`, with its current attachment (none if the slot's bo
 | `shape` | vertices = world outline; indices = earcut of the local outline; `color = slot.color × fill`; skip if alpha ≤ 0 unless it has a visible stroke (width > 0, stroke alpha × slot alpha > 0); texture = atlas white page with every uv at the white block's centre, else null with zero uvs. |
 | `boundingBox`, `point`, `path`, none | nothing |
 
+**Attachment fades.** When the slot's bone is active and `p = fadeProgress < 1`: the old attachment is the one named
+`fadeFrom`, looked up like the current one (none if `fadeFrom` is null or not found). If it differs from the current
+attachment and neither is a `clipping`, the slot emits the items of the old attachment first, then those of the
+current one, as in the table above, with alpha factors `min(1, 2·(1 − p))` for the old and `min(1, 2·p)` for the
+current one when both exist; when only the old one exists its factor is `1 − p`, when only the current one, `p`. An
+attachment whose factor is 0 emits nothing. Each item from an attachment with a factor `k < 1`
+gets `color[3] × k`, every 4th value of `colors` × k (alpha) and `stroke.color[3] × k`; text records are unchanged
+(renderers multiply text by `color`). Copy those colours: they may be shared with the slot.
+
 After the slot's items: if a mask is active and its slot is not this slot, every item from this slot gets `clip`; then if
 a mask is active and this slot's id equals its `end`, the mask ends (also when the slot drew nothing). The suite's
 `clip` is the index of the mask among masks used in that sample, and items under an inverse mask also carry
@@ -777,7 +795,7 @@ mixDuration, curve}`; `fades[0].state` is `current` (or null when exited). A sta
               links = chain mapped to {animations: animations(state), weight: w}
               for i from chain.length − 1 down to 0: applyState(chain[i].state, scale, {newer: links[0..i), weight: links[i].weight})
               a layer with blend "add" wraps the loop in additive(…), below
-9  script overrides: bone props (Object.assign onto the local pose), slot colour (parseHex) and attachment
+9  script overrides: bone props (Object.assign onto the local pose), slot colour (parseHex) and attachment (which also clears the slot's fade: fadeFrom null, fadeProgress 1)
 10 every number input → skeleton.inputValues;  emitter overrides → particleValues[slot].emitting
 11 applyBindings()                                     // §9.6
 12 skeleton.update(dt); skeleton.updateWorldTransform()

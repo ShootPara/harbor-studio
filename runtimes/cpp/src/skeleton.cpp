@@ -80,6 +80,8 @@ void Slot::setToSetupPose() {
   if (data->dark) dark = parseHex(*data->dark);
   else dark.reset();
   attachmentName = data->attachment;
+  fadeFrom.reset();
+  fadeProgress = 1;
   deform.clear();
   sequenceFrames.clear();
 }
@@ -412,9 +414,28 @@ void Skeleton::setSkin(const std::string* ref) {
         found = &s;
         break;
       }
+  keyedSkin = false;
   if (found == skin && activeComputed && activeFor == found) return;
   skin = found;
   updateActive();
+}
+
+void Skeleton::applySkinKey(const std::optional<Id>& id) {
+  if (!keyedSkin) {
+    skinBeforeKeys = skin;
+    keyedSkin = true;
+  }
+  const SkinData* found = skinBeforeKeys;
+  if (id)
+    for (const auto& s : doc.skeleton.skins)
+      if (s.id == *id) {
+        found = &s;
+        break;
+      }
+  if (found != skin) {
+    skin = found;
+    updateActive();
+  }
 }
 
 void Skeleton::updateActive() {
@@ -464,6 +485,13 @@ void Skeleton::updateActive() {
 }
 
 void Skeleton::setToSetupPose() {
+  if (keyedSkin) {
+    keyedSkin = false;
+    if (skin != skinBeforeKeys) {
+      skin = skinBeforeKeys;
+      updateActive();
+    }
+  }
   for (auto& b : bones) b->setToSetupPose();
   for (auto& s : slots) s->setToSetupPose();
   drawOrder.clear();
@@ -1376,6 +1404,15 @@ bool Skeleton::particleItem(const Slot& slot, const Attachment& att, DrawItem& o
   return true;
 }
 
+namespace {
+/** Multiply a draw item's alpha by `k` (attachment fades). Text multiplies its fill and outline by `color`. */
+void fadeItem(DrawItem& item, double k) {
+  item.color[3] *= k;
+  for (size_t i = 3; i < item.colors.size(); i += 4) item.colors[i] = float(double(item.colors[i]) * k);
+  if (item.hasStroke) item.strokeColor[3] *= k;
+}
+}  // namespace
+
 DrawList Skeleton::drawList() const {
   DrawList list;
   auto& items = list.items;
@@ -1383,9 +1420,25 @@ DrawList Skeleton::drawList() const {
   std::optional<Id> clipEnd;
   for (Slot* sp : drawOrder) {
     const Slot& slot = *sp;
-    const Attachment* att = slot.bone->active ? getAttachment(slot) : nullptr;
+    const Attachment* shown = slot.bone->active ? getAttachment(slot) : nullptr;
     const size_t first = items.size();
-    if (att) {
+    // Attachment fade: the old attachment under the new one, alphas min(1, 2(1-p)) and min(1, 2p), so where both
+    // cover the background never shows through; with only one side (fading in from or out to nothing): p or 1 - p.
+    // Clipping masks don't fade.
+    const bool fadeOn = slot.fadeProgress < 1 && slot.bone->active;
+    const Attachment* old = fadeOn && slot.fadeFrom ? getAttachment(slot, slot.fadeFrom) : nullptr;
+    const bool fading = fadeOn && old != shown && !(old && old->type == AttachmentType::Clipping) &&
+                        !(shown && shown->type == AttachmentType::Clipping);
+    const double p = slot.fadeProgress;
+    const bool both = old && shown;
+    const std::pair<const Attachment*, double> passes[2] = {
+        fading ? std::make_pair(old, both ? std::min(1.0, 2 * (1 - p)) : 1 - p) : std::make_pair(shown, 1.0),
+        {shown, both ? std::min(1.0, 2 * p) : p}};
+    for (int pass = 0; pass < (fading ? 2 : 1); pass++) {
+    const Attachment* att = passes[pass].first;
+    const double fade = passes[pass].second;
+    const size_t start = items.size();
+    if (att && fade > 0) {
       switch (att->type) {
         case AttachmentType::Clipping: {
           if (clip < 0 && att->vertices.size() >= 6) {
@@ -1516,6 +1569,9 @@ DrawList Skeleton::drawList() const {
         }
         default: break;
       }
+    }
+    if (fade < 1)
+      for (size_t i = start; i < items.size(); i++) fadeItem(items[i], fade);
     }
     if (clip >= 0 && list.clips[clip].slot != &slot)
       for (size_t i = first; i < items.size(); i++) items[i].clip = clip;

@@ -392,6 +392,19 @@ class Importer {
         t.id = id;
         return t;
       }
+      case "skin": {
+        // Skins this import brought or that exist here by name; keys for other skins are dropped.
+        const byName = (id: Id) => {
+          const name = this.src.skeleton.skins.find((k) => k.id === id)?.name;
+          return this.doc.skeleton.skins.find((k) => k.name === name)?.id;
+        };
+        const keys = t.keys.filter((k) => k.value === null || this.skin.has(k.value) || byName(k.value));
+        for (const k of keys) if (k.value !== null) k.value = this.skin.get(k.value) ?? byName(k.value)!;
+        if (keys.length < t.keys.length) this.note(`Skin keys for ${t.keys.length - keys.length} skin(s) this project doesn't have were skipped`);
+        if (!keys.length) return null;
+        t.keys = keys;
+        return t;
+      }
       case "drawOrder": {
         const setup = this.doc.skeleton.slots.map((s) => s.id);
         for (const k of t.keys) {

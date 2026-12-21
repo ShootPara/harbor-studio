@@ -840,7 +840,13 @@ namespace OpenBone
                 var s = sk.SlotById(kv.Key);
                 if (s == null) continue;
                 if (!string.IsNullOrEmpty(kv.Value.Color)) s.Color = MathUtil.ParseHex(kv.Value.Color);
-                if (kv.Value.HasAttachment) s.AttachmentName = kv.Value.Attachment;
+                if (kv.Value.HasAttachment)
+                {
+                    // A hard switch: it ends any keyed attachment fade on the slot.
+                    s.AttachmentName = kv.Value.Attachment;
+                    s.FadeFrom = null;
+                    s.FadeProgress = 1;
+                }
             }
             foreach (var id in _inputOrder) if (Inputs[id] is double n) sk.InputValues[id] = n;
             foreach (var kv in _emitterOverrides)

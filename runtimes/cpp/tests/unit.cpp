@@ -231,6 +231,64 @@ static void vertexColors() {
   }
 }
 
+/**
+ * Skin keys and attachment fades (mirrors packages/runtime/test/skin-keys-fades.test.ts): a head slot with a region in
+ * the default skin and another in skin "armor"; an eyes slot (alpha 128/255) with two regions. Animations: "skins" keys
+ * armor then null (and has an unknown timeline target), "fade" fades eyes -> shut at 1 over 0.4 s, "first" has a first
+ * key with a fade and a fade to nothing, "appear" fades in from nothing at 1 over 0.4 s.
+ */
+static const char* SKIN_FADES = R"OBONE({"format":"openbone","version":1,"name":"skins","width":800,"height":600,"originX":400,"originY":450,"background":null,"fps":30,"images":[{"id":"img_face","name":"face","src":"data:,","width":20,"height":20},{"id":"img_helmet","name":"helmet","src":"data:,","width":20,"height":20},{"id":"img_eyes","name":"eyes","src":"data:,","width":20,"height":20},{"id":"img_shut","name":"shut","src":"data:,","width":20,"height":20}],"skeleton":{"bones":[{"id":"bone_root","name":"root","parent":null,"length":0,"x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"shearX":0,"shearY":0,"inherit":"normal"},{"id":"bone_head","name":"head","parent":"bone_root","length":40,"x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"shearX":0,"shearY":0,"inherit":"normal"}],"slots":[{"id":"slot_head","name":"head","bone":"bone_head","color":"#ffffff","attachment":"head","blend":"normal"},{"id":"slot_eyes","name":"eyes","bone":"bone_head","color":"#ffffff80","attachment":"eyes","blend":"normal"}],"skins":[{"id":"skin_default","name":"default","attachments":{"slot_head":{"head":{"type":"region","name":"head","image":"img_face","x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"width":20,"height":20,"color":"#ffffff"}},"slot_eyes":{"eyes":{"type":"region","name":"eyes","image":"img_eyes","x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"width":20,"height":20,"color":"#ffffff"},"shut":{"type":"region","name":"shut","image":"img_shut","x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"width":20,"height":20,"color":"#ffffff"}}}},{"id":"skin_armor","name":"armor","attachments":{"slot_head":{"head":{"type":"region","name":"head","image":"img_helmet","x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1,"width":20,"height":20,"color":"#ffffff"}}}}],"ik":[],"transform":[],"path":[],"physics":[]},"events":[],"animations":[{"id":"anim_skins","name":"skins","duration":2,"timelines":[{"target":"skin","id":"skeleton","property":"skin","keys":[{"time":0.5,"value":"skin_armor","curve":"linear"},{"time":1,"value":null,"curve":"linear"}]},{"target":"future","id":"x","property":"y","keys":[{"time":0,"value":1}]}],"events":[]},{"id":"anim_fade","name":"fade","duration":2,"timelines":[{"target":"slot","id":"slot_eyes","property":"attachment","keys":[{"time":0,"value":"eyes","curve":"linear"},{"time":1,"value":"shut","curve":"linear","fade":0.4}]}],"events":[]},{"id":"anim_first","name":"first","duration":2,"timelines":[{"target":"slot","id":"slot_eyes","property":"attachment","keys":[{"time":0.5,"value":"shut","curve":"linear","fade":0.5},{"time":1.5,"value":null,"curve":"linear","fade":0.2}]}],"events":[]},{"id":"anim_appear","name":"appear","duration":2,"timelines":[{"target":"slot","id":"slot_eyes","property":"attachment","keys":[{"time":0,"value":null,"curve":"linear"},{"time":1,"value":"shut","curve":"linear","fade":0.4}]}],"events":[]}],"stateMachines":[],"scripts":[]})OBONE";
+
+static void skinKeysAndFades() {
+  auto doc = loadJson(SKIN_FADES);
+  Skeleton sk(doc);
+  // Pose at t like a frame does; returns "image:alpha" per item, alphas relative to the eyes slot's own (128/255).
+  auto pose = [&](int anim, double t) {
+    sk.setToSetupPose();
+    applyAnimation(sk, doc->animations[anim], t);
+    sk.updateWorldTransform();
+    std::string out;
+    char buf[64];
+    for (const DrawItem& d : sk.drawList().items) {
+      if (d.slot->data->name != "eyes") {
+        out += d.attachment->image + ";";
+        continue;
+      }
+      std::snprintf(buf, sizeof buf, "%s:%.3f;", d.attachment->image.c_str(), d.color[3] * 255 / 128);
+      out += buf;
+    }
+    return out;
+  };
+  auto skinId = [&]() { return sk.skin ? sk.skin->id : std::string("none"); };
+  // Skin keys: switch at keys, null is the game's skin, and the setup pose puts it back.
+  expect(pose(0, 0.7), "img_helmet;img_eyes:1.000;", "skin key: armor");
+  expect(skinId(), "skin_armor", "skin key: current skin");
+  expect(pose(0, 1.2), "img_face;img_eyes:1.000;", "skin key: null");
+  pose(0, 0.7);
+  sk.setToSetupPose();
+  expect(skinId(), "none", "skin key: setup pose");
+  sk.setSkin("armor");
+  expect(pose(0, 1.2), "img_helmet;img_eyes:1.000;", "skin key: null is the game's skin");
+  sk.setToSetupPose();
+  expect(skinId(), "skin_armor", "skin key: setup pose keeps the game's skin");
+  sk.setSkin(nullptr);
+  // Fades: p = 0.25 old at full and new at 0.5, p = 0.75 the other way round.
+  expect(pose(1, 0.9), "img_face;img_eyes:1.000;", "fade: before");
+  expect(pose(1, 1.1), "img_face;img_eyes:1.000;img_shut:0.500;", "fade: p=0.25");
+  expect(pose(1, 1.3), "img_face;img_eyes:0.500;img_shut:1.000;", "fade: p=0.75");
+  expect(pose(1, 1.5), "img_face;img_shut:1.000;", "fade: after");
+  near(sk.slots[1]->color[3], 128.0 / 255, "fade: slot colour untouched");
+  // A first key with a fade: the slot keeps what it shows before it, fades from it, and fades out to nothing.
+  expect(pose(2, 0.2), "img_face;img_eyes:1.000;", "fade: before a first key");
+  expect(pose(2, 0.625), "img_face;img_eyes:1.000;img_shut:0.500;", "fade: from the setup attachment");
+  expect(pose(2, 1.6), "img_face;img_shut:0.500;", "fade: to nothing (only the old side: 1 - p)");
+  expect(pose(2, 1.8), "img_face;", "fade: done");
+  // Fading in from nothing: only the new side, at p.
+  expect(pose(3, 0.9), "img_face;", "fade in: before");
+  expect(pose(3, 1.1), "img_face;img_shut:0.250;", "fade in: p=0.25");
+  expect(pose(3, 1.5), "img_face;img_shut:1.000;", "fade in: after");
+}
+
 int main(int argc, char** argv) {
   if (argc >= 3) {
     // openbone_unit <a.obonb> <a.decoded.obone>...: binary decoding matches the TypeScript decoder.
@@ -265,6 +323,7 @@ int main(int argc, char** argv) {
   }
   mixChains();
   vertexColors();
+  skinKeysAndFades();
   expect(jsNumberToString(0.1), "0.1", "String(0.1)");
   expect(jsNumberToString(1e21), "1e+21", "String(1e21)");
   expect(jsNumberToString(123456789012345680000.0), "123456789012345680000", "String(1.2e20)");

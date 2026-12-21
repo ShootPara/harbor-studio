@@ -40,7 +40,7 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    set_keys {animation:"walk", target:"bone", id:"thigh", property:"rotation", keys:[{time:0,value:-20},{time:0.5,value:20,curve:"easeInOut"},{time:1,value:-20}]}
    Properties: bone rotation|x|y|scaleX|scaleY|shearX|shearY|inherit (stepped string: normal|onlyTranslation|noRotation|noScale), slot color ("#rrggbbaa") | dark (two-colour tint "#rrggbb") | attachment (name or null),
    ik mix|softness, transform mix|mixRotate|mixTranslate|mixScale|mixShear, path position|spacing|mixRotate|mixX|mixY,
-   physics mix|inertia|strength|damping|mass|gravity|wind, deform offsets (mesh or path), sequence frame (with attachment), drawOrder. Curves: linear, stepped, easeIn, easeOut, easeInOut, backOut or [cx1,cy1,cx2,cy2].
+   physics mix|inertia|strength|damping|mass|gravity|wind, deform offsets (mesh or path), sequence frame (with attachment), drawOrder, skin (target "skin", value a skin name or null = the game's skin). Attachment keys take fade (seconds) to fade from the previous attachment. Curves: linear, stepped, easeIn, easeOut, easeInOut, backOut or [cx1,cy1,cx2,cy2].
    set_keys merges into the timeline; pass replace:true to set the whole timeline (e.g. when redoing a motion path).
    Loop cleanly by making the last key equal the first. add_event_key fires events (footsteps, sounds).
    From a video of a person: animate_from_video {path} (the editor must be open and connected: it tracks the body)

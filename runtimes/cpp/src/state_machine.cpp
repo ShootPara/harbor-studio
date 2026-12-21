@@ -723,7 +723,12 @@ struct StateMachineInstance::Impl {
       Slot* s = sk.slotById(id);
       if (!s) continue;
       if (o.color && !o.color->empty()) s->color = parseHex(*o.color);
-      if (o.hasAttachment) s->attachmentName = o.attachment;
+      if (o.hasAttachment) {
+        // A hard switch: it ends any keyed attachment fade on the slot.
+        s->attachmentName = o.attachment;
+        s->fadeFrom.reset();
+        s->fadeProgress = 1;
+      }
     }
     for (const auto& [id, v] : inputs)
       if (v.isNumber()) sk.inputValues[id] = v.n;

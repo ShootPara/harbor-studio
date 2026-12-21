@@ -242,8 +242,14 @@ named points in time shown on the editor's timeline. Runtimes ignore `color` and
 | `particles` (`id`: slot) | `emitting` (boolean keys), `rate` | For the emitter the slot shows; switching `emitting` on restarts its cycle, so bursts replay |
 | `deform` (`id`: slot, `attachment`) | `offsets` | Mesh or path vertex offsets |
 | `drawOrder` (`id`: `"skeleton"`) | `order` | |
+| `skin` (`id`: `"skeleton"`) | `skin` | Values are skin ids, or `null` for the skin the game set. Switches at keys (the first key's skin before it); in a mix the side with alpha ≥ 0.5 wins. The next setup pose puts back the skin from before the first skin key |
 
 Each key is `{time, value, curve}`, where `curve` is `"linear"`, `"stepped"` or bezier handles `[cx1, cy1, cx2, cy2]`.
+Attachment keys (`slot` / `attachment`) may also have `fade`: seconds over which the attachment shown before the key
+(the previous key's, or for a first key what the slot showed) fades into this key's attachment, starting at the key.
+The old one is drawn under the new one with alpha `min(1, 2(1 − p))` and the new one with `min(1, 2p)`, where `p` goes
+from 0 to 1 over the fade; fading from or to no attachment (null), the one that is there fades linearly (`p` or
+`1 − p`). Before a first key that has a fade, the slot keeps what it shows.
 
 ## State machines
 

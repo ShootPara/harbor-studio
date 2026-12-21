@@ -5,6 +5,9 @@ import {
   activeSkin,
   activeSkinId,
   animationId,
+  currentAnimation,
+  mode,
+  time,
   apply,
   setActiveSkinId,
   doc,
@@ -23,6 +26,7 @@ import {
   toggleInSelection,
 } from "../state.ts";
 import { showPanel } from "../layout.ts";
+import { setKeysExtending } from "../edit.ts";
 import { Section } from "./fields.tsx";
 import { askConfirm, askText, uniqueName } from "../dialogs.tsx";
 import { AudioSection } from "./AudioPanel.tsx";
@@ -444,6 +448,20 @@ function SkinsSection() {
               <span class="icon"><Icon name={(i() === 0 ? !activeSkin() : activeSkinId() === k.id) ? "circleDot" : "circle"} /></span> {name()}
               <span class="muted" title="Attachments in this skin"> {count()}</span>
               <span class="row-actions">
+                <Show when={mode() === "animate" && currentAnimation()}>
+                  <button
+                    class="row-btn"
+                    title={i() === 0 ? "Key: back to the game's skin at the playhead" : `Key: switch to “${name()}” at the playhead`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      // Rounded down: a switch key just after the playhead wouldn't show at it.
+                      const at = Math.floor(time() * 1e4 + 1e-6) / 1e4;
+                      setKeysExtending({ animation: currentAnimation()!.id, target: "skin", keys: [{ time: at, value: i() === 0 ? null : k.id, curve: "stepped" }] });
+                    }}
+                  >
+                    <Icon name="key" />
+                  </button>
+                </Show>
                 <button class="row-btn" title="Duplicate" onClick={(e) => { e.stopPropagation(); newSkin(k); }}><Icon name="copy" /></button>
                 <Show when={i() > 0}>
                   <button class="row-btn" title="Rename" onClick={(e) => { e.stopPropagation(); rename(k.id, name()); }}><Icon name="rename" /></button>

@@ -28,11 +28,11 @@ export interface FiredEvent {
   animation: string;
 }
 
-/** Find surrounding keys and the eased fraction between them. */
-function locate<T>(keys: Key<T>[], time: number): { a: Key<T>; b: Key<T> | null; t: number } {
-  if (time <= keys[0].time) return { a: keys[0], b: null, t: 0 };
+/** Find surrounding keys and the eased fraction between them (`i`: index of `a`). */
+function locate<T>(keys: Key<T>[], time: number): { a: Key<T>; b: Key<T> | null; t: number; i: number } {
+  if (time <= keys[0].time) return { a: keys[0], b: null, t: 0, i: 0 };
   const last = keys[keys.length - 1];
-  if (time >= last.time) return { a: last, b: null, t: 0 };
+  if (time >= last.time) return { a: last, b: null, t: 0, i: keys.length - 1 };
   let lo = 0;
   let hi = keys.length - 1;
   while (hi - lo > 1) {
@@ -43,7 +43,7 @@ function locate<T>(keys: Key<T>[], time: number): { a: Key<T>; b: Key<T> | null;
   const a = keys[lo];
   const b = keys[hi];
   const f = (time - a.time) / (b.time - a.time || 1);
-  return { a, b, t: evalCurve(a.curve, f) };
+  return { a, b, t: evalCurve(a.curve, f), i: lo };
 }
 
 export function sampleNumber(keys: Key<number>[], time: number): number {
@@ -203,7 +203,20 @@ export function applyAnimation(sk: Skeleton, anim: AnimationData, time: number, 
           const v = !b || a.curve === "stepped" ? ca : lerpColor(ca, parseHex(b.value), t);
           slot.dark = alpha >= 1 ? v : lerpColor(slot.dark ?? [0, 0, 0, 1], v, alpha);
         } else if (alpha >= 0.5) {
-          slot.attachmentName = sampleStep(tl.keys, time);
+          const { a, i } = locate(tl.keys, time);
+          // A key with `fade` fades from the attachment before it (the previous key's, or what the slot showed for
+          // the first key) over `fade` seconds from the key's time. Before a first key with a fade, the slot keeps
+          // what it shows.
+          if (i === 0 && time < a.time && a.fade && a.fade > 0) break;
+          const from = i > 0 ? tl.keys[i - 1].value : slot.attachmentName;
+          slot.attachmentName = a.value;
+          if (a.fade && a.fade > 0 && time >= a.time && time < a.time + a.fade && from !== a.value) {
+            slot.fadeFrom = from;
+            slot.fadeProgress = (time - a.time) / a.fade;
+          } else {
+            slot.fadeFrom = null;
+            slot.fadeProgress = 1;
+          }
         }
         break;
       }
@@ -247,6 +260,11 @@ export function applyAnimation(sk: Skeleton, anim: AnimationData, time: number, 
         if (!slot) break;
         // Frames are discrete: like attachment keys, the stronger side of a mix wins.
         if (alpha >= 0.5) slot.sequenceFrames.set(tl.attachment, sampleNumber(tl.keys, time));
+        break;
+      }
+      case "skin": {
+        // Switches like attachments: the stronger side of a mix wins.
+        if (alpha >= 0.5) sk.applySkinKey(sampleStep(tl.keys, time));
         break;
       }
       case "drawOrder": {

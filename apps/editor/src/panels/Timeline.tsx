@@ -26,7 +26,7 @@ const refId = (r: KeyRef) => ("tl" in r ? `${timelineKey(r.tl)}@${r.time.toFixed
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 /** Copied keys, with times relative to the earliest one. Kept while the editor is open, so keys paste into other animations. */
-type CopiedKey = { target: TL["target"]; id: string; property: string; attachment?: string; time: number; value: unknown; curve: Curve };
+type CopiedKey = { target: TL["target"]; id: string; property: string; attachment?: string; time: number; value: unknown; curve: Curve; fade?: number };
 type CopiedEvent = { event: string; time: number; int?: number; float?: number; string?: string };
 const [keyClipboard, setKeyClipboard] = createSignal<{ keys: CopiedKey[]; events: CopiedEvent[] } | null>(null);
 
@@ -44,7 +44,13 @@ function label(t: TL): string {
     const list: { id: string; name: string }[] = d.skeleton[t.target];
     return `${prefix} ${list.find((c) => c.id === t.id)?.name ?? t.id} · ${t.property}`;
   }
+  if (t.target === "skin") return "skin";
   return "draw order";
+}
+
+/** A skin key's value as shown: the skin's name, or "game's skin" for null. */
+export function skinLabel(v: unknown): string {
+  return v === null ? "game's skin" : (doc().skeleton.skins.find((k) => k.id === v)?.name ?? String(v));
 }
 
 const keyArgs = (tl: TL) => ({
@@ -89,12 +95,14 @@ function groupInfo(tl: TL): { key: string; name: string; icon: IconName } {
     const list: { id: string; name: string }[] = d.skeleton[tl.target];
     return { key: `${tl.target}:${tl.id}`, name: `${prefix} ${list.find((c) => c.id === tl.id)?.name ?? tl.id}`, icon: CONSTRAINT_ICON[tl.target] };
   }
+  if (tl.target === "skin") return { key: "skin", name: "Skin", icon: "skin" };
   return { key: "drawOrder", name: "Draw order", icon: "drawOrder" };
 }
 function propName(tl: TL): string {
   if (tl.target === "deform") return `deform ${tl.attachment}`;
   if (tl.target === "sequence") return `frame ${tl.attachment}`;
   if (tl.target === "drawOrder") return "order";
+  if (tl.target === "skin") return "skin";
   return tl.property;
 }
 const PROP_ICONS: Record<string, IconName> = { inherit: "inherit", rotation: "rotate", x: "moveX", y: "moveY", scaleX: "scale", scaleY: "scale", shearX: "shear", shearY: "shear", color: "color", dark: "dark", attachment: "image", emitting: "particles", rate: "particles" };
@@ -102,6 +110,7 @@ function propIcon(tl: TL): IconName {
   if (tl.target === "deform") return "mesh";
   if (tl.target === "sequence") return "sequence";
   if (tl.target === "drawOrder") return "drawOrder";
+  if (tl.target === "skin") return "skin";
   if (tl.target === "ik" || tl.target === "transform" || tl.target === "path" || tl.target === "physics") return CONSTRAINT_ICON[tl.target];
   return PROP_ICONS[tl.property] ?? "dot";
 }
@@ -265,7 +274,7 @@ export function Timeline() {
     for (const r of sel()) {
       if ("tl" in r) {
         const k = (liveTimeline(r.tl)?.keys as Key<unknown>[] | undefined)?.find((x) => same(x.time, r.time));
-        if (k) keys.push({ ...keyArgs(r.tl), time: r.time - t0, value: structuredClone(k.value), curve: k.curve } as CopiedKey);
+        if (k) keys.push({ ...keyArgs(r.tl), time: r.time - t0, value: structuredClone(k.value), curve: k.curve, ...(k.fade ? { fade: k.fade } : {}) } as CopiedKey);
       } else {
         const k = a.events.find((x) => x.event === r.event && same(x.time, r.time));
         if (k) events.push({ event: k.event, time: r.time - t0, int: k.int, float: k.float, string: k.string });
@@ -285,6 +294,7 @@ export function Timeline() {
       const sk = doc().skeleton;
       if (k.target === "bone") return sk.bones.some((b) => b.id === k.id);
       if (k.target === "drawOrder") return true;
+      if (k.target === "skin") return k.value === null || sk.skins.some((x) => x.id === k.value);
       if (k.target === "ik" || k.target === "transform" || k.target === "path" || k.target === "physics") return (sk[k.target] as { id: string }[]).some((x) => x.id === k.id);
       return sk.slots.some((x) => x.id === k.id);
     };
@@ -835,7 +845,10 @@ export function Timeline() {
                           </div>
                           <div class="track" onPointerDown={trackDown} style={{ "--key-color": timelineColor(tl) }}>
                             <For each={holds(tl)}>{(h) => <div class="hold" style={{ left: `${h[0] * pps()}px`, width: `${(h[1] - h[0]) * pps()}px` }} title="Same value: holds" />}</For>
-                            <For each={tl.keys as { time: number; curve: Curve; value: unknown }[]}>
+                            <For each={(tl.keys as { time: number; fade?: number }[]).filter((k) => k.fade)}>
+                              {(k) => <div class="fade-span" style={{ left: `${k.time * pps()}px`, width: `${k.fade! * pps()}px` }} title={`Fades in over ${k.fade}s`} />}
+                            </For>
+                            <For each={tl.keys as { time: number; curve: Curve; value: unknown; fade?: number }[]}>
                               {(k) => {
                                 const on = () => isSel({ tl, time: k.time });
                                 return (
@@ -846,7 +859,7 @@ export function Timeline() {
                                     data-tl={timelineKey(tl)}
                                     data-time={k.time}
                                     style={{ left: `${(k.time + (on() ? dragDt() : 0)) * pps()}px` }}
-                                    title={`${k.time}s = ${JSON.stringify(k.value)} (${curveName(k.curve)})`}
+                                    title={`${k.time}s = ${tl.target === "skin" ? skinLabel(k.value) : JSON.stringify(k.value)}${k.fade ? `, fades in over ${k.fade}s` : ` (${curveName(k.curve)})`}`}
                                     onPointerDown={(e) => dragKey(e, { tl, time: k.time })}
                                   />
                                 );
@@ -940,7 +953,7 @@ function CurveEditor(props: { tl: TL; time: number }) {
   const key = () => keys()[index()];
   const next = () => keys()[index() + 1];
   const discrete = () =>
-    props.tl.target === "drawOrder" || (props.tl.target === "slot" && props.tl.property === "attachment") || (props.tl.target === "particles" && props.tl.property === "emitting");
+    props.tl.target === "drawOrder" || props.tl.target === "skin" || (props.tl.target === "slot" && props.tl.property === "attachment") || (props.tl.target === "particles" && props.tl.property === "emitting");
   const handles = (): [number, number, number, number] => {
     const d = draft();
     if (d) return d;
@@ -948,7 +961,7 @@ function CurveEditor(props: { tl: TL; time: number }) {
     return Array.isArray(c) ? c : [1 / 3, 1 / 3, 2 / 3, 2 / 3];
   };
   const stepped = () => !draft() && key()?.curve === "stepped";
-  const fmt = (v: unknown) => (typeof v === "number" ? `${Math.round(v * 100) / 100}` : typeof v === "string" ? v : Array.isArray(v) ? `[${v.length}]` : String(v));
+  const fmt = (v: unknown) => (props.tl.target === "skin" ? skinLabel(v) : typeof v === "number" ? `${Math.round(v * 100) / 100}` : typeof v === "string" ? v : Array.isArray(v) ? `[${v.length}]` : String(v));
 
   const startDrag = (e: PointerEvent, which: 0 | 1) => {
     e.preventDefault();
@@ -1004,6 +1017,27 @@ function CurveEditor(props: { tl: TL; time: number }) {
           fallback={
             <div class="muted pad">
               {discrete() ? "This property switches values and has no curve." : "Last key: its curve shapes the motion to the next key. Add a later key to edit it."}
+              <Show when={props.tl.target === "slot" && props.tl.property === "attachment"}>
+                <label class="fade-field" title="Seconds over which the attachment before this key fades into this one (0: a hard switch)">
+                  Fade in
+                  <input
+                    class="tiny"
+                    type="number"
+                    min="0"
+                    step="0.05"
+                    value={key()!.fade ?? 0}
+                    onChange={(e) => {
+                      const a = currentAnimation();
+                      const v = Math.max(0, Number(e.currentTarget.value) || 0);
+                      const k = key();
+                      if (!a || !k) return;
+                      const fade = Math.round(v * 1000) / 1000;
+                      apply("setKeys", { animation: a.id, ...keyArgs(props.tl), keys: [{ time: k.time, value: k.value, curve: k.curve, ...(fade ? { fade } : {}) }] });
+                    }}
+                  />
+                  s
+                </label>
+              </Show>
             </div>
           }
         >

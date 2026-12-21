@@ -111,6 +111,10 @@ import {
   setOnionCount,
   onionStep,
   setOnionStep,
+  onionFrom,
+  setOnionFrom,
+  onionAt,
+  setOnionAt,
   motionPaths,
   setMotionPaths,
 } from "../state.ts";
@@ -1234,6 +1238,30 @@ export function Viewport() {
     }
     const gctx = ghostCanvas.getContext("2d")!;
     const gr = new CanvasRenderer(gctx, images);
+    const ghostAt = (a: typeof anim, t: number, tint: string, alpha: number) => {
+      ghost!.setToSetupPose();
+      applyAnimation(ghost!, a, t);
+      ghost!.updateWorldTransform();
+      gr.render(ghost!, { view: v, clear: true, background: null });
+      gctx.setTransform(1, 0, 0, 1, 0, 0);
+      gctx.globalCompositeOperation = "source-atop";
+      gctx.globalAlpha = 0.55;
+      gctx.fillStyle = tint;
+      gctx.fillRect(0, 0, ghostCanvas!.width, ghostCanvas!.height);
+      gctx.globalAlpha = 1;
+      gctx.globalCompositeOperation = "source-over";
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(ghostCanvas!, 0, 0);
+      ctx.globalAlpha = 1;
+    };
+    // Another animation: one blue ghost, at the playhead's time or its first / last frame.
+    const other = onionFrom() && onionFrom() !== anim.id ? store.doc.animations.find((a) => a.id === onionFrom()) : undefined;
+    if (other) {
+      const d = animationDuration(other);
+      const at = onionAt() === "start" ? 0 : onionAt() === "end" ? d : Math.min(time(), d);
+      return ghostAt(other, at, "#3c8cff", 0.5);
+    }
     const fps = store.doc.fps || 30;
     const dur = animationDuration(anim);
     const count = onionCount();
@@ -1242,21 +1270,7 @@ export function Viewport() {
       for (const dir of [-1, 1]) {
         const t = time() + (dir * i * onionStep()) / fps;
         if (t < -1e-6 || t > dur + 1e-6) continue;
-        ghost.setToSetupPose();
-        applyAnimation(ghost, anim, t);
-        ghost.updateWorldTransform();
-        gr.render(ghost, { view: v, clear: true, background: null });
-        gctx.setTransform(1, 0, 0, 1, 0, 0);
-        gctx.globalCompositeOperation = "source-atop";
-        gctx.globalAlpha = 0.55;
-        gctx.fillStyle = dir < 0 ? "#ff4a6a" : "#2fd47a";
-        gctx.fillRect(0, 0, ghostCanvas.width, ghostCanvas.height);
-        gctx.globalAlpha = 1;
-        gctx.globalCompositeOperation = "source-over";
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 0.45 * (1 - (i - 1) / (count + 1));
-        ctx.drawImage(ghostCanvas, 0, 0);
-        ctx.globalAlpha = 1;
+        ghostAt(anim, t, dir < 0 ? "#ff4a6a" : "#2fd47a", 0.45 * (1 - (i - 1) / (count + 1)));
       }
   }
 
@@ -2698,13 +2712,32 @@ export function Viewport() {
           </div>
         </Show>
         <span class="bar-sep" />
-        <button classList={{ active: onionSkin() }} disabled={mode() !== "animate"} title={tip("Onion skin: show ghost poses before (red) and after (green) the current frame (Animate mode)", "view.onion")} onClick={() => setOnionSkin(!onionSkin())}>
+        <button classList={{ active: onionSkin() }} disabled={mode() !== "animate"} title={tip("Onion skin: show ghost poses before (red) and after (green) the current frame, or a pose of another animation (blue) (Animate mode)", "view.onion")} onClick={() => setOnionSkin(!onionSkin())}>
           Onion
         </button>
         <button classList={{ active: motionPaths() }} disabled={mode() !== "animate"} title={tip("Motion paths: draw the path the selected bones take over the animation; bigger dots are keys (Animate mode)", "view.motionPaths")} onClick={() => setMotionPaths(!motionPaths())}>
           Paths
         </button>
         <Show when={onionSkin() && mode() === "animate"}>
+          <label class="check" title="Ghost this animation's frames before and after the playhead, or a pose of another animation (blue), to line up a transition">
+            from
+            <select class="tiny" value={onionFrom() && onionFrom() !== currentAnimation()?.id ? onionFrom()! : ""} onChange={(e) => setOnionFrom(e.currentTarget.value || null)}>
+              <option value="">this</option>
+              <For each={store.doc.animations.filter((a) => a.id !== currentAnimation()?.id)}>{(a) => <option value={a.id}>{a.name}</option>}</For>
+            </select>
+          </label>
+        </Show>
+        <Show when={onionSkin() && mode() === "animate" && onionFrom() && onionFrom() !== currentAnimation()?.id}>
+          <label class="check" title="Which pose of the other animation to ghost">
+            at
+            <select class="tiny" value={onionAt()} onChange={(e) => setOnionAt(e.currentTarget.value as "same" | "start" | "end")}>
+              <option value="end">its end</option>
+              <option value="start">its start</option>
+              <option value="same">same time</option>
+            </select>
+          </label>
+        </Show>
+        <Show when={onionSkin() && mode() === "animate" && !(onionFrom() && onionFrom() !== currentAnimation()?.id)}>
           <label class="check" title="Ghosts on each side">
             ±
             <input class="tiny" type="number" min="1" max="6" value={onionCount()} onChange={(e) => setOnionCount(clampInt(e.currentTarget.value, 1, 6))} />

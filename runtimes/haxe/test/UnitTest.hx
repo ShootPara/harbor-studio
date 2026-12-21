@@ -1,3 +1,4 @@
+import openbone.Animations;
 import openbone.AudioDirector;
 import openbone.Earcut;
 import openbone.JsNum;
@@ -30,6 +31,7 @@ class UnitTest {
 		crossFadeChains();
 		easedCrossFades();
 		meshVertexColors();
+		skinKeysAndFades();
 		for (f in failures)
 			Platform.println("  FAIL " + f);
 		Platform.println("Haxe (" + Platform.target() + ") unit tests: " + (checks - failures.length) + "/" + checks + " passed");
@@ -175,6 +177,59 @@ class UnitTest {
 			for (k in 0...12)
 				near("vertex colours: colors " + k, items[0].colors[k], want[k]);
 		ok("vertex colours: wrong count ignored", items[1].colors == null);
+	}
+
+	// Skin keys and attachment fades (mirrors packages/runtime/test/skin-keys-fades.test.ts): a head slot with a region in
+	// the default skin and another in skin "armor"; an eyes slot (alpha 128/255) with two regions. Animations: "skins"
+	// keys armor then null (and has an unknown timeline target), "fade" fades eyes -> shut at 1 over 0.4 s, "first" has a
+	// first key with a fade and a fade to nothing, "appear" fades in from nothing.
+	static final SKIN_FADES = "{\"format\":\"openbone\",\"version\":1,\"name\":\"skins\",\"width\":800,\"height\":600,\"originX\":400,\"originY\":450,\"background\":null,\"fps\":30,\"images\":[{\"id\":\"img_face\",\"name\":\"face\",\"src\":\"data:,\",\"width\":20,\"height\":20},{\"id\":\"img_helmet\",\"name\":\"helmet\",\"src\":\"data:,\",\"width\":20,\"height\":20},{\"id\":\"img_eyes\",\"name\":\"eyes\",\"src\":\"data:,\",\"width\":20,\"height\":20},{\"id\":\"img_shut\",\"name\":\"shut\",\"src\":\"data:,\",\"width\":20,\"height\":20}],\"skeleton\":{\"bones\":[{\"id\":\"bone_root\",\"name\":\"root\",\"parent\":null,\"length\":0,\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"shearX\":0,\"shearY\":0,\"inherit\":\"normal\"},{\"id\":\"bone_head\",\"name\":\"head\",\"parent\":\"bone_root\",\"length\":40,\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"shearX\":0,\"shearY\":0,\"inherit\":\"normal\"}],\"slots\":[{\"id\":\"slot_head\",\"name\":\"head\",\"bone\":\"bone_head\",\"color\":\"#ffffff\",\"attachment\":\"head\",\"blend\":\"normal\"},{\"id\":\"slot_eyes\",\"name\":\"eyes\",\"bone\":\"bone_head\",\"color\":\"#ffffff80\",\"attachment\":\"eyes\",\"blend\":\"normal\"}],\"skins\":[{\"id\":\"skin_default\",\"name\":\"default\",\"attachments\":{\"slot_head\":{\"head\":{\"type\":\"region\",\"name\":\"head\",\"image\":\"img_face\",\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"width\":20,\"height\":20,\"color\":\"#ffffff\"}},\"slot_eyes\":{\"eyes\":{\"type\":\"region\",\"name\":\"eyes\",\"image\":\"img_eyes\",\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"width\":20,\"height\":20,\"color\":\"#ffffff\"},\"shut\":{\"type\":\"region\",\"name\":\"shut\",\"image\":\"img_shut\",\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"width\":20,\"height\":20,\"color\":\"#ffffff\"}}}},{\"id\":\"skin_armor\",\"name\":\"armor\",\"attachments\":{\"slot_head\":{\"head\":{\"type\":\"region\",\"name\":\"head\",\"image\":\"img_helmet\",\"x\":0,\"y\":0,\"rotation\":0,\"scaleX\":1,\"scaleY\":1,\"width\":20,\"height\":20,\"color\":\"#ffffff\"}}}}],\"ik\":[],\"transform\":[],\"path\":[],\"physics\":[]},\"events\":[],\"animations\":[{\"id\":\"anim_skins\",\"name\":\"skins\",\"duration\":2,\"timelines\":[{\"target\":\"skin\",\"id\":\"skeleton\",\"property\":\"skin\",\"keys\":[{\"time\":0.5,\"value\":\"skin_armor\",\"curve\":\"linear\"},{\"time\":1,\"value\":null,\"curve\":\"linear\"}]},{\"target\":\"future\",\"id\":\"x\",\"property\":\"y\",\"keys\":[{\"time\":0,\"value\":1}]}],\"events\":[]},{\"id\":\"anim_fade\",\"name\":\"fade\",\"duration\":2,\"timelines\":[{\"target\":\"slot\",\"id\":\"slot_eyes\",\"property\":\"attachment\",\"keys\":[{\"time\":0,\"value\":\"eyes\",\"curve\":\"linear\"},{\"time\":1,\"value\":\"shut\",\"curve\":\"linear\",\"fade\":0.4}]}],\"events\":[]},{\"id\":\"anim_first\",\"name\":\"first\",\"duration\":2,\"timelines\":[{\"target\":\"slot\",\"id\":\"slot_eyes\",\"property\":\"attachment\",\"keys\":[{\"time\":0.5,\"value\":\"shut\",\"curve\":\"linear\",\"fade\":0.5},{\"time\":1.5,\"value\":null,\"curve\":\"linear\",\"fade\":0.2}]}],\"events\":[]},{\"id\":\"anim_appear\",\"name\":\"appear\",\"duration\":2,\"timelines\":[{\"target\":\"slot\",\"id\":\"slot_eyes\",\"property\":\"attachment\",\"keys\":[{\"time\":0,\"value\":null,\"curve\":\"linear\"},{\"time\":1,\"value\":\"shut\",\"curve\":\"linear\",\"fade\":0.4}]}],\"events\":[]}],\"stateMachines\":[],\"scripts\":[]}";
+
+	static function skinKeysAndFades() {
+		var doc = DocumentLoader.fromJson(SKIN_FADES);
+		var sk = new Skeleton(doc);
+		// Pose at t like a frame does: "image:alpha" per eyes item (alphas relative to the slot's 128/255), image for others.
+		function pose(anim:Int, t:Float):String {
+			sk.setToSetupPose();
+			Animations.apply(sk, doc.animations[anim], t, 1);
+			sk.updateWorldTransform();
+			var out = "";
+			for (d in sk.drawList()) {
+				var image = (cast d.attachment : RegionAttachment).image;
+				out += d.slot.name() == "eyes" ? image + ":" + JsNum.toString(Math.round(d.color[3] * 255 / 128 * 1000) / 1000) + ";" : image + ";";
+			}
+			return out;
+		}
+		function skinId()
+			return sk.skin == null ? "none" : sk.skin.id;
+		// Skin keys: switch at keys, null is the game's skin, and the setup pose puts it back.
+		eq("skin key: armor", pose(0, 0.7), "img_helmet;img_eyes:1;");
+		eq("skin key: current skin", skinId(), "skin_armor");
+		eq("skin key: null", pose(0, 1.2), "img_face;img_eyes:1;");
+		pose(0, 0.7);
+		sk.setToSetupPose();
+		eq("skin key: setup pose", skinId(), "none");
+		sk.setSkin("armor");
+		eq("skin key: null is the game's skin", pose(0, 1.2), "img_helmet;img_eyes:1;");
+		sk.setToSetupPose();
+		eq("skin key: setup pose keeps the game's skin", skinId(), "skin_armor");
+		sk.setSkin(null);
+		// Fades: p = 0.25 old at full and new at 0.5, p = 0.75 the other way round.
+		eq("fade: parsed", doc.animations[1].timelines[0].keys[1].fade, 0.4);
+		eq("fade: before", pose(1, 0.9), "img_face;img_eyes:1;");
+		eq("fade: p=0.25", pose(1, 1.1), "img_face;img_eyes:1;img_shut:0.5;");
+		eq("fade: p=0.75", pose(1, 1.3), "img_face;img_eyes:0.5;img_shut:1;");
+		eq("fade: after", pose(1, 1.5), "img_face;img_shut:1;");
+		near("fade: slot colour untouched", sk.slots[1].color[3], 128 / 255);
+		// A first key with a fade: the slot keeps what it shows before it, fades from it, and fades out to nothing (1 - p).
+		eq("fade: before a first key", pose(2, 0.2), "img_face;img_eyes:1;");
+		eq("fade: from the setup attachment", pose(2, 0.625), "img_face;img_eyes:1;img_shut:0.5;");
+		eq("fade: to nothing", pose(2, 1.6), "img_face;img_shut:0.5;");
+		eq("fade: done", pose(2, 1.8), "img_face;");
+		// Fading in from nothing: only the new side, at p.
+		eq("fade in: before", pose(3, 0.9), "img_face;");
+		eq("fade in: p=0.25", pose(3, 1.1), "img_face;img_shut:0.25;");
+		eq("fade in: after", pose(3, 1.5), "img_face;img_shut:1;");
 	}
 
 	static function jsNumberStrings() {

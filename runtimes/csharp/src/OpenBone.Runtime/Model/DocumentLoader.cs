@@ -537,6 +537,7 @@ namespace OpenBone
                     if (property == "inherit") return v.IsString ? v.AsString : null;
                     return Js.ToNumber(Js.FromJson(v));
                 case "slot":
+                case "skin":
                     return v.IsString ? v.AsString : null;
                 case "ik":
                 case "transform":
@@ -571,7 +572,7 @@ namespace OpenBone
             {
                 var tl = new Timeline { Target = S(t, "target"), Id = S(t, "id"), Property = S(t, "property"), Attachment = S(t, "attachment") };
                 foreach (var k in t.Arr("keys"))
-                    tl.Keys.Add(new Key { Time = k.Num("time"), Curve = BuildCurve(k.Get("curve")), Value = KeyValue(tl.Target, tl.Property, k.Get("value")) });
+                    tl.Keys.Add(new Key { Time = k.Num("time"), Curve = BuildCurve(k.Get("curve")), Value = KeyValue(tl.Target, tl.Property, k.Get("value")), Fade = k.Num("fade") });
                 r.Timelines.Add(tl);
             }
             foreach (var e in a.Arr("events"))

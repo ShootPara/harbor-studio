@@ -327,7 +327,7 @@ final class ConformanceTests: XCTestCase {
         "atlas-knight", "atlas-polygons", "atlas-walker", "bounds", "clipping", "constraints", "dynamics", "easedMix", "example-button",
         "example-campfire", "example-crash", "example-fox", "example-knight", "example-robot", "example-rocket",
         "example-tail", "example-walker", "example-windswept", "interactive", "layers", "mapping", "meshes", "mixing", "paths", "rigging",
-        "transforms", "vertexColors",
+        "skinsAndFades", "transforms", "vertexColors",
     ]
 
     func testEveryFileIsListed() throws {
@@ -406,6 +406,7 @@ final class ConformanceTests: XCTestCase {
     func testMixing() throws { try run("mixing") }
     func testPaths() throws { try run("paths") }
     func testRigging() throws { try run("rigging") }
+    func testSkinsAndFades() throws { try run("skinsAndFades") }
     func testTransforms() throws { try run("transforms") }
     func testVertexColors() throws { try run("vertexColors") }
 }

@@ -320,10 +320,35 @@ class Skeleton {
 					found = s;
 					break;
 				}
+		keyedSkin = false;
 		if (found == skin && activeComputed && activeFor == found)
 			return;
 		skin = found;
 		updateActive();
+	}
+
+	/** True while a skin key set the skin: the next setup pose puts back `skinBeforeKeys`. */
+	var keyedSkin = false;
+
+	var skinBeforeKeys:SkinData = null;
+
+	/** Apply a skin key: a skin id, or null for the skin set before any skin key (the game's). Used by animations. */
+	public function applySkinKey(id:String):Void {
+		if (!keyedSkin) {
+			skinBeforeKeys = skin;
+			keyedSkin = true;
+		}
+		var found = skinBeforeKeys;
+		if (id != null)
+			for (s in doc.skeleton.skins)
+				if (s.id == id) {
+					found = s;
+					break;
+				}
+		if (found != skin) {
+			skin = found;
+			updateActive();
+		}
 	}
 
 	/** Default update order: ik, transform, path, physics; sorted by `order` when any constraint has one. */
@@ -428,6 +453,13 @@ class Skeleton {
 	}
 
 	public function setToSetupPose():Void {
+		if (keyedSkin) {
+			keyedSkin = false;
+			if (skin != skinBeforeKeys) {
+				skin = skinBeforeKeys;
+				updateActive();
+			}
+		}
 		for (b in bones)
 			b.setToSetupPose();
 		for (s in slots)
@@ -1579,13 +1611,46 @@ class Skeleton {
 	// ---------------- Draw list ----------------
 
 	/** Renderable geometry in draw order (docs/runtime-spec.md §8.4). */
+	/** Multiply a draw item's alpha by `k` (attachment fades). Colours are copied: some are shared with the slot. */
+	static function fadeItem(item:DrawItem, k:Float):Void {
+		item.color = [item.color[0], item.color[1], item.color[2], item.color[3] * k];
+		if (item.colors != null) {
+			var c = item.colors.copy();
+			var i = 3;
+			while (i < c.length) {
+				c[i] *= k;
+				i += 4;
+			}
+			item.colors = c;
+		}
+		if (item.stroke != null) {
+			var sc = item.stroke.color;
+			item.stroke = new Stroke([sc[0], sc[1], sc[2], sc[3] * k], item.stroke.width, item.stroke.outline);
+		}
+		// Text multiplies its fill and outline by `color`, so fading `color` fades it.
+	}
+
 	public function drawList():Array<DrawItem> {
 		var items:Array<DrawItem> = [];
 		var clip:ClipRegion = null;
 		var clipEnd:String = null;
 		for (slot in drawOrder) {
-			var att = slot.bone.active ? getAttachment(slot) : null;
+			var shown = slot.bone.active ? getAttachment(slot) : null;
 			var first = items.length;
+			// Attachment fade: the old attachment under the new one, alphas min(1, 2(1-p)) and min(1, 2p), so where both
+			// cover the background never shows through; with only one side (fading in from or out to nothing): p or 1 - p.
+			// Clipping masks don't fade.
+			var fadeOn = slot.fadeProgress < 1 && slot.bone.active;
+			var old = fadeOn && slot.fadeFrom != null ? getAttachmentNamed(slot, slot.fadeFrom) : null;
+			var fading = fadeOn && old != shown && !Std.isOfType(old, ClippingAttachment) && !Std.isOfType(shown, ClippingAttachment);
+			var p = slot.fadeProgress;
+			var both = old != null && shown != null;
+			for (pass in 0...(fading ? 2 : 1)) {
+			var att = fading && pass == 0 ? old : shown;
+			var fade:Float = !fading ? 1 : pass == 0 ? (both ? Math.min(1, 2 * (1 - p)) : 1 - p) : (both ? Math.min(1, 2 * p) : p);
+			if (fade <= 0)
+				att = null;
+			var start = items.length;
 			if (Std.isOfType(att, ClippingAttachment)) {
 				var ca:ClippingAttachment = cast att;
 				if (clip == null && ca.vertices.length >= 6) {
@@ -1709,6 +1774,10 @@ class Skeleton {
 						it.stroke = new Stroke(MathUtil.mulColor(slot.color, MathUtil.parseHex(sa.stroke)), sa.strokeWidth, outline);
 					items.push(it);
 				}
+			}
+			if (fade < 1)
+				for (i in start...items.length)
+					fadeItem(items[i], fade);
 			}
 			if (clip != null && clip.slot != slot)
 				for (i in first...items.length)

@@ -74,13 +74,15 @@ namespace OpenBone
         {
             public Key A, B;
             public double T;
+            /// <summary>Index of A.</summary>
+            public int I;
         }
 
         static Located Locate(List<Key> keys, double time)
         {
             if (time <= keys[0].Time) return new Located { A = keys[0] };
             var last = keys[keys.Count - 1];
-            if (time >= last.Time) return new Located { A = last };
+            if (time >= last.Time) return new Located { A = last, I = keys.Count - 1 };
             int lo = 0, hi = keys.Count - 1;
             while (hi - lo > 1)
             {
@@ -92,7 +94,7 @@ namespace OpenBone
             double span = b.Time - a.Time;
             if (span == 0 || double.IsNaN(span)) span = 1;
             double f = (time - a.Time) / span;
-            return new Located { A = a, B = b, T = MathUtil.EvalCurve(a.Curve, f) };
+            return new Located { A = a, B = b, T = MathUtil.EvalCurve(a.Curve, f), I = lo };
         }
 
         static double Num(object v) => v is double d ? d : Js.ToNumber(v);
@@ -222,7 +224,24 @@ namespace OpenBone
                             }
                             else if (alpha >= 0.5)
                             {
-                                slot.AttachmentName = SampleStep(tl.Keys, time) as string;
+                                // A key with `fade` fades from the attachment before it (the previous key's, or what the slot
+                                // showed for the first key) over `fade` seconds from the key's time. Before a first key with a
+                                // fade, the slot keeps what it shows.
+                                var l = Locate(tl.Keys, time);
+                                var a = l.A;
+                                if (l.I == 0 && time < a.Time && a.Fade > 0) break;
+                                var from = l.I > 0 ? tl.Keys[l.I - 1].Value as string : slot.AttachmentName;
+                                slot.AttachmentName = a.Value as string;
+                                if (a.Fade > 0 && time >= a.Time && time < a.Time + a.Fade && from != slot.AttachmentName)
+                                {
+                                    slot.FadeFrom = from;
+                                    slot.FadeProgress = (time - a.Time) / a.Fade;
+                                }
+                                else
+                                {
+                                    slot.FadeFrom = null;
+                                    slot.FadeProgress = 1;
+                                }
                             }
                             break;
                         }
@@ -288,6 +307,10 @@ namespace OpenBone
                             if (alpha >= 0.5) slot.SequenceFrames[tl.Attachment ?? "undefined"] = SampleNumber(tl.Keys, time);
                             break;
                         }
+                    case "skin":
+                        // Switches like attachments: the stronger side of a mix wins.
+                        if (alpha >= 0.5) sk.ApplySkinKey(SampleStep(tl.Keys, time) as string);
+                        break;
                     case "drawOrder":
                         {
                             if (alpha < 0.5) break;

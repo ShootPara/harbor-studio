@@ -370,6 +370,7 @@ TimelineTarget timelineTarget(const std::string& s) {
   if (s == "particles") return TimelineTarget::Particles;
   if (s == "deform") return TimelineTarget::Deform;
   if (s == "drawOrder") return TimelineTarget::DrawOrder;
+  if (s == "skin") return TimelineTarget::Skin;
   return TimelineTarget::Unknown;
 }
 
@@ -695,6 +696,7 @@ std::shared_ptr<const Document> build(const json& j) {
               Key key;
               key.time = num(k, "time");
               key.curve = curve(k);
+              key.fade = num(k, "fade");
               auto it = k.find("value");
               if (it != k.end()) {
                 if (it->is_array()) {

@@ -280,9 +280,33 @@ public final class Skeleton {
           found = s;
           break;
         }
+    keyedSkin = false;
     if (found == skin && activeComputed && activeFor == found) return;
     skin = found;
     updateActive();
+  }
+
+  /** True while a skin key set the skin: the next setup pose puts back {@code skinBeforeKeys}. */
+  private boolean keyedSkin;
+  private SkinData skinBeforeKeys;
+
+  /** Apply a skin key: a skin id, or null for the skin set before any skin key (the game's). Used by animations. */
+  public void applySkinKey(String id) {
+    if (!keyedSkin) {
+      skinBeforeKeys = skin;
+      keyedSkin = true;
+    }
+    SkinData found = skinBeforeKeys;
+    if (id != null)
+      for (SkinData s : doc.skeleton.skins)
+        if (s.id.equals(id)) {
+          found = s;
+          break;
+        }
+    if (found != skin) {
+      skin = found;
+      updateActive();
+    }
   }
 
   /** Default update order: ik, transform, path, physics; sorted by {@code order} when any constraint has one. */
@@ -364,6 +388,13 @@ public final class Skeleton {
   }
 
   public void setToSetupPose() {
+    if (keyedSkin) {
+      keyedSkin = false;
+      if (skin != skinBeforeKeys) {
+        skin = skinBeforeKeys;
+        updateActive();
+      }
+    }
     for (Bone b : bones) b.setToSetupPose();
     for (Slot s : slots) s.setToSetupPose();
     drawOrder = new ArrayList<>(slots);
@@ -1373,13 +1404,41 @@ public final class Skeleton {
   // ---------------- Draw list ----------------
 
   /** Renderable geometry in draw order (docs/runtime-spec.md §8.4). */
+  /** Multiply a draw item's alpha by {@code k} (attachment fades). Colours are copied: some are shared with the slot. */
+  private static void fadeItem(DrawItem item, double k) {
+    item.color = new double[] {item.color[0], item.color[1], item.color[2], item.color[3] * k};
+    if (item.colors != null) {
+      double[] c = item.colors.clone();
+      for (int i = 3; i < c.length; i += 4) c[i] *= k;
+      item.colors = c;
+    }
+    if (item.stroke != null) {
+      double[] sc = item.stroke.color;
+      item.stroke = new DrawItem.Stroke(new double[] {sc[0], sc[1], sc[2], sc[3] * k}, item.stroke.width, item.stroke.outline);
+    }
+    // Text multiplies its fill and outline by `color`, so fading `color` fades it.
+  }
+
   public List<DrawItem> drawList() {
     List<DrawItem> items = new ArrayList<>();
     DrawItem.ClipRegion clip = null;
     String clipEnd = null;
     for (Slot slot : drawOrder) {
-      Attachment att = slot.bone.active ? getAttachment(slot) : null;
+      Attachment shown = slot.bone.active ? getAttachment(slot) : null;
       int first = items.size();
+      // Attachment fade: the old attachment under the new one, alphas min(1, 2(1-p)) and min(1, 2p), so where both
+      // cover the background never shows through; with only one side (fading in from or out to nothing): p or 1 - p.
+      // Clipping masks don't fade.
+      boolean fadeOn = slot.fadeProgress < 1 && slot.bone.active;
+      Attachment old = fadeOn && slot.fadeFrom != null ? getAttachment(slot, slot.fadeFrom) : null;
+      boolean fading = fadeOn && old != shown && !(old instanceof ClippingAttachment) && !(shown instanceof ClippingAttachment);
+      double p = slot.fadeProgress;
+      boolean both = old != null && shown != null;
+      for (int pass = 0; pass < (fading ? 2 : 1); pass++) {
+      Attachment att = fading && pass == 0 ? old : shown;
+      double fade = !fading ? 1 : pass == 0 ? (both ? Math.min(1, 2 * (1 - p)) : 1 - p) : (both ? Math.min(1, 2 * p) : p);
+      if (fade <= 0) att = null;
+      int start = items.size();
       if (att instanceof ClippingAttachment) {
         ClippingAttachment ca = (ClippingAttachment) att;
         if (clip == null && ca.vertices.length >= 6) {
@@ -1496,6 +1555,8 @@ public final class Skeleton {
             it.stroke = new DrawItem.Stroke(MathUtil.mulColor(slot.color, MathUtil.parseHex(sa.stroke)), sa.strokeWidth, outline);
           items.add(it);
         }
+      }
+      if (fade < 1) for (int i = start; i < items.size(); i++) fadeItem(items.get(i), fade);
       }
       if (clip != null && clip.slot != slot) for (int i = first; i < items.size(); i++) items.get(i).clip = clip;
       if (clip != null && slot.data.id.equals(clipEnd)) {

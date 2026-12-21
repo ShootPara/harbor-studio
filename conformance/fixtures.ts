@@ -496,7 +496,63 @@ function vertexColors(): OpenBoneDocument {
   return s.doc;
 }
 
-export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix, vertexColors };
+/**
+ * Skin keys and attachment fades: an animation switches skins (and back to the case's skin with null) while regions
+ * and a mesh fade between attachments (from the setup attachment, to none, and an interrupted fade); a state machine
+ * cross-fades into a second animation that keys another skin.
+ */
+function skinsAndFades(): OpenBoneDocument {
+  const s = store("skinsAndFades");
+  image(s, "head", 60, 60);
+  image(s, "helmet", 70, 64);
+  image(s, "eyes", 30, 10);
+  image(s, "eyes-shut", 30, 6);
+  image(s, "cloak", 80, 120);
+  image(s, "cloak-red", 80, 120);
+  s.apply("addBone", { name: "body", y: 60, rotation: 90, length: 80 });
+  s.apply("addBone", { name: "head", parent: "body", x: 90, length: 40 });
+  s.apply("addSlot", { name: "cloak", bone: "body", color: "#ffffffe0" });
+  s.apply("addMesh", { slot: "cloak", image: "cloak", x: 40, cols: 2, rows: 2 });
+  s.apply("addSlot", { name: "head", bone: "head" });
+  s.apply("addRegion", { slot: "head", image: "head", x: 20 });
+  s.apply("addSlot", { name: "eyes", bone: "head", dark: "#200010" });
+  s.apply("addRegion", { slot: "eyes", image: "eyes", x: 25, y: 5 });
+  s.apply("addRegion", { slot: "eyes", image: "eyes-shut", x: 25, y: 5, activate: false });
+  s.apply("addSkin", { name: "knight" });
+  s.apply("addRegion", { slot: "head", image: "helmet", name: "head", skin: "knight", x: 22 });
+  s.apply("addSkin", { name: "royal" });
+  s.apply("addMesh", { slot: "cloak", image: "cloak-red", name: "cloak", skin: "royal", x: 40, cols: 2, rows: 2 });
+  s.apply("addRegion", { slot: "head", image: "helmet", name: "head", skin: "royal", x: 22, rotation: 10 });
+  s.apply("createAnimation", { name: "costume", duration: 2 });
+  s.apply("setKeys", { animation: "costume", target: "bone", id: "head", property: "rotation", keys: [{ time: 0, value: -10 }, { time: 1, value: 15 }, { time: 2, value: -10 }] });
+  s.apply("setKeys", { animation: "costume", target: "skin", keys: [{ time: 0.3, value: "knight" }, { time: 0.9, value: "royal" }, { time: 1.45, value: null }] });
+  // A fade from the setup attachment, an interrupted fade, and a fade out to nothing.
+  s.apply("setKeys", {
+    animation: "costume",
+    target: "slot",
+    id: "eyes",
+    property: "attachment",
+    keys: [
+      { time: 0.2, value: "eyes-shut", fade: 0.3 },
+      { time: 0.4, value: "eyes", fade: 0.25 },
+      { time: 1.2, value: null, fade: 0.4 },
+      { time: 1.8, value: "eyes" },
+    ],
+  });
+  s.apply("setKeys", { animation: "costume", target: "slot", id: "cloak", property: "attachment", keys: [{ time: 0.6, value: null, fade: 0.5 }, { time: 1.3, value: "cloak", fade: 0.35 }] });
+  s.apply("createAnimation", { name: "parade", duration: 1 });
+  s.apply("setKeys", { animation: "parade", target: "skin", keys: [{ time: 0, value: "royal" }] });
+  s.apply("setKeys", { animation: "parade", target: "slot", id: "eyes", property: "attachment", keys: [{ time: 0, value: "eyes-shut", fade: 0.5 }] });
+  s.apply("createStateMachine", { name: "dress" });
+  s.apply("addInput", { stateMachine: "dress", name: "parade", type: "bool", default: false });
+  s.apply("addState", { stateMachine: "dress", name: "costume", animation: "costume" });
+  s.apply("addState", { stateMachine: "dress", name: "parade", animation: "parade" });
+  s.apply("addTransition", { stateMachine: "dress", from: "costume", to: "parade", duration: 0.6, conditions: [{ input: "parade", op: "==", value: true }] });
+  s.apply("addTransition", { stateMachine: "dress", from: "parade", to: "costume", duration: 0.6, conditions: [{ input: "parade", op: "==", value: false }] });
+  return s.doc;
+}
+
+export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix, vertexColors, skinsAndFades };
 
 /** Bounding-box queries recorded for a fixture (see conformance/README.md). Candidates unstable under a tiny nudge are dropped. */
 export interface BoundsQueries {

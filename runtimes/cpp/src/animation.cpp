@@ -16,12 +16,13 @@ struct Located {
   const Key* a;
   const Key* b;
   double t;
+  size_t i;  // index of `a`
 };
 
 Located locate(const std::vector<Key>& keys, double time) {
-  if (time <= keys[0].time) return {&keys[0], nullptr, 0};
+  if (time <= keys[0].time) return {&keys[0], nullptr, 0, 0};
   const Key& last = keys.back();
-  if (time >= last.time) return {&last, nullptr, 0};
+  if (time >= last.time) return {&last, nullptr, 0, keys.size() - 1};
   size_t lo = 0, hi = keys.size() - 1;
   while (hi - lo > 1) {
     const size_t mid = (lo + hi) >> 1;
@@ -31,7 +32,7 @@ Located locate(const std::vector<Key>& keys, double time) {
   const Key& a = keys[lo];
   const Key& b = keys[hi];
   const double f = (time - a.time) / orNum(b.time - a.time, 1);
-  return {&a, &b, evalCurve(a.curve, f)};
+  return {&a, &b, evalCurve(a.curve, f), lo};
 }
 
 double keyNumber(const Key& k) { return k.value.toNumber(); }
@@ -140,9 +141,22 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
           if (tl.property == "color") slot->color = alpha >= 1 ? v : lerpColor(slot->color, v, alpha);
           else slot->dark = alpha >= 1 ? v : lerpColor(slot->dark ? *slot->dark : RGBA{0, 0, 0, 1}, v, alpha);
         } else if (alpha >= 0.5) {
-          const Value& v = sampleStep(tl.keys, time).value;
-          if (v.isString()) slot->attachmentName = v.s;
-          else slot->attachmentName.reset();
+          // A key with `fade` fades from the attachment before it (the previous key's, or what the slot showed for
+          // the first key) over `fade` seconds from the key's time. Before a first key with a fade, the slot keeps
+          // what it shows.
+          const Located l = locate(tl.keys, time);
+          const Key& a = *l.a;
+          if (l.i == 0 && time < a.time && a.fade > 0) break;
+          auto name = [](const Value& v) { return v.isString() ? std::optional<std::string>(v.s) : std::nullopt; };
+          const std::optional<std::string> from = l.i > 0 ? name(tl.keys[l.i - 1].value) : slot->attachmentName;
+          slot->attachmentName = name(a.value);
+          if (a.fade > 0 && time >= a.time && time < a.time + a.fade && from != slot->attachmentName) {
+            slot->fadeFrom = from;
+            slot->fadeProgress = (time - a.time) / a.fade;
+          } else {
+            slot->fadeFrom.reset();
+            slot->fadeProgress = 1;
+          }
         }
         break;
       }
@@ -190,6 +204,14 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
         Slot* slot = sk.slotById(tl.id);
         if (!slot) break;
         if (alpha >= 0.5) slot->sequenceFrames[tl.attachment] = sampleNumber(tl.keys, time);
+        break;
+      }
+      case TimelineTarget::Skin: {
+        // Switches like attachments: the stronger side of a mix wins.
+        if (alpha >= 0.5) {
+          const Value& v = sampleStep(tl.keys, time).value;
+          sk.applySkinKey(v.isString() ? std::optional<Id>(v.s) : std::nullopt);
+        }
         break;
       }
       case TimelineTarget::DrawOrder: {

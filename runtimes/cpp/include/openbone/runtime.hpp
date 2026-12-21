@@ -60,6 +60,10 @@ class Slot {
   RGBA color{1, 1, 1, 1};
   std::optional<RGBA> dark;
   std::optional<std::string> attachmentName;
+  /** Attachment fade (a keyed `fade`): the attachment fading out, and how far the fade is (0..1). While set, the old
+   * attachment is drawn under the shown one; reset by setToSetupPose. */
+  std::optional<std::string> fadeFrom;
+  double fadeProgress = 1;
   std::unordered_map<std::string, std::vector<double>> deform;
   std::unordered_map<std::string, double> sequenceFrames;
   const std::string& name() const { return data->name; }
@@ -223,6 +227,8 @@ class Skeleton {
 
   void setSkin(const std::string* ref);
   void setSkin(const std::string& ref) { setSkin(&ref); }
+  /** Apply a skin key (used by animations): a skin id, or none for the skin set before any skin key (the game's). */
+  void applySkinKey(const std::optional<Id>& id);
   void updateActive();
   bool isConstraintActive(const Id& id) const { return !inactiveConstraints.count(id); }
   void setToSetupPose();
@@ -281,6 +287,9 @@ class Skeleton {
   std::unordered_set<Id> requiredBones, requiredConstraints;
   bool activeComputed = false;
   const SkinData* activeFor = nullptr;
+  /** True while a skin key set the skin: the next setup pose puts back `skinBeforeKeys`. */
+  bool keyedSkin = false;
+  const SkinData* skinBeforeKeys = nullptr;
   std::unordered_set<Id> inactiveConstraints;
   mutable std::unordered_map<const Attachment*, std::vector<uint16_t>> triCache;
 

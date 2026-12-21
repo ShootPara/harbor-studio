@@ -119,6 +119,13 @@ namespace OpenBone
         /// <summary>Two-colour tint dark colour (alpha unused), or null for none.</summary>
         public double[] Dark;
         public string AttachmentName;
+        /// <summary>
+        /// Attachment fade (a keyed <c>fade</c>): the attachment fading out (null: none, fading in from nothing), and how far
+        /// the fade is (0..1; 1 = no fade). While it runs, the old attachment is drawn under the shown one; reset by
+        /// <see cref="SetToSetupPose"/>.
+        /// </summary>
+        public string FadeFrom;
+        public double FadeProgress = 1;
         /// <summary>Mesh/path deform offsets by attachment name.</summary>
         public readonly Dictionary<string, double[]> Deform = new Dictionary<string, double[]>();
         /// <summary>Keyed sequence frame counters by attachment name.</summary>
@@ -138,6 +145,8 @@ namespace OpenBone
             Color = MathUtil.ParseHex(Data.Color);
             Dark = !string.IsNullOrEmpty(Data.Dark) ? MathUtil.ParseHex(Data.Dark) : null;
             AttachmentName = Data.Attachment;
+            FadeFrom = null;
+            FadeProgress = 1;
             Deform.Clear();
             SequenceFrames.Clear();
         }

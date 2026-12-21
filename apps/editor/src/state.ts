@@ -213,6 +213,10 @@ export const [weightMode, setWeightMode] = createSignal<"brush" | "direct">("bru
 export const [onionSkin, setOnionSkin] = createSignal(false);
 export const [onionCount, setOnionCount] = createSignal(2);
 export const [onionStep, setOnionStep] = createSignal(2);
+/** Onion skin of another animation (its id; null = the current one), to line up transitions: one blue ghost of it. */
+export const [onionFrom, setOnionFrom] = createSignal<string | null>(null);
+/** Where the other animation's ghost is taken: at the playhead's time, or its first or last frame. */
+export const [onionAt, setOnionAt] = createSignal<"same" | "start" | "end">("end");
 /** Motion paths: the path the selected bones take over the current animation, drawn in the viewport (Animate mode). */
 export const [motionPaths, setMotionPaths] = createSignal(false);
 export const [stateMachineId, setStateMachineId] = createSignal<string | null>(null);

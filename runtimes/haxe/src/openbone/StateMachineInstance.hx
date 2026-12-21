@@ -918,7 +918,10 @@ class StateMachineInstance implements ScriptApi {
 				s.color = MathUtil.parseHex(JsNum.str(color));
 			if (o.exists("attachment")) {
 				var a:Dynamic = o.get("attachment");
+				// A hard switch: it ends any keyed attachment fade on the slot.
 				s.attachmentName = a == null ? null : JsNum.str(a);
+				s.fadeFrom = null;
+				s.fadeProgress = 1;
 			}
 		}
 		for (id in inputs.keys) {

@@ -675,7 +675,12 @@ export class StateMachineInstance extends Emitter<SMEvents> {
       const s = sk.slotById_(id);
       if (!s) continue;
       if (o.color) s.color = parseHex(o.color);
-      if (o.attachment !== undefined) s.attachmentName = o.attachment;
+      if (o.attachment !== undefined) {
+        // A hard switch: it ends any keyed attachment fade on the slot.
+        s.attachmentName = o.attachment;
+        s.fadeFrom = null;
+        s.fadeProgress = 1;
+      }
     }
     for (const [id, v] of this.inputs) if (typeof v === "number") sk.inputValues.set(id, v);
     for (const [id, emitting] of this.emitterOverrides) sk.particleValues.set(id, { ...sk.particleValues.get(id), emitting });

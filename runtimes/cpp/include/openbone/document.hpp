@@ -350,9 +350,11 @@ struct Key {
   Value value;                 // number / bool / string / null
   std::vector<double> numbers; // deform offsets
   std::vector<Id> ids;         // draw order
+  /** Attachment keys: seconds over which the attachment shown before the key fades into this one (0 = none). */
+  double fade = 0;
 };
 
-enum class TimelineTarget : uint8_t { Bone, Slot, Ik, Transform, Path, Physics, Sequence, Particles, Deform, DrawOrder, Unknown };
+enum class TimelineTarget : uint8_t { Bone, Slot, Ik, Transform, Path, Physics, Sequence, Particles, Deform, DrawOrder, Skin, Unknown };
 
 /** Constraint (live) value slots: every keyable / bindable constraint property. */
 enum class CProp : uint8_t {

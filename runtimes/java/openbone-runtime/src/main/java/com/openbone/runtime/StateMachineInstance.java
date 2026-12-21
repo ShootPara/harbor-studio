@@ -841,7 +841,10 @@ public final class StateMachineInstance {
       if (JsNum.truthy(color)) s.color = MathUtil.parseHex(JsNum.str(color));
       if (o.containsKey("attachment")) {
         Object a = o.get("attachment");
+        // A hard switch: it ends any keyed attachment fade on the slot.
         s.attachmentName = a == null ? null : JsNum.str(a);
+        s.fadeFrom = null;
+        s.fadeProgress = 1;
       }
     }
     for (Map.Entry<String, Object> e : inputs.entrySet()) if (e.getValue() instanceof Double) sk.inputValues.put(e.getKey(), (Double) e.getValue());

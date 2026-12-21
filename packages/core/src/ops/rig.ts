@@ -251,6 +251,9 @@ defineOp({
   apply(doc, a) {
     const skin = nonDefaultSkin(doc, a.skin, "deleted");
     doc.skeleton.skins = doc.skeleton.skins.filter((s) => s !== skin);
+    // Skin keys that switched to it go back to the game's skin.
+    for (const anim of doc.animations)
+      for (const tl of anim.timelines) if (tl.target === "skin") for (const k of tl.keys) if (k.value === skin.id) k.value = null;
     return {};
   },
 });

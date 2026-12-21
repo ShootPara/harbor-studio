@@ -950,10 +950,13 @@ class Key {
 	public var value:Dynamic;
 	public var curve = Curve.LINEAR;
 
+	/** Attachment keys: seconds over which the attachment shown before the key fades into this one (0 = none). */
+	public var fade = 0.0;
+
 	public function new() {}
 }
 
-/** Keys for one property of one target ("bone", "slot", "ik", "transform", "path", "physics", "sequence", "particles", "deform", "drawOrder"). */
+/** Keys for one property of one target ("bone", "slot", "ik", "transform", "path", "physics", "sequence", "particles", "deform", "drawOrder", "skin"). */
 class Timeline {
 	public var target:String;
 	public var id:String;

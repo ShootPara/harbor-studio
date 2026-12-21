@@ -146,6 +146,12 @@ export class Slot {
   /** Two-colour tint: what the image's dark parts become (alpha unused), or null for none (black). */
   dark: RGBA | null = null;
   attachmentName: string | null = null;
+  /**
+   * Attachment fade (a keyed `fade`): how far the fade is (0..1; 1 = not fading) and the attachment fading out (null:
+   * fading in from nothing). While fading, the old attachment is drawn under the shown one; reset by setToSetupPose.
+   */
+  fadeFrom: string | null = null;
+  fadeProgress = 1;
   /** Mesh/path deform offsets by attachment name. */
   deform = new Map<string, number[]>();
   /** Keyed sequence frame counters by attachment name (written by `sequence` timelines). */
@@ -163,6 +169,8 @@ export class Slot {
     this.color = parseHex(this.data.color);
     this.dark = this.data.dark ? parseHex(this.data.dark) : null;
     this.attachmentName = this.data.attachment;
+    this.fadeFrom = null;
+    this.fadeProgress = 1;
     this.deform.clear();
     this.sequenceFrames.clear();
   }
@@ -433,9 +441,27 @@ export class Skeleton {
 
   setSkin(ref: string | null) {
     const skin = ref ? (this.doc.skeleton.skins.find((s) => s.id === ref || s.name === ref) ?? null) : null;
+    this.keyedSkin = false;
     if (skin === this.skin && this.activeFor === skin) return;
     this.skin = skin;
     this.updateActive();
+  }
+
+  /** True while a skin key set the skin: the next setup pose puts back `skinBeforeKeys`. */
+  private keyedSkin = false;
+  private skinBeforeKeys: SkinData | null = null;
+
+  /** Apply a skin key: a skin id, or null for the skin set before any skin key (the game's). Used by animations. */
+  applySkinKey(id: Id | null) {
+    if (!this.keyedSkin) {
+      this.skinBeforeKeys = this.skin;
+      this.keyedSkin = true;
+    }
+    const skin = id === null ? this.skinBeforeKeys : (this.doc.skeleton.skins.find((s) => s.id === id) ?? this.skinBeforeKeys);
+    if (skin !== this.skin) {
+      this.skin = skin;
+      this.updateActive();
+    }
   }
 
   /** Skin the active flags were computed for (undefined = never). */
@@ -475,6 +501,13 @@ export class Skeleton {
   }
 
   setToSetupPose() {
+    if (this.keyedSkin) {
+      this.keyedSkin = false;
+      if (this.skin !== this.skinBeforeKeys) {
+        this.skin = this.skinBeforeKeys;
+        this.updateActive();
+      }
+    }
     for (const b of this.bones) b.setToSetupPose();
     for (const s of this.slots) s.setToSetupPose();
     this.drawOrder = this.slots.slice();
@@ -1325,9 +1358,18 @@ export class Skeleton {
     let clipEnd: Id | null = null;
     for (const slot of this.drawOrder) {
       // Slots on inactive (skin-only) bones are not drawn.
-      const att = slot.bone.active ? this.getAttachment(slot) : null;
+      const shown = slot.bone.active ? this.getAttachment(slot) : null;
       const first = items.length;
-      draw: if (att) {
+      // Attachment fade: the old attachment under the new one, alphas min(1, 2(1-p)) and min(1, 2p), so where both
+      // cover the background never shows through; with only one of them, it fades linearly. Masks don't fade.
+      const p = slot.fadeProgress;
+      const old = p < 1 && slot.bone.active && slot.fadeFrom !== null ? this.getAttachment(slot, slot.fadeFrom) : null;
+      const fading = p < 1 && slot.bone.active && old !== shown && old?.type !== "clipping" && shown?.type !== "clipping";
+      const both = !!old && !!shown;
+      const passes: [Attachment | null, number][] = fading ? [[old, both ? Math.min(1, 2 * (1 - p)) : 1 - p], [shown, both ? Math.min(1, 2 * p) : p]] : [[shown, 1]];
+      for (const [att, fade] of passes) {
+      const start = items.length;
+      draw: if (att && fade > 0) {
       if (att.type === "clipping") {
         // One mask at a time (as in Spine): a mask inside another mask's range is ignored.
         if (!clip && att.vertices.length >= 6) {
@@ -1438,6 +1480,8 @@ export class Skeleton {
             : {}),
         });
       }
+      }
+      if (fade < 1) for (let i = start; i < items.length; i++) fadeItem(items[i], fade);
       }
       if (clip && clip.slot !== slot) for (let i = first; i < items.length; i++) items[i].clip = clip;
       if (clip && slot.data.id === clipEnd) {
@@ -1606,4 +1650,16 @@ function wrap(d: number) {
   if (d > 180) d -= 360;
   else if (d <= -180) d += 360;
   return d;
+}
+
+/** Multiply a draw item's alpha by `k` (attachment fades). Colours are copied: some are shared with the slot. */
+function fadeItem(item: DrawItem, k: number) {
+  item.color = [item.color[0], item.color[1], item.color[2], item.color[3] * k];
+  if (item.colors) {
+    const c = item.colors.slice();
+    for (let i = 3; i < c.length; i += 4) c[i] *= k;
+    item.colors = c;
+  }
+  if (item.stroke) item.stroke = { ...item.stroke, color: [item.stroke.color[0], item.stroke.color[1], item.stroke.color[2], item.stroke.color[3] * k] };
+  // Text multiplies its fill and outline by `color`, so fading `color` fades it.
 }

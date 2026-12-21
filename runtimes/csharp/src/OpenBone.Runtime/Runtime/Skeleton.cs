@@ -192,9 +192,33 @@ namespace OpenBone
             if (!string.IsNullOrEmpty(idOrName))
                 foreach (var s in Doc.Skeleton.Skins)
                     if (s.Id == idOrName || s.Name == idOrName) { skin = s; break; }
+            _keyedSkin = false;
             if (skin == Skin && _activeComputed && _activeFor == skin) return;
             Skin = skin;
             UpdateActive();
+        }
+
+        /// <summary>True while a skin key set the skin: the next setup pose puts back <c>_skinBeforeKeys</c>.</summary>
+        bool _keyedSkin;
+        SkinData _skinBeforeKeys;
+
+        /// <summary>Apply a skin key: a skin id, or null for the skin set before any skin key (the game's). Used by animations.</summary>
+        public void ApplySkinKey(string id)
+        {
+            if (!_keyedSkin)
+            {
+                _skinBeforeKeys = Skin;
+                _keyedSkin = true;
+            }
+            SkinData skin = _skinBeforeKeys;
+            if (id != null)
+                foreach (var s in Doc.Skeleton.Skins)
+                    if (s.Id == id) { skin = s; break; }
+            if (skin != Skin)
+            {
+                Skin = skin;
+                UpdateActive();
+            }
         }
 
         /// <summary>Recompute which bones and constraints are active for the current skin (§3.3).</summary>
@@ -239,6 +263,15 @@ namespace OpenBone
 
         public void SetToSetupPose()
         {
+            if (_keyedSkin)
+            {
+                _keyedSkin = false;
+                if (Skin != _skinBeforeKeys)
+                {
+                    Skin = _skinBeforeKeys;
+                    UpdateActive();
+                }
+            }
             foreach (var b in Bones) b.SetToSetupPose();
             foreach (var s in Slots) s.SetToSetupPose();
             DrawOrder = new List<Slot>(Slots);
@@ -1266,9 +1299,21 @@ namespace OpenBone
             string clipEnd = null;
             foreach (var slot in DrawOrder)
             {
-                var att = slot.Bone.Active ? GetAttachment(slot) : null;
+                var shown = slot.Bone.Active ? GetAttachment(slot) : null;
                 int first = items.Count;
-                if (att != null) DrawAttachment(slot, att, items, ref clip, ref clipEnd);
+                // Attachment fade: the old attachment under the new one, alphas min(1, 2(1-p)) and min(1, 2p), so where
+                // both cover the background never shows through; with only one side (fading in from or out to nothing):
+                // p or 1 - p. Clipping masks don't fade.
+                bool fadeOn = slot.FadeProgress < 1 && slot.Bone.Active;
+                var old = fadeOn && slot.FadeFrom != null ? GetAttachment(slot, slot.FadeFrom) : null;
+                if (fadeOn && old != shown && !(old is ClippingAttachment) && !(shown is ClippingAttachment))
+                {
+                    double p = slot.FadeProgress;
+                    bool both = old != null && shown != null;
+                    DrawFaded(slot, old, both ? Math.Min(1, 2 * (1 - p)) : 1 - p, items, ref clip, ref clipEnd);
+                    DrawFaded(slot, shown, both ? Math.Min(1, 2 * p) : p, items, ref clip, ref clipEnd);
+                }
+                else if (shown != null) DrawAttachment(slot, shown, items, ref clip, ref clipEnd);
                 if (clip != null && clip.Slot != slot) for (int i = first; i < items.Count; i++) items[i].Clip = clip;
                 if (clip != null && slot.Data.Id == clipEnd)
                 {
@@ -1277,6 +1322,33 @@ namespace OpenBone
                 }
             }
             return items;
+        }
+
+        /// <summary>One side of an attachment fade: the attachment's items with their alpha multiplied by <paramref name="k"/>.</summary>
+        void DrawFaded(Slot slot, Attachment att, double k, List<DrawItem> items, ref ClipRegion clip, ref string clipEnd)
+        {
+            if (att == null || k <= 0) return;
+            int start = items.Count;
+            DrawAttachment(slot, att, items, ref clip, ref clipEnd);
+            if (k < 1) for (int i = start; i < items.Count; i++) FadeItem(items[i], k);
+        }
+
+        /// <summary>Multiply a draw item's alpha by <paramref name="k"/>. Colours are copied: some are shared with the slot.</summary>
+        static void FadeItem(DrawItem item, double k)
+        {
+            item.Color = new[] { item.Color[0], item.Color[1], item.Color[2], item.Color[3] * k };
+            if (item.Colors != null)
+            {
+                var c = (float[])item.Colors.Clone();
+                for (int i = 3; i < c.Length; i += 4) c[i] = (float)(c[i] * k);
+                item.Colors = c;
+            }
+            if (item.Stroke != null)
+            {
+                var sc = item.Stroke.Color;
+                item.Stroke = new Stroke { Color = new[] { sc[0], sc[1], sc[2], sc[3] * k }, Width = item.Stroke.Width, Outline = item.Stroke.Outline };
+            }
+            // Text multiplies its fill and outline by Color, so fading Color fades it.
         }
 
         void DrawAttachment(Slot slot, Attachment att, List<DrawItem> items, ref ClipRegion clip, ref string clipEnd)

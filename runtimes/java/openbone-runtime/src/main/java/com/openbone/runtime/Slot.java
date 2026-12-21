@@ -13,6 +13,13 @@ public final class Slot {
   /** Two-colour tint dark colour (alpha unused), or null. */
   public double[] dark;
   public String attachmentName;
+  /**
+   * Attachment fade (a keyed {@code fade}): the attachment fading out (null: none, fading in from nothing), and how far
+   * the fade is (0..1; 1 = no fade). While it runs, the old attachment is drawn under the shown one; reset by
+   * {@link #setToSetupPose}.
+   */
+  public String fadeFrom;
+  public double fadeProgress = 1;
   /** Mesh/path deform offsets by attachment name. */
   public final Map<String, double[]> deform = new HashMap<>();
   /** Keyed sequence frame counters by attachment name. */
@@ -32,6 +39,8 @@ public final class Slot {
     color = MathUtil.parseHex(data.color);
     dark = data.dark != null ? MathUtil.parseHex(data.dark) : null;
     attachmentName = data.attachment;
+    fadeFrom = null;
+    fadeProgress = 1;
     deform.clear();
     sequenceFrames.clear();
   }

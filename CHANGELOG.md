@@ -28,6 +28,19 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - MCP and ops: `set_vertex_colors` (one colour for some or all vertices, a two-colour gradient in skeleton coordinates,
   or clear); `add_mesh` / `update_attachment` take `colors`, and changing a mesh's vertices keeps its colours on the
   nearest vertices. `auto_weights`, `smooth_weights` and `prune_weights` take `more` to do several meshes in one step.
+- **Skin keys.** A new `skin` timeline switches the skeleton's skin at keys, for costume changes and equipment swaps.
+  A key's value is a skin id, or `null` for the skin the game set; the next setup pose puts back the skin from before
+  the first skin key, so an animation never leaves its skin behind. In a cross-fade the stronger side wins, like
+  attachment keys. Deleting a skin turns its keys into `null`; Import data maps them to skins of the same name.
+- **Attachment fades.** An attachment key's optional `fade` (seconds) fades the attachment shown before it into the
+  key's one instead of switching at once: the old one is drawn under the new one, with alphas chosen so the background
+  never shows through where both cover it (runtime spec §8.4); fading from or to no attachment is linear. A
+  state machine script that sets the slot's attachment ends the fade at once.
+- Every runtime supports both: the C++, C#, Java, Swift, Flutter and Haxe runtimes and every engine on them; renderers
+  need no change, since faded items come with their alpha already applied. The conformance suite has a new
+  `skinsAndFades` fixture. Files without either draw as before.
+- MCP and ops: `set_keys` and `paste_keys` take `target: "skin"` (skin names or ids, or null) and `fade` on attachment
+  keys.
 
 ### Editor
 - Mask Inspector: an **Inverse** checkbox.
@@ -47,6 +60,12 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
   The **Weights** tool shows every selected mesh and one brush stroke paints them all.
 - **Vertex colours** in the mesh Inspector: a colour for the selected vertices (or all), a two-colour **Gradient** in a
   chosen direction (across all selected meshes), and **Clear vertex colours**. Editing or re-tracing the mesh keeps them.
+- **Skin keys**: in Animate mode each row of the Skins list has a key button that switches to that skin at the playhead
+  (on the default skin: back to the game's skin). Skin keys get their own **Skin** row in the dopesheet.
+- **Attachment fades**: an attachment key's panel has a **Fade in** field; the dopesheet draws the fade as a bar after
+  the key.
+- **Onion skin from another animation**: the onion skin's new **from** list ghosts a pose of another animation in blue,
+  at its end, its start or the same time, to line up a transition.
 
 ### C#
 - Fixed the ambiguous `cref` warning on `OpenBoneRenderer.SamplerState`.

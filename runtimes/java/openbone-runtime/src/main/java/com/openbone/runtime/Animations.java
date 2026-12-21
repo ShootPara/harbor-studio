@@ -22,6 +22,12 @@ public final class Animations {
   private static final class Located {
     Key a, b;
     double t;
+    /** Index of a. */
+    int i;
+  }
+
+  private static String attachmentName(Object v) {
+    return v == null ? null : JsNum.str(v);
   }
 
   private static Located locate(Key[] keys, double time) {
@@ -33,6 +39,7 @@ public final class Animations {
     Key last = keys[keys.length - 1];
     if (time >= last.time) {
       l.a = last;
+      l.i = keys.length - 1;
       return l;
     }
     int lo = 0, hi = keys.length - 1;
@@ -43,6 +50,7 @@ public final class Animations {
     }
     l.a = keys[lo];
     l.b = keys[hi];
+    l.i = lo;
     double span = l.b.time - l.a.time;
     double f = (time - l.a.time) / (span == 0 || Double.isNaN(span) ? 1 : span);
     l.t = l.a.curve.apply(f);
@@ -176,8 +184,21 @@ public final class Animations {
             if (tl.property.equals("color")) slot.color = alpha >= 1 ? v : MathUtil.lerpColor(slot.color, v, alpha);
             else slot.dark = alpha >= 1 ? v : MathUtil.lerpColor(slot.dark != null ? slot.dark : new double[] {0, 0, 0, 1}, v, alpha);
           } else if (alpha >= 0.5) {
-            Object v = sampleStep(tl.keys, time);
-            slot.attachmentName = v == null ? null : JsNum.str(v);
+            // A key with `fade` fades from the attachment before it (the previous key's, or what the slot showed for
+            // the first key) over `fade` seconds from the key's time. Before a first key with a fade, the slot keeps
+            // what it shows.
+            Located l = locate(tl.keys, time);
+            Key a = l.a;
+            if (l.i == 0 && time < a.time && a.fade > 0) break;
+            String from = l.i > 0 ? attachmentName(tl.keys[l.i - 1].value) : slot.attachmentName;
+            slot.attachmentName = attachmentName(a.value);
+            if (a.fade > 0 && time >= a.time && time < a.time + a.fade && !Objects.equals(from, slot.attachmentName)) {
+              slot.fadeFrom = from;
+              slot.fadeProgress = (time - a.time) / a.fade;
+            } else {
+              slot.fadeFrom = null;
+              slot.fadeProgress = 1;
+            }
           }
           break;
         }
@@ -231,6 +252,14 @@ public final class Animations {
           Slot slot = sk.slotById(tl.id);
           if (slot == null) break;
           if (alpha >= 0.5) slot.sequenceFrames.put(tl.attachment, sampleNumber(tl.keys, time));
+          break;
+        }
+        case "skin": {
+          // Switches like attachments: the stronger side of a mix wins.
+          if (alpha >= 0.5) {
+            Object v = sampleStep(tl.keys, time);
+            sk.applySkinKey(v instanceof String ? (String) v : null);
+          }
           break;
         }
         case "drawOrder": {

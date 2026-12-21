@@ -188,6 +188,7 @@ export function validate(d: OpenBoneDocument): Issue[] {
   }
   if (sk.referenceScale !== undefined && !(sk.referenceScale > 0)) err("skeleton", "referenceScale must be positive");
   const animIds = new Set(d.animations.map((a) => a.id));
+  const skinIds = new Set(sk.skins.map((s) => s.id));
   const eventIds = new Set(d.events.map((e) => e.id));
   for (const a of d.animations) {
     const broken = { ref: { kind: "animation" as const, id: a.id }, fix: issueFix(`Remove broken keys from "${a.name}"`, "removeBrokenKeys", { animation: a.id }) };
@@ -198,8 +199,13 @@ export function validate(d: OpenBoneDocument): Issue[] {
         err(`animation ${a.name}`, `slot ${t.id} missing`, broken);
       if (t.target in constraintIds && !constraintIds[t.target as keyof typeof constraintIds].has(t.id))
         err(`animation ${a.name}`, `${t.target} constraint ${t.id} missing`, broken);
+      if (t.target === "skin")
+        for (const k of t.keys) if (k.value !== null && !skinIds.has(k.value)) err(`animation ${a.name}`, `skin ${k.value} missing`, broken);
       for (let i = 1; i < t.keys.length; i++)
         if (t.keys[i].time < t.keys[i - 1].time) err(`animation ${a.name}`, "keys not sorted", aref);
+      for (const k of t.keys as { fade?: number }[])
+        if (k.fade !== undefined && (!(k.fade >= 0) || !(t.target === "slot" && t.property === "attachment")))
+          err(`animation ${a.name}`, "fade is only for attachment keys and can't be negative", aref);
     }
     for (const e of a.events) if (!eventIds.has(e.event)) err(`animation ${a.name}`, `event ${e.event} missing`, broken);
   }

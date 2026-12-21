@@ -8,8 +8,8 @@ import Shot from "../../../components/Shot.astro";
 import LivePlayer from "../../../components/LivePlayer.astro";
 
 Animations are sets of **timelines**, one per animated property: bone rotation, translation, scale and shear, slot
-colour and attachment, constraint values, mesh and path deforms, sequence frames, particles, draw order, events and
-sounds. Each animation has its own length, colour and an **Export** switch that decides whether it ships.
+colour and attachment, the skin, constraint values, mesh and path deforms, sequence frames, particles, draw order,
+events and sounds. Each animation has its own length, colour and an **Export** switch that decides whether it ships.
 
 ## Create an animation and set keys
 
@@ -61,9 +61,20 @@ a falloff.
 ## Onion skin
 
 **Onion** in the viewport corner (<kbd>O</kbd>) shows ghost poses before (red) and after (green) the current frame. The
-fields next to it set how many and how far apart.
+fields next to it set how many and how far apart. To line up a transition, pick another animation in **from**: a blue
+ghost shows its last frame (or its first, or the same time, under **at**) over the one you're editing.
 
 <Shot name="anim-onion" alt="Onion skin on Walker's walk: ghost poses before and after the current frame in red and green" />
+
+## Costume changes and fading attachments
+
+To switch outfits during an animation, go to the frame in Animate mode and click the key button on a skin in the
+**Skins** list; the key button on the default skin switches back to whatever skin the game set. Skin keys get their own
+**Skin** row in the dopesheet, and when the animation stops the skeleton goes back to the game's skin.
+
+An attachment key switches pictures at once. To blend instead (eyes closing softly, a glow appearing), click the key
+and set **Fade in** to the seconds the change should take: the old picture fades out under the new one. The dopesheet
+draws the fade as a bar after the key.
 
 ## Markers, loops and overlap
 

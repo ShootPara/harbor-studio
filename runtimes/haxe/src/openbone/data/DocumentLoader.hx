@@ -531,6 +531,7 @@ class DocumentLoader {
 				}
 				key.value = v;
 				key.curve = forceStep ? Curve.STEPPED : curve(k.get("curve"));
+				key.fade = num(k, "fade", 0);
 				tl.keys.push(key);
 			}
 			a.timelines.push(tl);

@@ -11,6 +11,9 @@ private class Located {
 	public var b:Key;
 	public var t = 0.0;
 
+	/** Index of a. */
+	public var i = 0;
+
 	public function new() {}
 }
 
@@ -25,6 +28,7 @@ class Animations {
 		var last = keys[keys.length - 1];
 		if (time >= last.time) {
 			l.a = last;
+			l.i = keys.length - 1;
 			return l;
 		}
 		var lo = 0, hi = keys.length - 1;
@@ -37,10 +41,15 @@ class Animations {
 		}
 		l.a = keys[lo];
 		l.b = keys[hi];
+		l.i = lo;
 		var span = l.b.time - l.a.time;
 		var f = (time - l.a.time) / MathUtil.orOne(span);
 		l.t = l.a.curve.apply(f);
 		return l;
+	}
+
+	static function attachmentName(v:Dynamic):String {
+		return v == null ? null : JsNum.str(v);
 	}
 
 	static inline function num(v:Dynamic):Float {
@@ -180,8 +189,22 @@ class Animations {
 						else
 							slot.dark = alpha >= 1 ? v : MathUtil.lerpColor(slot.dark != null ? slot.dark : [0, 0, 0, 1], v, alpha);
 					} else if (alpha >= 0.5) {
-						var v:Dynamic = sampleStep(tl.keys, time);
-						slot.attachmentName = v == null ? null : JsNum.str(v);
+						// A key with `fade` fades from the attachment before it (the previous key's, or what the slot showed
+						// for the first key) over `fade` seconds from the key's time. Before a first key with a fade, the slot
+						// keeps what it shows.
+						var l = locate(tl.keys, time);
+						var a = l.a;
+						if (l.i == 0 && time < a.time && a.fade > 0)
+							continue;
+						var from = l.i > 0 ? attachmentName(tl.keys[l.i - 1].value) : slot.attachmentName;
+						slot.attachmentName = attachmentName(a.value);
+						if (a.fade > 0 && time >= a.time && time < a.time + a.fade && from != slot.attachmentName) {
+							slot.fadeFrom = from;
+							slot.fadeProgress = (time - a.time) / a.fade;
+						} else {
+							slot.fadeFrom = null;
+							slot.fadeProgress = 1;
+						}
 					}
 				case "ik" | "transform" | "path" | "physics":
 					var values = sk.constraintValues.get(tl.id);
@@ -231,6 +254,12 @@ class Animations {
 						continue;
 					if (alpha >= 0.5)
 						slot.sequenceFrames.set(tl.attachment, sampleNumber(tl.keys, time));
+				case "skin":
+					// Switches like attachments: the stronger side of a mix wins.
+					if (alpha >= 0.5) {
+						var v:Dynamic = sampleStep(tl.keys, time);
+						sk.applySkinKey(Std.isOfType(v, String) ? (v : String) : null);
+					}
 				case "drawOrder":
 					if (alpha < 0.5)
 						continue;

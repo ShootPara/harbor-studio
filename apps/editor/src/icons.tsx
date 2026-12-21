@@ -100,6 +100,7 @@ import Volume1 from "lucide-solid/icons/volume-1";
 import Volume2 from "lucide-solid/icons/volume-2";
 import VolumeX from "lucide-solid/icons/volume-x";
 import Wind from "lucide-solid/icons/wind";
+import Shirt from "lucide-solid/icons/shirt";
 import Workflow from "lucide-solid/icons/workflow";
 import X from "lucide-solid/icons/x";
 import Zap from "lucide-solid/icons/zap";
@@ -186,6 +187,7 @@ const ICONS = {
   sequence: Film,
   shape: Shapes,
   shear: Italic,
+  skin: Shirt,
   slot: Layers,
   sound: Music,
   speaker: Volume2,

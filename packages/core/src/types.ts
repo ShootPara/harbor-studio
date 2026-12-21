@@ -713,6 +713,11 @@ export interface Key<T> {
   time: number;
   value: T;
   curve: Curve;
+  /**
+   * Attachment keys only: seconds over which the attachment shown before this key fades into this key's attachment,
+   * starting at the key (0 or unset: a hard switch). See docs/runtime-spec.md.
+   */
+  fade?: number;
 }
 
 export type Timeline =
@@ -732,7 +737,9 @@ export type Timeline =
   | { target: "particles"; id: Id; property: "rate"; keys: Key<number>[] }
   /** Offsets added to mesh or path vertices (flat x,y per vertex). id = slot id. */
   | { target: "deform"; id: Id; attachment: string; property: "offsets"; keys: Key<number[]>[] }
-  | { target: "drawOrder"; id: "skeleton"; property: "order"; keys: Key<Id[]>[] };
+  | { target: "drawOrder"; id: "skeleton"; property: "order"; keys: Key<Id[]>[] }
+  /** Switches the skeleton's skin at each key (stepped): a skin id, or null for the skin set from outside (the game's). */
+  | { target: "skin"; id: "skeleton"; property: "skin"; keys: Key<Id | null>[] };
 
 export type TimelineTarget = Timeline["target"];
 

@@ -22,12 +22,14 @@ namespace OpenBone
         public double Time;
         public Curve Curve = Curve.Linear;
         public object Value;
+        /// <summary>Attachment keys: seconds over which the attachment shown before the key fades into this one (0 = none).</summary>
+        public double Fade;
         public double Num => Value is double d ? d : 0;
     }
 
     public sealed class Timeline
     {
-        /// <summary>bone, slot, ik, transform, path, physics, sequence, particles, deform, drawOrder.</summary>
+        /// <summary>bone, slot, ik, transform, path, physics, sequence, particles, deform, drawOrder, skin.</summary>
         public string Target;
         public string Id;
         public string Property;
