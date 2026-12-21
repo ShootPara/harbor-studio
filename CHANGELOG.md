@@ -62,6 +62,9 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - The **SDL2** sample builds SDL 2.32.10 (was 2.30.9). It stays for projects still on SDL2.
 - The **GLFW** sample builds GLFW 3.5.1 (was 3.4).
 - **Cocos2d-x** is marked legacy: Cocos2d-x 4.0 is no longer maintained; Axmol (MIT fork) has a near-identical API.
+- **Cocos2d-x:** `OpenBoneNode` now sets its vertex layout, without which a scene showing nothing else could draw no
+  OpenBone images or meshes at all, and draws the two-colour tint (slot `dark`) with a small shader of its own; it was
+  ignored before.
 - The **Unreal** plugin is now described everywhere as what it is: source only, never compiled or tested.
 
 ### Packages

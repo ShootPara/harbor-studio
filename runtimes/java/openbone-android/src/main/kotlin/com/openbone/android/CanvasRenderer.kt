@@ -213,9 +213,30 @@ class CanvasRenderer(
       // untextured squares).
       for (i in 0 until n) colors[i] = argb(cs[i * 4], cs[i * 4 + 1], cs[i * 4 + 2], cs[i * 4 + 3])
       val d = it.dark
-      if (paint.shader != null && d != null && (d[0] > 0 || d[1] > 0 || d[2] > 0)) {
-        // Two-colour tint on top: the colour filter sees m = vertex colour × texture, so rgb' = dark + m × (1 − dark /
-        // tint) (tint = the item colour without vertex colours). Exact where a vertex colour is white; close otherwise.
+      val hasDark = paint.shader != null && d != null && (d[0] > 0 || d[1] > 0 || d[2] > 0)
+      if (hasDark && d != null && (it.blend == "normal" || it.blend == "additive")) {
+        // Two-colour tint, exact: dark + (light − dark) × texture = light × texture + dark × (1 − texture). The first
+        // pass draws light × texture with the item's blend; the second adds dark × (1 − texture) with the same
+        // per-vertex alpha, so over the backdrop the sum is the full formula.
+        canvas.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, verts, 0, texs, 0, colors, 0, idx, 0, it.indices.size, paint)
+        for (i in 0 until n) colors[i] = argb(1.0, 1.0, 1.0, cs[i * 4 + 3])
+        colorMatrix.set(
+          floatArrayOf(
+            -d[0].toFloat(), 0f, 0f, 0f, d[0].toFloat() * 255,
+            0f, -d[1].toFloat(), 0f, 0f, d[1].toFloat() * 255,
+            0f, 0f, -d[2].toFloat(), 0f, d[2].toFloat() * 255,
+            0f, 0f, 0f, 1f, 0f,
+          ),
+        )
+        paint.colorFilter = ColorMatrixColorFilter(colorMatrix)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+        canvas.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, verts, 0, texs, 0, colors, 0, idx, 0, it.indices.size, paint)
+        return
+      }
+      if (hasDark && d != null) {
+        // Multiply and screen can't be split into two passes: the colour filter sees m = vertex colour × texture, so
+        // rgb' = dark + m × (1 − dark / tint) (tint = the item colour without vertex colours). Exact where a vertex
+        // colour is white; close otherwise.
         fun k(t: Double, dk: Double) = if (t > 0) (1 - dk / t).toFloat() else 1f
         colorMatrix.set(
           floatArrayOf(
