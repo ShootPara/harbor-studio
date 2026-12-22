@@ -1,3 +1,4 @@
+import { findSkin } from "@openbone/core";
 import type { ImageAsset, InputData } from "@openbone/core";
 import { Player } from "@openbone/player";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
@@ -128,7 +129,7 @@ export function PlayStage() {
     host.prepend(canvas);
     const s = sm();
     const a = anim();
-    const skin = playSkin() ? d.skeleton.skins.find((k) => k.id === playSkin())?.name : undefined;
+    const skin = playSkin() ? findSkin(d, playSkin())?.name : undefined;
     setStatus("Loading…");
     const p = new Player({
       canvas,
@@ -185,7 +186,7 @@ export function PlayStage() {
   onMount(() => {
     build();
     createEffect(on([playTarget, playEpoch], build, { defer: true }));
-    createEffect(on(playSkin, (id) => player?.setSkin(id ? (store.doc.skeleton.skins.find((k) => k.id === id)?.name ?? null) : null), { defer: true }));
+    createEffect(on(playSkin, (id) => player?.setSkin(id ? (findSkin(store.doc, id)?.name ?? null) : null), { defer: true }));
     createEffect(on(playSpeed, (v) => player && (player.speed = v)));
     createEffect(on(playFit, (f) => player?.setFit(f), { defer: true }));
     createEffect(on(playClip, (c) => player?.setClip(c), { defer: true }));
@@ -250,6 +251,7 @@ export function PlayStage() {
           <select title="Skin" value={playSkin() ?? ""} onChange={(e) => setPlaySkin(e.currentTarget.value || null)}>
             <option value="">Default skin</option>
             <For each={doc().skeleton.skins.slice(1)}>{(k) => <option value={k.id} selected={playSkin() === k.id}>{k.name}</option>}</For>
+            <For each={doc().skeleton.skinSets ?? []}>{(k) => <option value={k.id} selected={playSkin() === k.id}>{k.name} (set)</option>}</For>
           </select>
         </Show>
         <select title={tip("Speed", "play.faster")} value={String(playSpeed())} onChange={(e) => setPlaySpeed(Number(e.currentTarget.value))}>

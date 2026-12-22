@@ -1,4 +1,4 @@
-import { type AnimationMarker, type Curve, EASINGS, type Key, type Timeline as TL, animationDuration } from "@openbone/core";
+import { type AnimationMarker, type Curve, EASINGS, type Key, type Timeline as TL, animationDuration, findSkin } from "@openbone/core";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { isMac, tip } from "../shortcuts/index.ts";
 import { bakeConstraintsAsk } from "../bake.ts";
@@ -10,6 +10,7 @@ import { AudioTrack, addSoundKey } from "./AudioPanel.tsx";
 import { GraphView, timelineColor, timelineKey } from "./GraphView.tsx";
 import { isMuted, setTimelinesMuted, toggleMuted } from "../mute.ts";
 import { lipSyncDialog } from "../lipsync-ui.ts";
+import { orderGroups, pinnedGroups, togglePinned } from "../pinned-rows.ts";
 import { setVideoAnimOpen } from "../mocap/VideoToAnimationDialog.tsx";
 import { scrubAudio, scrubSound, setScrubSound } from "../audio.ts";
 import { openMenu } from "../menu.tsx";
@@ -51,7 +52,7 @@ function label(t: TL): string {
 
 /** A skin key's value as shown: the skin's name, or "game's skin" for null. */
 export function skinLabel(v: unknown): string {
-  return v === null ? "game's skin" : (doc().skeleton.skins.find((k) => k.id === v)?.name ?? String(v));
+  return v === null ? "game's skin" : (findSkin(doc(), String(v))?.name ?? String(v));
 }
 
 const keyArgs = (tl: TL) => ({
@@ -79,6 +80,7 @@ export function curveName(c: Curve): string {
 type Group = { key: string; name: string; icon: IconName; timelines: TL[] };
 
 const [collapsedGroups, setCollapsedGroups] = createSignal<Set<string>>(new Set());
+
 function toggleGroup(key: string) {
   const s = new Set(collapsedGroups());
   if (s.has(key)) s.delete(key);
@@ -461,7 +463,7 @@ export function Timeline() {
       if (!g) map.set(info.key, (g = { ...info, timelines: [] }));
       g.timelines.push(tl);
     }
-    return [...map.values()];
+    return orderGroups([...map.values()], pinnedGroups());
   });
   const rowCount = () => groups().reduce((n, g) => n + 1 + (collapsedGroups().has(g.key) ? 0 : g.timelines.length), 0);
   const summaryTimes = (g: Group) => {
@@ -815,6 +817,17 @@ export function Timeline() {
                       <span class="group-icon"><Icon name={g.icon} /></span>
                       <span class="group-name">{g.name}</span>
                       <span class="muted group-count">{g.timelines.length}</span>
+                      <button
+                        class="row-mute row-pin"
+                        classList={{ on: pinnedGroups().includes(g.key) }}
+                        title={pinnedGroups().includes(g.key) ? `Unpin ${g.name}` : `Pin ${g.name} to the top of the dopesheet`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          togglePinned(g.key);
+                        }}
+                      >
+                        <Icon name="pin" size={12} />
+                      </button>
                       <MuteButton
                         on={g.timelines.every((tl) => isMuted(anim()!.id, tl))}
                         title={`every timeline of ${g.name}`}

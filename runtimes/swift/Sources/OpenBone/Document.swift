@@ -81,6 +81,11 @@ public final class OpenBoneDocument {
         (0 ..< Int(ob_document_skin_count(handle))).map { optionalString(ob_document_skin_name(handle, Int32($0))) ?? "" }
     }
 
+    /// Skin set names: `setSkin` takes one like a skin and shows its skins together (a later skin's attachment wins).
+    public var skinSets: [String] {
+        (0 ..< Int(ob_document_skin_set_count(handle))).map { optionalString(ob_document_skin_set_name(handle, Int32($0))) ?? "" }
+    }
+
     public struct Input: Equatable {
         public var name: String
         public var isTrigger: Bool

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using OpenBone.Json;
 
@@ -41,6 +42,57 @@ namespace OpenBone
         }
 
         public SkinData DefaultSkin => Skeleton.Skins.Count > 0 ? Skeleton.Skins[0] : null;
+
+        /// <summary>A skin by id or name, else a skin set (as one combined skin, see <see cref="SkinSetSkin"/>) by id or name; null if neither.</summary>
+        public SkinData FindSkin(string idOrName)
+        {
+            if (string.IsNullOrEmpty(idOrName)) return null;
+            foreach (var s in Skeleton.Skins) if (s.Id == idOrName || s.Name == idOrName) return s;
+            foreach (var set in Skeleton.SkinSets) if (set.Id == idOrName || set.Name == idOrName) return SkinSetSkin(set);
+            return null;
+        }
+
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkinSetData, Tuple<List<SkinData>, SkinData>> _combined =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<SkinSetData, Tuple<List<SkinData>, SkinData>>();
+
+        /// <summary>
+        /// A skin set as one skin: the attachments of its skins in order (a later skin wins on the same slot and name), the
+        /// union of their skin bones and skin constraints, and the set's id and name. Unknown skin ids are skipped. Cached
+        /// while the set's skins are the same.
+        /// </summary>
+        public SkinData SkinSetSkin(SkinSetData set)
+        {
+            var skins = new List<SkinData>();
+            foreach (var id in set.Skins)
+            {
+                var m = Skeleton.Skins.Find(k => k.Id == id);
+                if (m != null) skins.Add(m);
+            }
+            if (_combined.TryGetValue(set, out var hit) && hit.Item1.Count == skins.Count)
+            {
+                bool same = true;
+                for (int i = 0; i < skins.Count; i++) same &= ReferenceEquals(hit.Item1[i], skins[i]);
+                if (same) return hit.Item2;
+            }
+            var skin = new SkinData { Id = set.Id, Name = set.Name };
+            var bones = new List<string>();
+            var constraints = new List<string>();
+            foreach (var m in skins)
+            {
+                foreach (var kv in m.Attachments)
+                {
+                    if (!skin.Attachments.TryGetValue(kv.Key, out var map)) skin.Attachments[kv.Key] = map = new OrderedMap<Attachment>();
+                    foreach (var name in kv.Value.Keys) map.Set(name, kv.Value.Get(name));
+                }
+                if (m.Bones != null) foreach (var b in m.Bones) if (!bones.Contains(b)) bones.Add(b);
+                if (m.Constraints != null) foreach (var c in m.Constraints) if (!constraints.Contains(c)) constraints.Add(c);
+            }
+            if (bones.Count > 0) skin.Bones = bones;
+            if (constraints.Count > 0) skin.Constraints = constraints;
+            _combined.Remove(set);
+            _combined.Add(set, Tuple.Create(skins, skin));
+            return skin;
+        }
 
         /// <summary>
         /// The atlas pages a game needs to show these skins (ids or names; null, unknown names and the default skin need
@@ -366,11 +418,20 @@ namespace OpenBone
         public bool Loop, Additive;
     }
 
+    /// <summary>Skins shown together as one (runtime spec §8.1 "Skin sets"): a later skin's attachment wins on the same slot and name.</summary>
+    public sealed class SkinSetData
+    {
+        public string Id, Name;
+        public List<string> Skins = new List<string>();
+    }
+
     public sealed class SkeletonData
     {
         public List<BoneData> Bones = new List<BoneData>();
         public List<SlotData> Slots = new List<SlotData>();
         public List<SkinData> Skins = new List<SkinData>();
+        /// <summary>Skin sets: <see cref="Skeleton.SetSkin"/> and skin keys take one like a skin (see <see cref="Document.FindSkin"/>).</summary>
+        public List<SkinSetData> SkinSets = new List<SkinSetData>();
         public List<IkConstraintData> Ik = new List<IkConstraintData>();
         public List<TransformConstraintData> Transform = new List<TransformConstraintData>();
         public List<PathConstraintData> Path = new List<PathConstraintData>();

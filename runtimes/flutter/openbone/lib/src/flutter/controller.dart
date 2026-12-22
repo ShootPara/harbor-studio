@@ -67,7 +67,13 @@ class OpenBoneController extends ChangeNotifier {
     }
   }
 
-  void play(String animation, {bool loop = true, int track = 0}) => _run((i) => i.play(animation, loop: loop, track: track));
+  /// Plays [animation] on [track] (see [OpenBoneInstance.play]); [additive] adds its pose on top of the tracks below,
+  /// at weight [alpha] (see [OpenBoneInstance.setTrackAdditive]).
+  void play(String animation, {bool loop = true, int track = 0, double? mix, bool additive = false, double alpha = 1}) => _run((i) {
+        i.play(animation, loop: loop, track: track, mix: mix);
+        if (additive) i.setTrackAdditive(track, true);
+        if (alpha != 1) i.setTrackAlpha(track, alpha);
+      });
   void queue(String animation, {bool loop = false, int track = 0, double delay = 0}) =>
       _run((i) => i.queue(animation, loop: loop, track: track, delay: delay));
   void useStateMachine([String? name]) => _run((i) => i.useStateMachine(name));

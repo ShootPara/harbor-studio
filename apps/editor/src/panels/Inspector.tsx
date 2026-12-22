@@ -7,8 +7,8 @@ import { kbd, tip } from "../shortcuts/index.ts";
 import { For, Match, Show, Switch, createSignal } from "solid-js";
 import { commitBone, keyBoneInherit, keyBoneProperty, keyConstraint, keyFolderOrder, keySlot } from "../edit.ts";
 import { imageFor } from "../images.ts";
-import { activeSkin, apply, currentAnimation, doc, mode, selectedSlotIds, selection, setSelection, setTool, skinArg, store, time, transaction } from "../state.ts";
-import { MultiMeshTools, VertexColorTools } from "./MeshTools.tsx";
+import { activeSkin, activeSkinSet, apply, autoReach, currentAnimation, doc, mode, selectedBoneIds, selectedSlotIds, selection, setSelection, setTool, shownSkinId, skinArg, store, time, transaction } from "../state.ts";
+import { AutoReachField, MultiMeshTools, VertexColorTools } from "./MeshTools.tsx";
 import { askConfirm, askForm, confirmDelete } from "../dialogs.tsx";
 import { deleteAttachmentAsk, deleteBoneAsk, deleteConstraintAsk, deleteSlotAsk } from "../destructive.ts";
 import { ColorField, NumberField, Section, SelectField, TextField } from "./fields.tsx";
@@ -20,9 +20,36 @@ import { PRESET_NAMES, ParticlesEditor } from "./ParticlesInspector.tsx";
 import { presetSettings, userPresetNames } from "../particle-presets.ts";
 import { BindingList } from "./Bindings.tsx";
 import { BoundingBoxTools, PathKnotWeights } from "../tools/PenInspector.tsx";
-import { CONSTRAINT_ICON, Icon } from "../icons.tsx";
+import { CONSTRAINT_ICON, Icon, type IconName } from "../icons.tsx";
+import { ALIGN_LABEL, type AlignHow, alignBones, alignParts } from "../align.ts";
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
+
+/** Align / distribute buttons for several selected bones or parts. */
+function AlignSection(p: { kind: "bone" | "slot"; count: number }) {
+  const run = (how: AlignHow) => (p.kind === "bone" ? alignBones(how) : alignParts(how));
+  const btn = (how: AlignHow, icon: IconName) => (
+    <button title={`${ALIGN_LABEL[how]} (${p.count} ${p.kind === "bone" ? "bones, by their origins" : "parts, by what they draw"})`} onClick={() => run(how)}>
+      <Icon name={icon} />
+    </button>
+  );
+  return (
+    <Section title={`Align ${p.count} ${p.kind === "bone" ? "bones" : "parts"}`}>
+      <div class="btn-row">
+        {btn("left", "alignLeft")}
+        {btn("centerX", "alignCenterX")}
+        {btn("right", "alignRight")}
+        {btn("distributeX", "distributeX")}
+      </div>
+      <div class="btn-row">
+        {btn("top", "alignTop")}
+        {btn("centerY", "alignCenterY")}
+        {btn("bottom", "alignBottom")}
+        {btn("distributeY", "distributeY")}
+      </div>
+    </Section>
+  );
+}
 
 function isKeyed(target: string, id: string, property: string) {
   const a = currentAnimation();
@@ -46,6 +73,9 @@ function BoneInspector(p: { id: string }) {
   );
   return (
     <Show when={bone()}>
+      <Show when={selectedBoneIds().length > 1}>
+        <AlignSection kind="bone" count={selectedBoneIds().length} />
+      </Show>
       <Section title="Bone">
         <TextField label="Name" value={bone()!.name} onCommit={(v) => apply("updateBone", { bone: p.id, name: v })} />
         <SelectField
@@ -319,9 +349,10 @@ function BindBones(p: { slotId: string; attachment: string; skin?: string }) {
           <For each={doc().skeleton.bones}>{(b) => <option value={b.id}>{b.name}</option>}</For>
         </select>
       </div>
-      <button disabled={weightBones().length === 0} onClick={() => apply("autoWeights", { slot: p.slotId, attachment: p.attachment, skin: p.skin, bones: weightBones(), maxInfluences: 2 })}>
+      <button disabled={weightBones().length === 0} onClick={() => apply("autoWeights", { slot: p.slotId, attachment: p.attachment, skin: p.skin, bones: weightBones(), maxInfluences: 2, ...(autoReach() > 0 ? { maxDistance: autoReach() } : {}) })}>
         Auto weights
       </button>
+      <AutoReachField />
     </>
   );
 }
@@ -588,15 +619,16 @@ function NestedSection(p: { id: string }) {
 
 function SlotInspector(p: { id: string; attachment?: string }) {
   const slot = () => doc().skeleton.slots.find((s) => s.id === p.id);
-  const atts = () => slotAttachments(doc(), p.id, activeSkin()?.id).map((e) => e.name);
+  const atts = () => slotAttachments(doc(), p.id, shownSkinId()).map((e) => e.name);
   const attName = () => p.attachment ?? slot()?.attachment ?? null;
-  const att = () => getAttachment(doc(), p.id, attName(), activeSkin()?.id);
-  const owner = () => attachmentOwner(doc(), p.id, attName(), activeSkin()?.id);
+  const att = () => getAttachment(doc(), p.id, attName(), shownSkinId());
+  const owner = () => attachmentOwner(doc(), p.id, attName(), shownSkinId());
   const index = () => doc().skeleton.slots.findIndex((s) => s.id === p.id);
   const animate = () => mode() === "animate";
   return (
     <Show when={slot()}>
       <Show when={selectedSlotIds().length > 1}>
+        <AlignSection kind="slot" count={selectedSlotIds().length} />
         <MultiMeshTools />
       </Show>
       <For each={(doc().skeleton.nested ?? []).filter((n) => n.slot === p.id)}>{(n) => <NestedSection id={n.id} />}</For>
@@ -1323,7 +1355,7 @@ function SkinMembership(p: { kind: "bones" | "constraints"; id: string }) {
     <div class="field col skin-membership" title={`Listed in a skin, this ${what} is active only while one of its skins is shown${p.kind === "bones" ? " (with the bones below it and their slots)" : ""}.`}>
       <span>
         Only in skins{" "}
-        <span class="muted">{listed().length ? (listed().some((k) => k.id === activeSkin()?.id) ? "· active now" : "· inactive now") : "· always active"}</span>
+        <span class="muted">{listed().length ? (listed().some((k) => k.id === shownSkinId() || !!activeSkinSet()?.skins.includes(k.id)) ? "· active now" : "· inactive now") : "· always active"}</span>
       </span>
       <Show when={skins().length} fallback={<span class="muted small">Add a skin (Skins list) to make this {what} skin-only.</span>}>
         <div class="chips">

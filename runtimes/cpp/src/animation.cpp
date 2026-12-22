@@ -3,6 +3,7 @@
 #include "exact_math.h"  // first: no FMA contraction (bit-exact results)
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -643,25 +644,70 @@ void AnimationState::apply() { apply(skeleton); }
 void AnimationState::apply(Skeleton& sk) {
   for (const auto& e : tracks) {
     if (!e) continue;
-    if (!e->mixingFrom) {
-      if (sk.rootMotion) sk.rootMotion->record(e->animation, e->prevTime, e->time, e->loop, e->alpha);
-      applyAnimation(sk, *e->animation, e->localTime(), e->alpha);
-      continue;
-    }
     // The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
     std::vector<const TrackEntry*> chain;
     for (const TrackEntry* n = e.get(); n; n = n->mixingFrom.get()) chain.push_back(n);
-    std::vector<MixLink> links;
-    links.reserve(chain.size());
-    for (const TrackEntry* n : chain) links.push_back({{n->animation}, n->mixWeight()});
-    for (size_t i = chain.size(); i-- > 0;) {
-      MixChain mc;
-      mc.newer.assign(links.begin(), links.begin() + (std::ptrdiff_t)i);
-      mc.weight = links[i].weight;
-      if (sk.rootMotion) sk.rootMotion->record(chain[i]->animation, chain[i]->prevTime, chain[i]->time, chain[i]->loop, e->alpha * (i == chain.size() - 1 ? 1 : links[i].weight));
-      applyAnimation(sk, *chain[i]->animation, chain[i]->localTime(), e->alpha, mc);
+    // filter: 0 = every timeline, 1 = bone timelines only, 2 = the rest. `record`: root motion (non-additive only).
+    auto play = [&](int filter, double alpha, bool record) {
+      if (chain.size() == 1) {
+        if (record && sk.rootMotion) sk.rootMotion->record(e->animation, e->prevTime, e->time, e->loop, e->alpha);
+        applyTimelines(sk, *e->animation, e->localTime(), alpha, filter, nullptr);
+        return;
+      }
+      std::vector<MixLink> links;
+      links.reserve(chain.size());
+      for (const TrackEntry* n : chain) links.push_back({{n->animation}, n->mixWeight()});
+      for (size_t i = chain.size(); i-- > 0;) {
+        MixChain mc;
+        mc.newer.assign(links.begin(), links.begin() + (std::ptrdiff_t)i);
+        mc.weight = links[i].weight;
+        if (record && sk.rootMotion)
+          sk.rootMotion->record(chain[i]->animation, chain[i]->prevTime, chain[i]->time, chain[i]->loop, e->alpha * (i == chain.size() - 1 ? 1 : links[i].weight));
+        applyTimelines(sk, *chain[i]->animation, chain[i]->localTime(), alpha, filter, &mc);
+      }
+    };
+    if (!e->additive) {
+      play(0, e->alpha, true);
+      continue;
     }
+    // Additive: the chain poses the bones from the setup pose and that change is added; the rest blends by alpha.
+    std::unordered_set<Id> inherit;
+    for (const TrackEntry* n : chain)
+      for (const Id& id : inheritKeyed(*n->animation)) inherit.insert(id);
+    applyAdditive(sk, e->alpha, [&] { play(1, 1, false); }, &inherit);
+    play(2, e->alpha, false);
   }
+}
+
+void applyAdditive(Skeleton& sk, double mix, const std::function<void()>& poseBones, const std::unordered_set<Id>* keysInherit) {
+  if (mix <= 0) return;
+  static const BoneProp props[7] = {BoneProp::X, BoneProp::Y, BoneProp::Rotation, BoneProp::ScaleX, BoneProp::ScaleY, BoneProp::ShearX, BoneProp::ShearY};
+  auto& bones = sk.bones;
+  std::vector<std::array<double, 7>> before(bones.size());
+  std::vector<Inherit> inherits(bones.size());
+  for (size_t i = 0; i < bones.size(); i++) {
+    for (int k = 0; k < 7; k++) before[i][k] = bones[i]->get(props[k]);
+    inherits[i] = bones[i]->inherit;
+  }
+  for (auto& b : bones) b->setToSetupPose();
+  poseBones();
+  for (size_t i = 0; i < bones.size(); i++) {
+    Bone& b = *bones[i];
+    const BoneData& d = *b.data;
+    const double setup[7] = {d.x, d.y, d.rotation, d.scaleX, d.scaleY, d.shearX, d.shearY};
+    for (int k = 0; k < 7; k++) {
+      const double delta = b.get(props[k]) - setup[k];
+      b.set(props[k], before[i][k] + (props[k] == BoneProp::Rotation ? wrapDeg(delta) : delta) * mix);
+    }
+    if (mix < 0.5 || !keysInherit || !keysInherit->count(d.id)) b.inherit = inherits[i];
+  }
+}
+
+std::unordered_set<Id> inheritKeyed(const AnimationData& anim) {
+  std::unordered_set<Id> out;
+  for (const auto& tl : anim.timelines)
+    if (tl.target == TimelineTarget::Bone && tl.property == "inherit") out.insert(tl.id);
+  return out;
 }
 
 // ---------------- Root motion ----------------

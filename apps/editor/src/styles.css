@@ -112,6 +112,8 @@ input.tiny { width: 52px; }
 .row-mute { padding: 0 3px; border: none; background: transparent; color: var(--muted); visibility: hidden; }
 .track-row:hover .row-mute, .row-mute.on { visibility: visible; }
 .row-mute.on { color: var(--accent, #f08a4b); }
+.row-pin.on { color: var(--text); }
+.row-pin.on svg { transform: rotate(-30deg); }
 .track-row.muted-row .track { opacity: 0.35; }
 .track-row.muted-row .prop-label { text-decoration: line-through; color: var(--muted); }
 .field { display: flex; align-items: center; gap: 6px; }
@@ -900,3 +902,10 @@ body.eyedropper, body.eyedropper * { cursor: crosshair !important; }
 .vertex-colors { gap: 4px; }
 .vertex-colors .gradient-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .vertex-colors .gradient-row .field { flex: 1 1 45%; }
+.shape-preview { flex: none; color: var(--muted); }
+/* Skin sets (Skins section). */
+.tree-subhead { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 2px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.tree-row.in-set { box-shadow: inset 2px 0 0 var(--accent); }
+.skin-set-members { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px 26px; }
+.skin-set-members .chip { padding: 1px 8px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--muted); font-size: 11px; }
+.skin-set-members .chip.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }

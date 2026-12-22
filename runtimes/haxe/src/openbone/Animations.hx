@@ -99,6 +99,49 @@ class Animations {
 		applyTimelinesChain(sk, anim, anim.timelines, time, alpha, toChain(mixOut));
 	}
 
+	/** An animation's timelines split into its bone timelines and the others. */
+	public static function splitBoneTimelines(anim:AnimationData):{bones:Array<Timeline>, others:Array<Timeline>} {
+		return {bones: [for (tl in anim.timelines) if (tl.target == "bone") tl], others: [for (tl in anim.timelines) if (tl.target != "bone") tl]};
+	}
+
+	static final ADD_PROPS = ["x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"];
+
+	/**
+	 * Add a pose on top of the current one: `poseBones` poses the bones from the setup pose, and each bone's change from
+	 * the setup pose (x, y, rotation the short way, scale, shear) times `mix` is added to the pose that was there before.
+	 * Inherit modes aren't added: a bone keeps the mode underneath unless `keysInherit` has it and `mix` is at least 0.5.
+	 * Used by additive animation tracks and additive sliders.
+	 */
+	public static function applyAdditive(sk:Skeleton, mix:Float, poseBones:() -> Void, ?keysInherit:Map<String, Bool>):Void {
+		if (mix <= 0)
+			return;
+		var bones = sk.bones;
+		var before = [for (b in bones) [for (p in ADD_PROPS) b.get(p)]];
+		var inherits = [for (b in bones) b.inherit];
+		for (b in bones)
+			b.setToSetupPose();
+		poseBones();
+		for (i in 0...bones.length) {
+			var b = bones[i];
+			for (k in 0...ADD_PROPS.length) {
+				var p = ADD_PROPS[k];
+				var d = b.get(p) - b.data.get(p);
+				b.set(p, before[i][k] + (p == "rotation" ? MathUtil.wrapDeg(d) : d) * mix);
+			}
+			if (mix < 0.5 || keysInherit == null || !keysInherit.exists(b.data.id))
+				b.inherit = inherits[i];
+		}
+	}
+
+	/** Ids of the bones an animation keys the inherit mode of. */
+	public static function inheritKeyed(anim:AnimationData):Map<String, Bool> {
+		var ids = new Map<String, Bool>();
+		for (tl in anim.timelines)
+			if (tl.target == "bone" && tl.property == "inherit")
+				ids.set(tl.id, true);
+		return ids;
+	}
+
 	/** The same, for a member of a chain of cross-fades (see `MixChain`). */
 	public static function applyChain(sk:Skeleton, anim:AnimationData, time:Float, alpha:Float, chain:MixChain):Void {
 		applyTimelinesChain(sk, anim, anim.timelines, time, alpha, chain);

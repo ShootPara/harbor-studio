@@ -281,15 +281,12 @@ public final class Skeleton {
     return slotById.get(id);
   }
 
-  /** Set the skin by id or name (null or unknown = none) and recompute skin bones / constraints. */
+  /**
+   * Set the skin, or a skin set (its skins shown together as one combined skin), by id or name (null or unknown = none)
+   * and recompute skin bones / constraints.
+   */
   public void setSkin(String ref) {
-    SkinData found = null;
-    if (ref != null && !ref.isEmpty())
-      for (SkinData s : doc.skeleton.skins)
-        if (s.id.equals(ref) || s.name.equals(ref)) {
-          found = s;
-          break;
-        }
+    SkinData found = doc.findSkin(ref);
     keyedSkin = false;
     if (found == skin && activeComputed && activeFor == found) return;
     skin = found;
@@ -307,12 +304,10 @@ public final class Skeleton {
       keyedSkin = true;
     }
     SkinData found = skinBeforeKeys;
-    if (id != null)
-      for (SkinData s : doc.skeleton.skins)
-        if (s.id.equals(id)) {
-          found = s;
-          break;
-        }
+    if (id != null) {
+      SkinData s = doc.findSkin(id);
+      if (s != null) found = s;
+    }
     if (found != skin) {
       skin = found;
       updateActive();
@@ -722,35 +717,12 @@ public final class Skeleton {
         Animations.apply(this, anim, t, sl.mix);
         continue;
       }
-      double[][] before = new double[bones.size()][7];
-      Inherit[] inherits = new Inherit[bones.size()];
-      for (int i = 0; i < bones.size(); i++) {
-        for (int k = 0; k < 7; k++) before[i][k] = bones.get(i).get(PROPS[k]);
-        inherits[i] = bones.get(i).inherit;
-      }
-      for (Bone b : bones) b.setToSetupPose();
-      List<Timeline> boneTl = new ArrayList<>(), other = new ArrayList<>();
-      Set<String> keysInherit = new HashSet<>();
-      for (Timeline tl : anim.timelines) {
-        if (tl.target.equals("bone")) {
-          boneTl.add(tl);
-          if (tl.property.equals("inherit")) keysInherit.add(tl.id);
-        } else other.add(tl);
-      }
-      Animations.apply(this, anim, boneTl, t, 1);
-      for (int i = 0; i < bones.size(); i++) {
-        Bone b = bones.get(i);
-        for (int k = 0; k < 7; k++) {
-          String p = PROPS[k];
-          double delta = p.equals("rotation") ? MathUtil.wrapDeg(b.get(p) - b.data.get(p)) : b.get(p) - b.data.get(p);
-          b.set(p, before[i][k] + delta * sl.mix);
-        }
-      }
-      for (int i = 0; i < bones.size(); i++) {
-        Bone b = bones.get(i);
-        if (sl.mix < 0.5 || !keysInherit.contains(b.data.id)) b.inherit = inherits[i];
-      }
-      if (!other.isEmpty()) Animations.apply(this, anim, other, t, sl.mix);
+      // Additive: bone keys add their change from the setup pose on top of the current pose; everything else
+      // (colours, constraint values…) mixes in by `mix`.
+      List<Timeline>[] parts = Animations.splitBoneTimelines(anim);
+      final double at = t;
+      Animations.applyAdditive(this, sl.mix, () -> Animations.apply(this, anim, parts[0], at, 1), Animations.inheritKeyed(anim));
+      if (!parts[1].isEmpty()) Animations.apply(this, anim, parts[1], t, sl.mix);
     }
     animationTime = savedTime;
   }
@@ -1405,9 +1377,7 @@ public final class Skeleton {
   }
 
   private SkinData skinById(Object id) {
-    if (!(id instanceof String)) return null;
-    for (SkinData k : doc.skeleton.skins) if (k.id.equals(id)) return k;
-    return null;
+    return id instanceof String ? doc.findSkin((String) id) : null;
   }
 
   /** Put back a snapshot from {@link #saveState()} (of a skeleton of the same document). Pose it again before drawing. */

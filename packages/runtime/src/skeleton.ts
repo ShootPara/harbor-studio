@@ -36,6 +36,7 @@ import {
   boneWorld,
   buildSpline,
   defaultSkin,
+  findSkin,
   formatTemplate,
   identity,
   invert,
@@ -56,7 +57,7 @@ import {
   worldScaleX,
   worldScaleY,
 } from "@openbone/core";
-import { applyAnimation, localTime } from "./animation.ts";
+import { applyAdditive, applyAnimation, inheritKeyed, localTime, splitBoneTimelines } from "./animation.ts";
 import { SkeletonBounds } from "./bounds.ts";
 import { type EmitterValues, MAX_PARTICLE_STEPS, PARTICLE_STEP, ParticleEmitter, hashString } from "./particles.ts";
 import type { TextDraw } from "./text.ts";
@@ -455,7 +456,8 @@ export class Skeleton {
   }
 
   setSkin(ref: string | null) {
-    const skin = ref ? (this.doc.skeleton.skins.find((s) => s.id === ref || s.name === ref) ?? null) : null;
+    // A skin, or a skin set (its skins shown together as one combined skin).
+    const skin = findSkin(this.doc, ref);
     this.keyedSkin = false;
     if (skin === this.skin && this.activeFor === skin) return;
     this.skin = skin;
@@ -499,7 +501,7 @@ export class Skeleton {
 
   /** Put back a snapshot from `saveState` (of a skeleton of the same document). Pose it again before drawing. */
   restoreState(st: SkeletonState) {
-    const skin = (id: Id | null) => (id === null ? null : (this.doc.skeleton.skins.find((k) => k.id === id) ?? null));
+    const skin = (id: Id | null) => (id === null ? null : findSkin(this.doc, id));
     this.x = st.x;
     this.y = st.y;
     this.scaleX = st.scaleX;
@@ -554,7 +556,7 @@ export class Skeleton {
       this.skinBeforeKeys = this.skin;
       this.keyedSkin = true;
     }
-    const skin = id === null ? this.skinBeforeKeys : (this.doc.skeleton.skins.find((s) => s.id === id) ?? this.skinBeforeKeys);
+    const skin = id === null ? this.skinBeforeKeys : (findSkin(this.doc, id) ?? this.skinBeforeKeys);
     if (skin !== this.skin) {
       this.skin = skin;
       this.updateActive();
@@ -874,27 +876,11 @@ export class Skeleton {
         applyAnimation(this, anim, t, sl.mix);
         continue;
       }
-      // Additive: add the animation's change from the setup pose on top of the current pose.
-      const props = ["x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"] as const;
-      const before = this.bones.map((b) => props.map((p) => b[p]));
-      const inherits = this.bones.map((b) => b.inherit);
-      for (const b of this.bones) b.setToSetupPose();
-      // Bone keys add their change from the setup pose; everything else (colours, constraint values…) mixes in by `mix`.
-      applyAnimation(this, { ...anim, timelines: anim.timelines.filter((tl) => tl.target === "bone") }, t, 1);
-      this.bones.forEach((b, i) => {
-        props.forEach((p, k) => {
-          const delta = p === "rotation" ? wrap(b[p] - b.data[p]) : b[p] - b.data[p];
-          b[p] = before[i][k] + delta * sl.mix;
-        });
-      });
-      // Inherit modes aren't additive: the pose underneath keeps its mode (an inherit key here switches it only
-      // when the slider is at least half mixed in, like any stepped key).
-      const keysInherit = new Set(anim.timelines.filter((tl) => tl.target === "bone" && tl.property === "inherit").map((tl) => tl.id));
-      this.bones.forEach((b, i) => {
-        if (sl.mix < 0.5 || !keysInherit.has(b.data.id)) b.inherit = inherits[i];
-      });
-      const other = anim.timelines.filter((tl) => tl.target !== "bone");
-      if (other.length) applyAnimation(this, { ...anim, timelines: other }, t, sl.mix);
+      // Additive: bone keys add their change from the setup pose on top of the current pose; everything else
+      // (colours, constraint values…) mixes in by `mix`.
+      const [boneTls, other] = splitBoneTimelines(anim);
+      applyAdditive(this, sl.mix, () => applyAnimation(this, boneTls, t, 1), inheritKeyed(anim));
+      if (other.timelines.length) applyAnimation(this, other, t, sl.mix);
     }
     this.animationTime = savedTime;
   }

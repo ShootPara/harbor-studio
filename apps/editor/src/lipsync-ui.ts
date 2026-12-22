@@ -1,7 +1,7 @@
 import { MOUTH_SHAPES, type MouthShape, guessMouthMapping, lipSync, slotAttachments } from "@openbone/core";
 import { pickAudio } from "./panels/AudioPanel.tsx";
 import { askConfirm, askForm } from "./dialogs.tsx";
-import { activeSkin, setAnimationId, setMode, store, time, toast, transaction } from "./state.ts";
+import { setAnimationId, setMode, shownSkinId, store, time, toast, transaction } from "./state.ts";
 import { decodeAudio } from "./waveform.ts";
 
 const SHAPE_LABELS: Record<MouthShape, string> = {
@@ -24,7 +24,7 @@ export async function lipSyncDialog(animationId: string | null) {
     if (await askConfirm({ title: "No sounds yet", message: "Import a voice recording (WAV, MP3 or OGG) first, then run lip sync on it.", confirmLabel: "Import…" })) pickAudio();
     return;
   }
-  const mouthSlots = doc.skeleton.slots.filter((s) => slotAttachments(doc, s.id, activeSkin()?.id).length >= 2);
+  const mouthSlots = doc.skeleton.slots.filter((s) => slotAttachments(doc, s.id, shownSkinId()).length >= 2);
   if (!mouthSlots.length) {
     toast("Lip sync needs a mouth slot with two or more attachments (one image per mouth shape)", "error");
     return;
@@ -41,7 +41,7 @@ export async function lipSyncDialog(animationId: string | null) {
     ],
   });
   if (!first) return;
-  const names = slotAttachments(doc, first.slot, activeSkin()?.id).map((a) => a.name);
+  const names = slotAttachments(doc, first.slot, shownSkinId()).map((a) => a.name);
   const guess = guessMouthMapping(names);
   const options = names.map((n) => ({ value: n, label: n }));
   const map = await askForm({

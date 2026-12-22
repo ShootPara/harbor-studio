@@ -647,7 +647,7 @@ static void versionCheck() {
     err = e.what();
   }
   expect(err, "This OpenBone runtime is too old for this file: it uses hologram. Update the OpenBone runtime.", "binary requires");
-  check(KNOWN_FEATURES.size() == 7, "known features");
+  check(KNOWN_FEATURES.size() == 8, "known features");
   const std::string root = OPENBONE_REPO_ROOT;
   for (const char* f : {"clipping", "skinsAndFades", "vertexColors", "foldersAndCircles", "nested"})
     check(loadFile(root + "/conformance/fixtures/" + f + ".obone") != nullptr, std::string("version 2 fixture ") + f);
@@ -765,6 +765,174 @@ static void cpuClipping() {
   check(clipDrawItem(it, mask, outside) && std::fabs(area(outside) - 100) < 1e-3, "cpu clip inverse: disjoint keeps all");
 }
 
+// ---------- Additive animation tracks (spec §6) ----------
+
+static void additiveTracks() {
+  const std::string root = OPENBONE_REPO_ROOT;
+  // layers: hip > torso > arm; walk keys hip x, torso and arm rotation; breathe keys torso rotation and scaleY, arm
+  // rotation and the chest colour; recoil keys torso rotation, hip x and the arm's inherit mode.
+  auto doc = loadFile(root + "/conformance/fixtures/layers.obone");
+  const char* names[3] = {"hip", "torso", "arm"};
+  auto pose = [&](const Instance& inst) {
+    std::vector<double> out;
+    for (const char* n : names) {
+      const Bone* b = inst.skeleton->findBone(n);
+      out.insert(out.end(), {b->x, b->y, b->rotation, b->scaleX, b->scaleY});
+    }
+    return out;
+  };
+  auto setup = [&](const Instance& inst) {
+    std::vector<double> out;
+    for (const char* n : names) {
+      const BoneData& d = *inst.skeleton->findBone(n)->data;
+      out.insert(out.end(), {d.x, d.y, d.rotation, d.scaleX, d.scaleY});
+    }
+    return out;
+  };
+  auto alone = [&](const char* anim, double t) {
+    auto inst = std::make_unique<Instance>(doc);
+    inst->play(anim, true);
+    inst->advance(0);
+    inst->advance(t);
+    return inst;
+  };
+  {
+    // The track adds its change from the setup pose to the tracks below; the chest colour blends in fully.
+    Instance inst(doc);
+    inst.animationState->setAnimation(0, "walk", true, 0.0);
+    inst.animationState->setAnimation(1, "breathe", true, 0.0)->additive = true;
+    inst.advance(0);
+    inst.advance(0.4);
+    auto walk = alone("walk", 0.4), breathe = alone("breathe", 0.4);
+    const auto got = pose(inst), w = pose(*walk), b = pose(*breathe), s0 = setup(inst);
+    for (size_t k = 0; k < got.size(); k++) near(got[k], w[k] + (b[k] - s0[k]), "additive track adds its change");
+    check(inst.skeleton->slots[0]->color == breathe->skeleton->slots[0]->color, "additive track blends the colour");
+  }
+  {
+    // alpha scales the added change.
+    auto run = [&](double alpha) {
+      auto inst = std::make_unique<Instance>(doc);
+      inst->animationState->setAnimation(0, "walk", true, 0.0);
+      auto e = inst->animationState->setAnimation(1, "breathe", true, 0.0);
+      e->additive = true;
+      e->alpha = alpha;
+      inst->advance(0);
+      inst->advance(0.6);
+      return inst;
+    };
+    auto full = run(1), half = run(0.5), walk = alone("walk", 0.6);
+    auto torso = [](const Instance& i) { return i.skeleton->findBone("torso"); };
+    near(torso(*half)->rotation - torso(*walk)->rotation, (torso(*full)->rotation - torso(*walk)->rotation) / 2, "additive alpha rotation");
+    near(torso(*half)->scaleY - torso(*walk)->scaleY, (torso(*full)->scaleY - torso(*walk)->scaleY) / 2, "additive alpha scaleY");
+  }
+  {
+    // Over nothing it poses like the animation alone.
+    Instance inst(doc);
+    inst.animationState->setAnimation(0, "breathe", true, 0.0)->additive = true;
+    inst.advance(0);
+    inst.advance(0.3);
+    const auto got = pose(inst), want = pose(*alone("breathe", 0.3));
+    for (size_t k = 0; k < got.size(); k++) near(got[k], want[k], "additive over nothing");
+  }
+  {
+    // A fade between additive entries: no pop at the start, ends on the new one.
+    Instance inst(doc);
+    inst.animationState->setAnimation(0, "walk", true, 0.0);
+    inst.animationState->setAnimation(1, "breathe", true, 0.0)->additive = true;
+    inst.advance(0);
+    inst.advance(0.5);
+    const auto before = pose(inst);
+    inst.animationState->setAnimation(1, "recoil", false, 0.2)->additive = true;
+    inst.advance(0);
+    const auto atStart = pose(inst);
+    for (size_t k = 0; k < before.size(); k++) near(atStart[k], before[k], "additive fade starts without a pop");
+    inst.advance(0.3);
+    const auto got = pose(inst), w = pose(*alone("walk", 0.8)), r = pose(*alone("recoil", 0.3)), s0 = setup(inst);
+    for (size_t k = 0; k < got.size(); k++) near(got[k], w[k] + (r[k] - s0[k]), "additive fade ends on the new entry", 1e-5);
+  }
+  {
+    // An inherit key switches the mode only from a half-mixed entry.
+    auto at = [&](double alpha) {
+      Instance inst(doc);
+      inst.animationState->setAnimation(0, "walk", true, 0.0);
+      auto e = inst.animationState->setAnimation(1, "recoil", false, 0.0);
+      e->additive = true;
+      e->alpha = alpha;
+      inst.advance(0);
+      inst.advance(0.2);
+      return inst.skeleton->findBone("arm")->inherit;
+    };
+    check(at(1) == Inherit::NoRotation, "additive inherit key at alpha 1");
+    check(at(0.4) == Inherit::Normal, "additive inherit key below half");
+  }
+  {
+    // Kept by saveState / restoreState.
+    Instance a(doc);
+    a.animationState->setAnimation(0, "walk", true, 0.0);
+    a.animationState->setAnimation(1, "breathe", true, 0.0)->additive = true;
+    a.advance(0);
+    a.advance(0.7);
+    const std::string st = a.saveState();
+    const auto j = nlohmann::json::parse(st);
+    check(j["animationState"]["tracks"][1]["additive"] == true && !j["animationState"]["tracks"][0].contains("additive"), "additive saved only when set");
+    Instance b(doc);
+    b.restoreState(st);
+    for (int i = 0; i < 30; i++) {
+      a.advance(1.0 / 60);
+      b.advance(1.0 / 60);
+    }
+    check(pose(b) == pose(a), "additive restored");
+  }
+  {
+    // C API: ob_instance_play_mix, ob_instance_set_track_additive, ob_instance_set_track_alpha.
+    ob_document* cd = ob_document_load_file((root + "/conformance/fixtures/layers.obone").c_str());
+    ob_instance* ci = ob_instance_create(cd, 0);
+    check(ob_instance_set_track_additive(ci, 1, 1) == 0, "C additive on an empty track fails");
+    check(ob_instance_play_mix(ci, "walk", 1, 0, 0) == 1, "C play_mix");
+    check(ob_instance_play_mix(ci, "breathe", 1, 1, -1) == 1, "C play_mix default fade");
+    check(ob_instance_set_track_additive(ci, 1, 1) == 1 && ob_instance_set_track_alpha(ci, 1, 0.5) == 1, "C set additive and alpha");
+    check(ob_instance_play_mix(ci, "nope", 1, 2, 0) == 0, "C play_mix unknown animation");
+    ob_instance_free(ci);
+    ob_document_free(cd);
+  }
+}
+
+// ---------- Skin sets (spec §8.1) ----------
+
+static void skinSets() {
+  const std::string root = OPENBONE_REPO_ROOT;
+  // skinSets: hat (head, feather on the plume slot, skin bone plume), coat (cloak), gold (head); sets outfit = hat +
+  // coat, parade = hat + gold.
+  auto doc = loadFile(root + "/conformance/fixtures/skinSets.obone");
+  check(doc->skeleton.skinSets.size() == 2 && doc->skeleton.skinSetSkins.size() == 2, "skin sets parsed");
+  const SkinData* hat = doc->findSkin("hat");
+  const SkinData* gold = doc->findSkin("gold");
+  const SkinData* parade = doc->findSkin("parade");
+  check(parade && parade->name == "parade" && parade->id == doc->skeleton.skinSets[1].id, "set found by name");
+  check(doc->findSkin(doc->skeleton.skinSets[1].id) == parade, "set found by id");
+  check(parade->bones == hat->bones, "set bones are the union");
+  Instance inst(doc);
+  inst.skeleton->setSkin(std::string("parade"));
+  inst.advance(0);
+  const Slot* head = inst.skeleton->findSlot("head");
+  const Slot* plume = inst.skeleton->findSlot("plume");
+  check(inst.skeleton->getAttachment(*head) == gold->attachments.at(head->data->id).find("head"), "later skin wins");
+  check(inst.skeleton->getAttachment(*plume) == hat->attachments.at(plume->data->id).find("feather") || !plume->attachmentName,
+        "earlier skin's other attachments stay");
+  check(inst.skeleton->findBone("plume")->active, "set activates its skins' bones");
+  check(nlohmann::json::parse(inst.saveState())["skeleton"]["skin"] == parade->id, "saveState writes the set id");
+  Instance copy(doc);
+  copy.restoreState(inst.saveState());
+  check(copy.skeleton->skin == parade, "restoreState finds the set");
+  // C API: a set by name; set names listed.
+  ob_document* cd = ob_document_load_file((root + "/conformance/fixtures/skinSets.obone").c_str());
+  ob_instance* ci = ob_instance_create(cd, 0);
+  check(ob_document_skin_set_count(cd) == 2 && std::string(ob_document_skin_set_name(cd, 0)) == "outfit", "C skin set names");
+  check(ob_instance_set_skin(ci, "outfit") == 1 && ob_instance_set_skin(ci, "nope") == 0, "C set skin set");
+  ob_instance_free(ci);
+  ob_document_free(cd);
+}
+
 int main(int argc, char** argv) {
   if (argc >= 3) {
     // openbone_unit <a.obonb> <a.decoded.obone>...: binary decoding matches the TypeScript decoder.
@@ -807,6 +975,8 @@ int main(int argc, char** argv) {
   versionCheck();
   rootMotion();
   cpuClipping();
+  additiveTracks();
+  skinSets();
   expect(jsNumberToString(0.1), "0.1", "String(0.1)");
   expect(jsNumberToString(1e21), "1e+21", "String(1e21)");
   expect(jsNumberToString(123456789012345680000.0), "123456789012345680000", "String(1.2e20)");

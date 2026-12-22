@@ -77,6 +77,7 @@ public class Hero : MonoBehaviour
     {
         anim.Play("walk");                       // loop on track 0
         anim.Queue("jump", loop: false);         // after walk completes
+        anim.Play("breathe", track: 1).Additive = true; // adds its pose on top of track 0
         anim.onEvent.AddListener((name, i, f, s) => Debug.Log($"event {name}"));
 
         machine.SetBool("walk", true);

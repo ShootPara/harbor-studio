@@ -51,6 +51,7 @@ namespace OpenBone
             "drawOrderFolders",
             "boundingCircles",
             "nestedSkeletons",
+            "skinSets",
         };
 
         /// <summary>
@@ -227,6 +228,8 @@ namespace OpenBone
                     }
                 s.Skins.Add(skin);
             }
+            foreach (var k in sk.Arr("skinSets"))
+                s.SkinSets.Add(new SkinSetData { Id = S(k, "id"), Name = S(k, "name"), Skins = StrList(k, "skins") ?? new List<string>() });
             foreach (var c in sk.Arr("ik"))
                 s.Ik.Add(Base(new IkConstraintData
                 {

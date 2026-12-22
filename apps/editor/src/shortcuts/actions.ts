@@ -49,6 +49,7 @@ import { viewportApi } from "../panels/Viewport.tsx";
 import { reorderSlot, setShowImages, showImages, toggleIsolateSelection, toggleLockSelection } from "../visibility.ts";
 import { setView3d, setZView, view3d, zView } from "../zview.ts";
 import { redo, undo } from "../panels/Toolbar.tsx";
+import { type AlignHow, alignBones, alignParts } from "../align.ts";
 import { type Scope, installShortcuts, shortcuts } from "./index.ts";
 
 /** Keyboard shortcuts dialog visibility. */
@@ -203,6 +204,9 @@ export function setupShortcuts(): () => void {
         if (sl?.kind !== "slot") return toast("Select a slot (an image or shape) to change its draw order", "info");
         reorderSlot(sl.id, where);
       }),
+    ),
+    ...(["left", "centerX", "right", "top", "centerY", "bottom", "distributeX", "distributeY"] as AlignHow[]).map((how) =>
+      b(`edit.align.${how}`, () => (selection()?.kind === "slot" ? alignParts(how) : alignBones(how))),
     ),
     b("edit.deselect", () => {
       if (tool() === "pen" && penDeselect()) return;

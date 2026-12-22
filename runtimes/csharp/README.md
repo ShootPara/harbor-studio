@@ -62,6 +62,12 @@ hero.Play("walk");                                                // or: var sm 
 hero.AnimationState.AddAnimation(0, "jump", loop: false);
 // fades ease with an optional curve (default AnimationState.DefaultMixCurve, linear); transitions use their Curve
 hero.AnimationState.SetAnimation(0, "run", mix: 0.3, curve: new Curve { Kind = CurveKind.Bezier, X1 = 0.42, Y1 = 0, X2 = 0.58, Y2 = 1 });
+// additive track (spec §6): adds its bones' change from the setup pose on top of track 0, at Alpha; root motion skips it
+var breathe = hero.AnimationState.SetAnimation(1, "breathe");
+breathe.Additive = true;
+breathe.Alpha = 0.6;
+// skin sets (spec §8.1): a set's name or id works like a skin's; its skins show together, a later one winning
+hero.Skeleton.SetSkin("outfit");                                  // doc.Skeleton.SkinSets; doc.FindSkin(ref) = the combined skin
 
 // every frame
 hero.Advance(dt);

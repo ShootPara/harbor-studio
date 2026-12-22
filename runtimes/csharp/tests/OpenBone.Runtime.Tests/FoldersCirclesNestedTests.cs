@@ -365,7 +365,7 @@ namespace OpenBone.Tests
             Assert.Equal("This OpenBone runtime is too old for this file: it uses warpDrive, timeTravel. Update the OpenBone runtime.", e.Message);
             // Every known feature loads; a non-array requires is ignored.
             var all = string.Join(",", DocumentLoader.KnownFeatures.Select(f => "\"" + f + "\""));
-            Assert.Equal(7, DocumentLoader.KnownFeatures.Count);
+            Assert.Equal(8, DocumentLoader.KnownFeatures.Count);
             DocumentLoader.FromJson(@"{""format"":""openbone"",""version"":2,""requires"":[" + all + "]," + Body + "}");
             DocumentLoader.FromJson(@"{""format"":""openbone"",""version"":1,""requires"":""warpDrive""," + Body + "}");
         }

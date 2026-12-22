@@ -2,7 +2,7 @@ import { BONE_PROPERTIES, type BoneProperty, type Curve, EASINGS, type Key, getA
 import { sampleStep } from "@openbone/runtime";
 import { createSignal } from "solid-js";
 import { showPanel } from "./layout.ts";
-import { activeSkin, animationId, apply, autoKey, mode, ownerSkinArg, setAnimationId, setMode, setPlaying, store, time, toast, transaction } from "./state.ts";
+import { animationId, apply, autoKey, mode, ownerSkinArg, setAnimationId, setMode, setPlaying, shownSkinId, store, time, toast, transaction } from "./state.ts";
 
 /** Make sure an animation is selected in animate mode (creates one if the doc has none). */
 export function ensureAnimation(): string | null {
@@ -138,7 +138,7 @@ export function keyConstraint(target: "ik" | "transform" | "path" | "physics", i
 }
 
 export function commitAttachmentMove(slotId: string, name: string, x: number, y: number) {
-  const att = getAttachment(store.doc, slotId, name, activeSkin()?.id);
+  const att = getAttachment(store.doc, slotId, name, shownSkinId());
   if (!att) return;
   apply("updateAttachment", { slot: slotId, attachment: name, ...ownerSkinArg(slotId, name), props: { x, y } });
 }

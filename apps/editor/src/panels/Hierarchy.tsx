@@ -1,30 +1,7 @@
 import { type BoneData, type SequenceAttachment, type SlotData, sequenceFrameIndex, slotAttachments } from "@openbone/core";
 import { For, Show, createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { agentFlash } from "../agent-fx.ts";
-import {
-  activeSkin,
-  activeSkinId,
-  animationId,
-  currentAnimation,
-  mode,
-  time,
-  apply,
-  setActiveSkinId,
-  doc,
-  selection,
-  setAnimationId,
-  setMode,
-  setSelection,
-  setStateMachineId,
-  setTime,
-  stateMachineId,
-  selectedBoneId,
-  multiBones,
-  selectedSlotIds,
-  setMultiBones,
-  setMultiSlots,
-  toggleInSelection,
-} from "../state.ts";
+import { activeSkin, activeSkinId, activeSkinSet, animationId, apply, currentAnimation, doc, mode, multiBones, selectedBoneId, selectedSlotIds, selection, setActiveSkinId, setAnimationId, setMode, setMultiBones, setMultiSlots, setSelection, setStateMachineId, setTime, shownSkinId, stateMachineId, time, toggleInSelection } from "../state.ts";
 import { showPanel } from "../layout.ts";
 import { setKeysExtending } from "../edit.ts";
 import { Section } from "./fields.tsx";
@@ -90,7 +67,7 @@ const searchHits = createRoot(() =>
     };
     for (const b of d.skeleton.bones) if (matches(b.name)) withAncestors(b.id);
     for (const sl of d.skeleton.slots) {
-      const atts = slotAttachments(d, sl.id, activeSkin()?.id).filter((a) => matches(a.name));
+      const atts = slotAttachments(d, sl.id, shownSkinId()).filter((a) => matches(a.name));
       if (!matches(sl.name) && !atts.length) continue;
       vis.add(sl.id);
       for (const a of atts) vis.add(`${sl.id}/${a.name}`);
@@ -99,9 +76,40 @@ const searchHits = createRoot(() =>
     return vis;
   }),
 );
+// ---- keyed only (Animate mode): hide bones and slots the current animation doesn't key ----
+const [keyedOnly, setKeyedOnly] = createSignal(false);
+export { keyedOnly, setKeyedOnly };
+/** Bone and slot ids the current animation keys (with their parent bones), or null when the filter is off. */
+const keyedHits = createRoot(() =>
+  createMemo((): Set<string> | null => {
+    const a = currentAnimation();
+    if (!keyedOnly() || mode() !== "animate" || !a) return null;
+    const d = doc();
+    const vis = new Set<string>();
+    const parentOf = new Map(d.skeleton.bones.map((b) => [b.id, b.parent]));
+    const withAncestors = (boneId: string | null | undefined) => {
+      for (let b = boneId; b; b = parentOf.get(b) ?? null) vis.add(b);
+    };
+    for (const tl of a.timelines) {
+      if (!tl.keys.length) continue;
+      if (tl.target === "bone") withAncestors(tl.id);
+      else if (tl.target === "slot" || tl.target === "deform" || tl.target === "sequence" || tl.target === "particles") {
+        const sl = d.skeleton.slots.find((s) => s.id === tl.id);
+        if (!sl) continue;
+        vis.add(sl.id);
+        withAncestors(sl.bone);
+      }
+    }
+    return vis;
+  }),
+);
 const shown = (id: string) => {
   const hits = searchHits();
-  return !hits || hits.has(id);
+  if (hits && !hits.has(id)) return false;
+  const keyed = keyedHits();
+  if (!keyed) return true;
+  const slash = id.indexOf("/");
+  return keyed.has(slash < 0 ? id : id.slice(0, slash));
 };
 /** While searching every matching branch is open, whatever was collapsed. */
 const isOpen = (id: string) => !!query() || !isCollapsed(id);
@@ -286,7 +294,7 @@ function BoneNode(p: { bone: BoneData }) {
 function SlotNode(p: { s: SlotData }) {
   const s = p.s;
   const sel = () => selection();
-  const atts = () => slotAttachments(doc(), s.id, activeSkin()?.id).filter((a) => shown(`${s.id}/${a.name}`) || (!!searchHits() && matches(s.name)));
+  const atts = () => slotAttachments(doc(), s.id, shownSkinId()).filter((a) => shown(`${s.id}/${a.name}`) || (!!searchHits() && matches(s.name)));
   const slotSelected = () => sel()?.kind === "slot" && sel()!.id === s.id && !(sel() as { attachment?: string }).attachment;
   const sounds = () => slotSounds(s.id);
   return (
@@ -360,7 +368,7 @@ function searchCount(): string {
   for (const b of d.skeleton.bones) if (matches(b.name)) n++;
   for (const sl of d.skeleton.slots) {
     if (matches(sl.name)) n++;
-    n += slotAttachments(d, sl.id, activeSkin()?.id).filter((a) => matches(a.name)).length;
+    n += slotAttachments(d, sl.id, shownSkinId()).filter((a) => matches(a.name)).length;
   }
   return n ? `${n} match${n === 1 ? "" : "es"}` : "no match";
 }
@@ -372,7 +380,7 @@ function selectFirstHit() {
   const sl = d.skeleton.slots.find((x) => matches(x.name));
   if (sl) return setSelection({ kind: "slot", id: sl.id });
   for (const x of d.skeleton.slots) {
-    const a = slotAttachments(d, x.id, activeSkin()?.id).find((y) => matches(y.name));
+    const a = slotAttachments(d, x.id, shownSkinId()).find((y) => matches(y.name));
     if (a) return setSelection({ kind: "slot", id: x.id, attachment: a.name });
   }
 }
@@ -440,12 +448,12 @@ function SkinsSection() {
           return (
             <div
               class="tree-row"
-              classList={{ selected: i() === 0 ? !activeSkin() : activeSkinId() === k.id }}
+              classList={{ selected: i() === 0 ? !shownSkinId() : activeSkinId() === k.id, "in-set": !!activeSkinSet()?.skins.includes(k.id) }}
               title={i() === 0 ? "Default skin: attachments every skin shares" : "Click to show · double-click to rename"}
               onClick={() => setActiveSkinId(i() === 0 ? null : k.id)}
               onDblClick={() => i() > 0 && rename(k.id, name())}
             >
-              <span class="icon"><Icon name={(i() === 0 ? !activeSkin() : activeSkinId() === k.id) ? "circleDot" : "circle"} /></span> {name()}
+              <span class="icon"><Icon name={(i() === 0 ? !shownSkinId() : activeSkinId() === k.id) ? "circleDot" : "circle"} /></span> {name()}
               <span class="muted" title="Attachments in this skin"> {count()}</span>
               <span class="row-actions">
                 <Show when={mode() === "animate" && currentAnimation()}>
@@ -472,12 +480,104 @@ function SkinsSection() {
           );
         }}
       </Foldered>
+      <SkinSetsList />
+      <Show when={!activeSkinSet()} fallback={<div class="hint pad">Showing the skins of “{activeSkinSet()!.name}” together. New attachments go into the default skin; click one of its skins to add to that skin.</div>}>
       <Show when={activeSkin()} fallback={<div class="hint pad">Add a skin for each outfit. Attachments you add while it is active go into it.</div>}>
         <div class="hint pad">
           New attachments go into “{activeSkin()!.name}”. Copy a default attachment into it from the Inspector to override it.
         </div>
       </Show>
+      </Show>
     </Section>
+  );
+}
+
+/**
+ * Skin sets: skins shown together. Click a set to show it; while it is shown, its skins can be toggled in or out
+ * below it (a later skin wins where two have the same attachment).
+ */
+function SkinSetsList() {
+  const sets = () => doc().skeleton.skinSets ?? [];
+  const skins = () => doc().skeleton.skins.slice(1);
+  const names = () => [...doc().skeleton.skins.map((k) => k.name), ...sets().map((k) => k.name)];
+  const newSet = async () => {
+    const first = activeSkin() ?? skins()[0];
+    if (!first) return;
+    let i = 1;
+    while (names().includes(`set${i}`)) i++;
+    const name = await askText({
+      title: "New skin set",
+      message: "A skin set shows several skins together (a hat skin with a coat skin…). Games and skin keys set it like a skin.",
+      value: `set${i}`,
+      confirmLabel: "Create",
+      validate: uniqueName(names()),
+    });
+    if (!name) return;
+    const r = apply("addSkinSet", { name, skins: [first.id] }) as { id: string } | undefined;
+    if (r) setActiveSkinId(r.id);
+  };
+  const toggle = (set: { id: string; skins: string[] }, skin: string) => {
+    const has = set.skins.includes(skin);
+    if (has && set.skins.length === 1) return void askConfirm({ title: "Delete this skin set?", message: "It has no other skin. You can undo this.", confirmLabel: "Delete", danger: true }).then((ok) => ok && apply("deleteSkinSet", { skinSet: set.id }));
+    apply("updateSkinSet", { skinSet: set.id, skins: has ? set.skins.filter((x) => x !== skin) : [...set.skins, skin] });
+  };
+  const rename = async (set: { id: string; name: string }) => {
+    const name = await askText({ title: "Rename skin set", value: set.name, confirmLabel: "Rename", validate: uniqueName(names(), set.name) });
+    if (name && name !== set.name) apply("updateSkinSet", { skinSet: set.id, name });
+  };
+  return (
+    <Show when={skins().length}>
+      <div class="tree-subhead">
+        <span>Skin sets</span>
+        <button class="row-btn" title="New skin set: skins shown together" onClick={() => void newSet()}><Icon name="add" /></button>
+      </div>
+      <For each={sets()}>
+        {(set) => {
+          const shown = () => activeSkinId() === set.id;
+          const label = () => (doc(), set.skins.map((id) => skins().find((k) => k.id === id)?.name ?? "?").join(" + "));
+          return (
+            <>
+              <div class="tree-row" classList={{ selected: shown() }} title="Click to show these skins together · double-click to rename" onClick={() => setActiveSkinId(set.id)} onDblClick={() => void rename(set)}>
+                <span class="icon"><Icon name={shown() ? "circleDot" : "circle"} /></span> {(doc(), set.name)}
+                <span class="muted"> {label()}</span>
+                <span class="row-actions">
+                  <Show when={mode() === "animate" && currentAnimation()}>
+                    <button
+                      class="row-btn"
+                      title={`Key: switch to “${set.name}” at the playhead`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const at = Math.floor(time() * 1e4 + 1e-6) / 1e4;
+                        setKeysExtending({ animation: currentAnimation()!.id, target: "skin", keys: [{ time: at, value: set.id, curve: "stepped" }] });
+                      }}
+                    >
+                      <Icon name="key" />
+                    </button>
+                  </Show>
+                  <button class="row-btn" title="Rename" onClick={(e) => { e.stopPropagation(); void rename(set); }}><Icon name="rename" /></button>
+                  <button class="row-btn" title="Delete (its skins stay)" onClick={(e) => { e.stopPropagation(); apply("deleteSkinSet", { skinSet: set.id }); }}><Icon name="trash" /></button>
+                </span>
+              </div>
+              <Show when={shown()}>
+                <div class="skin-set-members">
+                  <For each={skins()}>
+                    {(k) => {
+                      const at = () => (doc(), set.skins.indexOf(k.id));
+                      return (
+                        <button class="chip" classList={{ on: at() >= 0 }} title={at() >= 0 ? `In the set (${at() + 1} of ${set.skins.length}; later skins win). Click to take it out` : "Click to add it to the set (on top)"} onClick={() => toggle(set, k.id)}>
+                          {(doc(), k.name)}
+                          <Show when={at() >= 0}><span class="muted"> {at() + 1}</span></Show>
+                        </button>
+                      );
+                    }}
+                  </For>
+                </div>
+              </Show>
+            </>
+          );
+        }}
+      </For>
+    </Show>
   );
 }
 
@@ -582,6 +682,15 @@ export function Hierarchy() {
         title="Skeleton"
         actions={
           <>
+          <Show when={mode() === "animate"}>
+            <button
+              classList={{ active: keyedOnly() }}
+              title={keyedOnly() ? "Show every bone and slot again" : "Show only the bones and slots this animation keys"}
+              onClick={() => setKeyedOnly(!keyedOnly())}
+            >
+              <Icon name="keyedOnly" />
+            </button>
+          </Show>
           <button classList={{ active: isIsolated() }} title={isIsolated() ? "Show all again (Shift+H)" : "Show only the selected parts and bones (Shift+H)"} onClick={toggleIsolateSelection}>
             <Icon name="isolate" />
           </button>
@@ -634,6 +743,9 @@ export function Hierarchy() {
           <For each={roots().filter((b) => shown(b.id))}>{(b) => <BoneNode bone={b} />}</For>
           <Show when={query() && searchCount() === "no match"}>
             <div class="muted pad">Nothing named “{treeQuery().trim()}”.</div>
+          </Show>
+          <Show when={keyedHits()?.size === 0}>
+            <div class="muted pad">This animation has no keys yet.</div>
           </Show>
         </div>
       </Section>

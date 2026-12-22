@@ -262,6 +262,8 @@ void OpenBoneSprite::_bind_methods() {
   ClassDB::bind_method(D_METHOD("is_loaded"), &OpenBoneSprite::is_loaded);
   ClassDB::bind_method(D_METHOD("play", "name", "loop", "track"), &OpenBoneSprite::play, DEFVAL(true), DEFVAL(0));
   ClassDB::bind_method(D_METHOD("queue", "name", "loop", "track", "delay"), &OpenBoneSprite::queue, DEFVAL(true), DEFVAL(0), DEFVAL(0.0));
+  ClassDB::bind_method(D_METHOD("set_track_additive", "track", "additive"), &OpenBoneSprite::set_track_additive, DEFVAL(true));
+  ClassDB::bind_method(D_METHOD("set_track_alpha", "track", "alpha"), &OpenBoneSprite::set_track_alpha);
   ClassDB::bind_method(D_METHOD("use_state_machine", "name"), &OpenBoneSprite::use_state_machine);
   ClassDB::bind_method(D_METHOD("set_input", "name", "value"), &OpenBoneSprite::set_input);
   ClassDB::bind_method(D_METHOD("fire", "name"), &OpenBoneSprite::fire);
@@ -483,6 +485,25 @@ bool OpenBoneSprite::queue(const String& name, bool loop, int track, double dela
     UtilityFunctions::push_error("OpenBone: ", e.what());
     return false;
   }
+}
+
+static openbone::TrackEntry* track_entry(openbone::Instance* instance, int track) {
+  if (!instance || track < 0 || (size_t)track >= instance->animationState->tracks.size()) return nullptr;
+  return instance->animationState->tracks[(size_t)track].get();
+}
+
+bool OpenBoneSprite::set_track_additive(int track, bool additive) {
+  openbone::TrackEntry* e = track_entry(instance.get(), track);
+  if (!e) return false;
+  e->additive = additive;
+  return true;
+}
+
+bool OpenBoneSprite::set_track_alpha(int track, double alpha) {
+  openbone::TrackEntry* e = track_entry(instance.get(), track);
+  if (!e) return false;
+  e->alpha = alpha;
+  return true;
 }
 
 bool OpenBoneSprite::use_state_machine(const String& name) {

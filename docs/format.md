@@ -33,6 +33,7 @@ in the [runtime specification](runtime-spec.md).
     "bones":  [{ "id", "name", "parent", "length", "x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY", "inherit" }],
     "slots":  [{ "id", "name", "bone", "color", "attachment", "blend" }],          // array order = draw order
     "skins":  [{ "id", "name", "attachments": { "<slotId>": { "<name>": Attachment } }, "bones?": [boneId], "constraints?": [constraintId] }],
+    "skinSets?": [{ "id", "name", "skins": [skinId] }],                            // skins shown together
     // Solved in one list each frame, sorted by "order?" (default: ik, transform, path, physics, each in array order).
     "ik":        [{ "id", "name", "order?", "bones": [parent, child], "target", "mix", "bendPositive", "softness", "stretch", "compress", "uniform"? }],
     "transform": [{ "id", "name", "bones", "target", "mixRotate", "mixTranslate", "mixScale", "mixShear",
@@ -65,7 +66,7 @@ artboard (`width × height`) is y-down pixels with the skeleton origin at `origi
 
 `version` is 1, or 2 when the document uses a feature that runtimes released before it would draw wrongly. A version 2
 document lists those features in `requires`: `inverseClipping`, `vertexColors`, `skinKeys`, `attachmentFades`,
-`drawOrderFolders`, `boundingCircles`, `nestedSkeletons`. The editor, CLI and MCP server work both out when they write
+`drawOrderFolders`, `boundingCircles`, `nestedSkeletons`, `skinSets` (a skin key that switches to a skin set). The editor, CLI and MCP server work both out when they write
 a file. A runtime refuses a file whose `requires` names a feature it doesn't know, with an error that names it, rather
 than drawing part of it; runtimes from before version 2 refuse any version 2 file.
 
@@ -90,6 +91,12 @@ skins that list them:
 - A constraint is skipped when some skin lists it and the current skin does not, or when any of its bones, its target
   bone, its path slot's bone or its physics bone is inactive.
 - The default (first) skin cannot list bones or constraints.
+
+**Skin sets** (`skeleton.skinSets`, optional): named groups of skins shown together, such as a hat skin with a coat
+skin. A game sets one by name like a skin, and a skin key can switch to one (its value is the set's id). A set shows the
+attachments of all its `skins` (a later skin wins where two have an attachment of the same slot and name) over the
+default skin, and the skin bones and skin constraints of every skin in it are active. Skin and skin set names are
+unique together; the default skin can't be in a set. Deleting a skin drops it from sets, and a set left empty is deleted.
 
 ### Constraints
 

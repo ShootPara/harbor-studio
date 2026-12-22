@@ -1,7 +1,7 @@
 import { type AnimationData, type AnimationMarker, animationDuration, descendantIds } from "@openbone/core";
 import { findLoop, guessFeet, lockFeet, smoothKeys } from "@openbone/runtime";
 import { askForm } from "./dialogs.tsx";
-import { activeSkin, apply, doc, store, toast, transaction } from "./state.ts";
+import { apply, doc, shownSkinId, store, toast, transaction } from "./state.ts";
 
 /**
  * Timeline tools: markers, closing a loop, staggering a chain for overlapping motion, and cleaning up captured motion
@@ -153,7 +153,7 @@ export async function cleanUpAsk(animId: string) {
     confirmLabel: "Clean up",
   });
   if (!r) return;
-  const skin = activeSkin()?.id;
+  const skin = shownSkinId();
   const done: string[] = [];
   let failed = false;
   transaction("Clean up motion", () => {

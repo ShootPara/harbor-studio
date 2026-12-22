@@ -65,6 +65,25 @@ final class APITests: XCTestCase {
         XCTAssertNoThrow(try load("nested"))
     }
 
+    func testSkinSets() throws {
+        // outfit = hat + coat, parade = hat + gold (gold's head replaces hat's).
+        let doc = try load("skinSets")
+        XCTAssertEqual(doc.skinSets, ["outfit", "parade"])
+        func heads(_ skin: String) throws -> [Float] {
+            let inst = try OpenBoneInstance(document: doc)
+            try inst.setSkin(skin)
+            inst.advance(0)
+            return inst.drawList().items.filter { $0.slot == "head" }.flatMap(\.vertices)
+        }
+        XCTAssertEqual(try heads("parade"), try heads("gold"))
+        XCTAssertNotEqual(try heads("parade"), try heads("hat"))
+        XCTAssertEqual(try heads("outfit"), try heads("hat"))
+        let inst = try OpenBoneInstance(document: doc)
+        try inst.setSkin("parade")
+        XCTAssertTrue(try inst.saveState().contains("skinset_"))
+        XCTAssertThrowsError(try inst.setSkin("nope"))
+    }
+
     func testNestedSkeletons() throws {
         let inst = try OpenBoneInstance(document: try load("nested"))
         func shown(_ slot: String) -> Bool { inst.drawList().items.contains { $0.slot == slot } }

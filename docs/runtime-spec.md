@@ -61,7 +61,7 @@ fresh instance with `setSkin(name)` called right after construction.
 1. **JSON (`.obone`)**: parse; reject unless `format === "openbone"`; reject `version > 2`; reject when `requires`
    (a list of strings, version 2) names a feature not in the runtime's list (`core/requirements.ts:KNOWN_FEATURES`:
    `inverseClipping`, `vertexColors`, `skinKeys`, `attachmentFades`, `drawOrderFolders`, `boundingCircles`,
-   `nestedSkeletons`). The error names the missing features and says to update the runtime ("…is too old for this
+   `nestedSkeletons`, `skinSets`). The error names the missing features and says to update the runtime ("…is too old for this
    file: it uses X. Update the OpenBone runtime."); never load such a file part-way. Then normalise.
 2. **Binary (`.obonb`)**: layout in [format.md § Binary](format.md#binary-documents-obonb). Decode to the same JSON
    value, then run step 1 on it. A `float32` value (tag 5) is widened and **rounded to 7 significant digits**:
@@ -325,7 +325,7 @@ and the animation name. Audio keys use the same rule (`audio.ts:audioKeysBetween
 ## 6. AnimationState
 
 `animation-state.ts`. Each track holds a `TrackEntry {time = 0, prevTime = −1e-6, speed = 1, alpha = 1, mixingFrom,
-mixTime, mixDuration, mixCurve = "linear", completedLoops = 0}`. `mixingFrom` links to the entry faded from, which
+mixTime, mixDuration, mixCurve = "linear", completedLoops = 0, additive = false}`. `mixingFrom` links to the entry faded from, which
 may itself still be mixing from an older one (a chain, §5.1a); a chain is cut at 8 entries.
 `entry.mixWeight = mixingFrom ? fade weight (§5.1a) of mixTime / (mixDuration ‖ 1) with mixCurve : 1`.
 `AnimationState.defaultMixCurve` (linear) is the curve used when none is passed.
@@ -356,7 +356,19 @@ may itself still be mixing from an older one (a chain, §5.1a); a chain is cut a
 - `apply()`: tracks in index order (higher tracks lerp over lower ones). Chain `[e, e.mixingFrom, …]` (newest first),
   links `{animations: [n.animation], weight: n.mixWeight}`; for i from oldest to newest:
   `applyAnimation(n_i, n_i.localTime, e.alpha, {newer: links[0..i), weight: links[i].weight})` (§5.1a). With one fade:
-  the outgoing animation at full alpha, the incoming one lerped over it at `alpha · mixWeight`.
+  the outgoing animation at full alpha, the incoming one lerped over it at `alpha · mixWeight`. No fade: just
+  `applyAnimation(e.animation, e.localTime, e.alpha)`.
+- **Additive tracks** (`e.additive`, the newest entry's flag decides for its whole chain): the track adds its change
+  from the setup pose to what lower tracks left instead of replacing it, like an additive slider (§7.5):
+  ```
+  inherit = bones any chain entry's animation has an "inherit" bone timeline for
+  save bones' 7 local values and inherit modes; all bones ← setup pose (inherit too)
+  run the chain as above with only the bone timelines of each animation (links too) and alpha 1
+  per bone & property: delta = cur − setup (rotation: wrap(cur − setup)); value = saved + delta·e.alpha
+  inherit: keep the saved mode unless e.alpha ≥ 0.5 and the bone is in `inherit`
+  run the chain again with only the non-bone timelines of each animation (links too) and alpha e.alpha
+  ```
+  `alpha ≤ 0` skips the track. Root motion (§14) records only non-additive entries.
 
 ## 7. Constraints
 
@@ -575,6 +587,13 @@ clock to 0. `getNestedTime(name)` / `setNestedTime(name, t)` read and set a cloc
 ### 8.1 Attachment lookup (`Skeleton.getAttachment`)
 `skin.attachments[slotId][name] ?? skins[0].attachments[slotId][name] ?? null` — `skins[0]` is the default skin
 whatever its name; `null` name ⇒ none. Slots on inactive bones (§3.3) draw nothing whatever this returns.
+
+**Skin sets** (`core/document.ts:findSkin`, `skinSetSkin`): `setSkin(ref)`, skin keys (§5.1, value = a set's id) and
+`restoreState` resolve a ref to a skin first (id or name), then to a skin set (`skeleton.skinSets[]`, id or name). A set
+acts as one combined skin: id and name the set's; `attachments[slot][name]` from its `skins` in order, a later skin's
+replacing an earlier one's of the same slot and name (the default skin still underneath, as above); `bones` and
+`constraints` the union of its skins' lists (§3.3), in first-seen order. Unknown skin ids in `skins` are skipped.
+`saveState` writes the set's id as the skin, like a skin's.
 
 ### 8.2 Quads: region, sequence, text (`attachmentWorldVertices`)
 ```
@@ -1014,7 +1033,7 @@ fired there survive until the next frame's step 6.
 `instance.saveState()` returns plain JSON; `instance.restoreState(state)` puts it back into an instance of the same
 document, in any runtime, and poses the skeleton from it without advancing. Advancing a restored instance gives the
 same samples as the original from that point, except that scripts start again (below). The conformance suite's
-`restore` cases (one per state machine and the first animation of each document) hold a snapshot the reference saved
+`restore` cases (one per state machine, per `tracks` case and for the first animation of each document) hold a snapshot the reference saved
 halfway (`at`); a port restores it into a fresh instance, samples at `at` with no advance, then steps on as in the
 other cases, applying the actions after `at`. `instance.clone()` is `restoreState(saveState())` on a new instance.
 
@@ -1030,7 +1049,7 @@ other cases, applying the actions after `at`. `instance.clone()` is `restoreStat
                 nested?: [{time, animation: id|null}, ...] },     // §7.6, in skeleton.nested order; only if any
   "animationState"?: { defaultMix, defaultMixCurve, tracks: [entry|null], queue: [{track, entry, delay, mix}] },
        entry = {animation: id, loop, time, prevTime, speed, alpha, mixTime, mixDuration, mixCurve, completedLoops,
-                mixingFrom: entry|null}
+                additive?: true (written only when set; absent = false), mixingFrom: entry|null}
   "stateMachine"?: { id, started, elapsed, inputs: {inputId: value}, fired: [inputId],
                      layers: [{id, exited, fades: [{state: id|null, time, prevTime, mixTime, mixDuration, curve}]}],
                      pointer: {x, y, down}, hovered: [listenerId], pressed: [listenerId],

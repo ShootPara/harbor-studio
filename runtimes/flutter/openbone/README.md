@@ -55,6 +55,7 @@ controller.setNumber('speed', 0.8);
 controller.setBool('armed', true);
 controller.fire('jump');
 controller.play('wave', loop: false, track: 1);
+controller.play('breathe', track: 2, additive: true, alpha: 0.6); // adds its pose on top of the tracks below
 controller.events.listen((e) => print('${e.name} ${e.stringValue}'));
 controller.audioCommands.listen((c) => print('${c.type} ${c.sound}')); // the commands the widget plays (or your own engine)
 controller.stateChanges.listen((s) => print('${s.layer}: ${s.from} -> ${s.to}'));
@@ -88,7 +89,10 @@ doc.dispose();
 ```
 
 `OpenBoneDocument` exposes size and origin, animations (name, duration), skins, state machines and their inputs, and
-the textures a renderer needs. `OpenBoneInstance` adds `setSkin`, `setTransform`, `play` / `queue` / `clearTracks`,
+the textures a renderer needs. `OpenBoneInstance` adds `setSkin` (a skin, or a skin set from `doc.skinSets`: its skins shown together, a later
+skin's attachment winning), `setTransform`, `play` (with an optional fade length
+`mix`) / `queue` / `clearTracks`, additive tracks (`setTrackAdditive(track, true)` right after `play`: the track adds
+its bones' change from the setup pose on top of the tracks below; `setTrackAlpha` weights it; runtime spec §6),
 `setBool` / `setNumber` / `setString` / `setInput` / `fire` / `getInput`, `activeStates`, `setText`, `bones`, `slots`,
 `findBone`, `findSlot`, `drawList()`, `bounds` and `boundingBoxes()`. Failures throw `OpenBoneException` with the
 runtime's message.

@@ -306,8 +306,16 @@ std::vector<json> runCase(const std::shared_ptr<const Document>& doc, const json
     out.push_back(rec.sample(*inst, 0));
   }
   const json actions = c.contains("actions") ? c["actions"] : json::array();
+  // kind "tracks" (and its restore case): setAnimation with a linear fade, then the entry's additive flag and alpha.
+  const json tracks = c.contains("tracks") ? c["tracks"] : json::array();
   for (int i = first; i <= steps; i++) {
     const double t = (i - 1) * DT;
+    for (const auto& a : tracks) {
+      if (std::fabs(a["t"].get<double>() - t) > DT / 2) continue;
+      auto e = inst->animationState->setAnimation(a["track"].get<int>(), a["animation"].get<std::string>(), a["loop"].get<bool>(), a["mix"].get<double>(), Curve{});
+      e->additive = a["additive"].get<bool>();
+      if (a.contains("alpha")) e->alpha = a["alpha"].get<double>();
+    }
     for (const auto& a : actions) {
       if (std::fabs(a["t"].get<double>() - t) > DT / 2) continue;
       try {

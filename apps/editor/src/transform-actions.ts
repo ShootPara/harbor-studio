@@ -1,7 +1,7 @@
 import { type Attachment, BONE_PROPERTIES, type BoneProperty, getAttachment, localFromWorld, wrapDeg } from "@openbone/core";
 import { commitBone, keyBoneProperty } from "./edit.ts";
 import { viewportApi } from "./panels/Viewport.tsx";
-import { activeSkin, apply, compensate, mode, ownerSkinArg, store, toast, transaction } from "./state.ts";
+import { apply, compensate, mode, ownerSkinArg, shownSkinId, store, toast, transaction } from "./state.ts";
 
 /**
  * Quick transforms from the context menu: flip, rotate and reset an attachment (image, shape, sequence, mesh, text),
@@ -37,7 +37,7 @@ export function attTransformsFor(att: Attachment | null | undefined): AttTransfo
 }
 
 export function transformAttachment(slotId: string, name: string, op: AttTransform) {
-  const att = getAttachment(store.doc, slotId, name, activeSkin()?.id);
+  const att = getAttachment(store.doc, slotId, name, shownSkinId());
   if (!att) return;
   const set = (props: Record<string, unknown>) => apply("updateAttachment", { slot: slotId, attachment: name, props, ...ownerSkinArg(slotId, name) });
   const turn = op === "rot90" ? -90 : op === "rot-90" ? 90 : op === "rot180" ? 180 : 0; // "rot90" = clockwise on screen

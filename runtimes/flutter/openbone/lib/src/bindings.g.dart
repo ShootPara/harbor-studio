@@ -767,6 +767,36 @@ class OpenBoneBindings {
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ob_document>, int)
       >();
 
+  /// Skin sets (skins shown together as one; ob_instance_set_skin takes a set's name like a skin's).
+  int ob_document_skin_set_count(ffi.Pointer<ob_document> doc) {
+    return _ob_document_skin_set_count(doc);
+  }
+
+  late final _ob_document_skin_set_countPtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function(ffi.Pointer<ob_document>)>>(
+        'ob_document_skin_set_count',
+      );
+  late final _ob_document_skin_set_count = _ob_document_skin_set_countPtr
+      .asFunction<int Function(ffi.Pointer<ob_document>)>();
+
+  ffi.Pointer<ffi.Char> ob_document_skin_set_name(
+    ffi.Pointer<ob_document> doc,
+    int index,
+  ) {
+    return _ob_document_skin_set_name(doc, index);
+  }
+
+  late final _ob_document_skin_set_namePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ob_document>, ffi.Int)
+        >
+      >('ob_document_skin_set_name');
+  late final _ob_document_skin_set_name = _ob_document_skin_set_namePtr
+      .asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ob_document>, int)
+      >();
+
   int ob_document_state_machine_count(ffi.Pointer<ob_document> doc) {
     return _ob_document_state_machine_count(doc);
   }
@@ -1267,6 +1297,40 @@ class OpenBoneBindings {
         int Function(ffi.Pointer<ob_instance>, ffi.Pointer<ffi.Char>, int, int)
       >();
 
+  /// ob_instance_play with the fade length given: `mix` seconds (linear; 0 = cut), or the default (0.2 s) when < 0.
+  int ob_instance_play_mix(
+    ffi.Pointer<ob_instance> inst,
+    ffi.Pointer<ffi.Char> animation,
+    int loop,
+    int track,
+    double mix,
+  ) {
+    return _ob_instance_play_mix(inst, animation, loop, track, mix);
+  }
+
+  late final _ob_instance_play_mixPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ob_instance>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int,
+            ffi.Int,
+            ffi.Double,
+          )
+        >
+      >('ob_instance_play_mix');
+  late final _ob_instance_play_mix = _ob_instance_play_mixPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<ob_instance>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          int,
+          double,
+        )
+      >();
+
   /// Pointer event in skeleton space; processed by the next advance.
   int ob_instance_pointer(
     ffi.Pointer<ob_instance> inst,
@@ -1574,7 +1638,7 @@ class OpenBoneBindings {
         int Function(ffi.Pointer<ob_instance>, ffi.Pointer<ffi.Char>, double)
       >();
 
-  /// Set the skin by name or id; NULL or "" = none (default skin attachments only).
+  /// Set the skin, or a skin set (its skins shown together), by name or id; NULL or "" = none (default skin attachments only).
   int ob_instance_set_skin(
     ffi.Pointer<ob_instance> inst,
     ffi.Pointer<ffi.Char> skin,
@@ -1675,6 +1739,45 @@ class OpenBoneBindings {
           ffi.Pointer<ffi.Char>,
         )
       >();
+
+  /// Make the entry now on `track` additive (non-zero) or not: it adds its bones' change from the setup pose on top of
+  /// the tracks below instead of replacing their pose; other keys blend in by its alpha (docs/runtime-spec.md §6). Call it
+  /// right after ob_instance_play / ob_instance_play_mix. Returns 0 when the track is empty, else 1.
+  int ob_instance_set_track_additive(
+    ffi.Pointer<ob_instance> inst,
+    int track,
+    int additive,
+  ) {
+    return _ob_instance_set_track_additive(inst, track, additive);
+  }
+
+  late final _ob_instance_set_track_additivePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(ffi.Pointer<ob_instance>, ffi.Int, ffi.Int)
+        >
+      >('ob_instance_set_track_additive');
+  late final _ob_instance_set_track_additive =
+      _ob_instance_set_track_additivePtr
+          .asFunction<int Function(ffi.Pointer<ob_instance>, int, int)>();
+
+  /// Set the weight (alpha, 0..1; default 1) of the entry now on `track`. Returns 0 when the track is empty, else 1.
+  int ob_instance_set_track_alpha(
+    ffi.Pointer<ob_instance> inst,
+    int track,
+    double alpha,
+  ) {
+    return _ob_instance_set_track_alpha(inst, track, alpha);
+  }
+
+  late final _ob_instance_set_track_alphaPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(ffi.Pointer<ob_instance>, ffi.Int, ffi.Double)
+        >
+      >('ob_instance_set_track_alpha');
+  late final _ob_instance_set_track_alpha = _ob_instance_set_track_alphaPtr
+      .asFunction<int Function(ffi.Pointer<ob_instance>, int, double)>();
 
   /// Skeleton placement (applied to root bones). Defaults: 0, 0, 1, 1.
   void ob_instance_set_transform(

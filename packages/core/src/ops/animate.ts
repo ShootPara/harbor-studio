@@ -1,6 +1,6 @@
 import { pruneNested } from "../nested.ts";
 import { z } from "zod";
-import { animationDuration, descendantIds, get, getAttachment, newId } from "../document.ts";
+import { animationDuration, descendantIds, find, get, getAttachment, newId } from "../document.ts";
 import { cropKeys, keyKind, sampleKeys, wrapShiftKeys } from "../keys.ts";
 import type { AnimationData, Curve, Key, OpenBoneDocument, Timeline } from "../types.ts";
 import { BONE_PROPERTIES, CONSTRAINT_PROPERTIES, INHERIT_MODES, PARTICLE_PROPERTIES } from "../types.ts";
@@ -133,7 +133,10 @@ function keyValueFor(doc: OpenBoneDocument, tl: Timeline, value: unknown): unkno
     }
     return ids;
   }
-  if (tl.target === "skin" && typeof value === "string") return get.skin(doc, value).id;
+  if (tl.target === "skin" && typeof value === "string") {
+    const set = doc.skeleton.skinSets?.find((s) => s.id === value || s.name === value);
+    return set && !find.skin(doc, value) ? set.id : get.skin(doc, value).id;
+  }
   return value;
 }
 
@@ -351,7 +354,7 @@ defineOp({
     for (const t of ["deform", "sequence", "particles"]) ids[t] = ids.slot;
     const events = new Set(doc.events.map((e) => e.id));
     const sounds = new Set(doc.audio?.sounds.map((x) => x.id) ?? []);
-    const skins = new Set(sk.skins.map((s) => s.id));
+    const skins = new Set([...sk.skins.map((s) => s.id), ...(sk.skinSets ?? []).map((s) => s.id)]);
     const anims = a.animation ? [get.animation(doc, a.animation)] : doc.animations;
     let removed = 0;
     for (const anim of anims) {

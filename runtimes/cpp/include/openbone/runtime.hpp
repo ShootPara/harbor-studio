@@ -554,6 +554,13 @@ class TrackEntry {
   /** How the fade-in weight eases over `mixDuration`: linear or a bezier, like key curves. */
   Curve mixCurve;
   double completedLoops = 0;
+  /**
+   * Add this entry's change from the setup pose on top of the tracks below instead of replacing their pose: bone
+   * x, y, rotation, scale and shear add (times `alpha`); other keys (colours, attachments, constraint values) blend in
+   * by `alpha` as on any track. A fade on the track mixes the additive poses of its entries; this entry's flag decides
+   * for the whole fade. Root motion records only non-additive entries.
+   */
+  bool additive = false;
   /** The eased fade-in weight, 0..1 (1 once the fade is over or when there is none). */
   double mixWeight() const;
   double duration() const { return animation->computedDuration; }

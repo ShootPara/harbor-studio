@@ -59,6 +59,9 @@ class OpenBoneDocument implements Finalizable {
   late final double width, height, originX, originY;
   late final List<OpenBoneAnimationInfo> animations;
   late final List<String> skins;
+
+  /// Skin set names: `setSkin` takes one like a skin and shows its skins together (a later skin's attachment wins).
+  late final List<String> skinSets;
   late final List<OpenBoneStateMachineInfo> stateMachines;
 
   /// Atlas pages first, then images.
@@ -158,6 +161,7 @@ class OpenBoneDocument implements Finalizable {
           OpenBoneAnimationInfo(b.ob_document_animation_name(_ptr, i).dart, b.ob_document_animation_duration(_ptr, i)),
       ];
       skins = [for (var i = 0; i < b.ob_document_skin_count(_ptr); i++) b.ob_document_skin_name(_ptr, i).dart];
+      skinSets = [for (var i = 0; i < b.ob_document_skin_set_count(_ptr); i++) b.ob_document_skin_set_name(_ptr, i).dart];
 
       final name = arena<Pointer<Char>>();
       final value = arena<ob_value>();

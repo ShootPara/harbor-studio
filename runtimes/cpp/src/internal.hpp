@@ -4,7 +4,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "openbone/runtime.hpp"
@@ -14,6 +16,17 @@ namespace openbone {
 constexpr double PI = 3.14159265358979323846;
 constexpr double DEG = PI / 180;
 constexpr double RAD = 180 / PI;
+
+// ---------- Additive poses (animation.cpp) ----------
+/**
+ * Add a pose on top of the current one: `poseBones` poses the bones from the setup pose, and each bone's change from
+ * the setup pose (x, y, rotation the short way, scale, shear) times `mix` is added to the pose that was there before.
+ * Inherit modes aren't added: a bone keeps the mode underneath unless `keysInherit` has it and `mix` is at least 0.5.
+ * Used by additive animation tracks and additive sliders.
+ */
+void applyAdditive(Skeleton& sk, double mix, const std::function<void()>& poseBones, const std::unordered_set<Id>* keysInherit);
+/** Ids of the bones an animation keys the inherit mode of. */
+std::unordered_set<Id> inheritKeyed(const AnimationData& anim);
 
 // ---------- JS number semantics (jsnum.cpp) ----------
 /** `String(n)` for a JS number (shortest round-trip form). */

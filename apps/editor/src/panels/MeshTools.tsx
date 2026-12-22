@@ -1,7 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
 import { setupVertices } from "../mesh-edit.ts";
 import { type GradientDirection, bindSelected, colorVertices, editableMeshes, gradientVertices, pruneSelected, selectedMeshes, selectedRegions, smoothSelected, traceSelected } from "../multi-mesh.ts";
-import { doc, meshSel, tool } from "../state.ts";
+import { autoReach, doc, meshSel, setAutoReach, tool } from "../state.ts";
 import { ColorField, Section } from "./fields.tsx";
 
 /**
@@ -52,6 +52,26 @@ export function VertexColorTools() {
 }
 
 /** Actions for several selected parts at once: trace their images, bind, smooth and prune their meshes, colour them. */
+/** Auto weights reach: bones farther than this from a vertex don't weight it (0 or empty = no limit). */
+export function AutoReachField() {
+  return (
+    <label class="field" title="Auto weights: bones farther than this (skeleton units) from a vertex don't weight it; its nearest bone always does. Empty = no limit">
+      <span>Reach</span>
+      <input
+        type="number"
+        min="0"
+        step="5"
+        placeholder="no limit"
+        value={autoReach() || ""}
+        onChange={(e) => {
+          const v = Number(e.currentTarget.value);
+          setAutoReach(Number.isFinite(v) && v > 0 ? v : 0);
+        }}
+      />
+    </label>
+  );
+}
+
 export function MultiMeshTools() {
   const [bones, setBones] = createSignal<string[]>([]);
   const meshes = () => (doc(), selectedMeshes());
@@ -78,6 +98,7 @@ export function MultiMeshTools() {
           <button disabled={!bones().length} title="Weight every selected mesh to its nearest chosen bones" onClick={() => bindSelected(bones())}>
             Auto weights ({plural(editable().length, "mesh")})
           </button>
+          <AutoReachField />
           <div class="row">
             <button disabled={!weighted()} title="Blend each vertex's weights toward its neighbours', on every selected bound mesh" onClick={() => smoothSelected()}>
               Smooth weights

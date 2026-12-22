@@ -18,7 +18,7 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    says where the result sat in the input picture, so a layer cut from a full scene can be placed exactly where it was.
    Attachments are positioned in the slot BONE's local frame (x along the bone).
    Draw order = slot order (first is back). Use update_slot {index} to reorder.
-4. Deformation: add_mesh {cols, rows} (or trace_mesh on a region) then auto_weights {bones:[...]} so the mesh bends with bones.
+4. Deformation: add_mesh {cols, rows} (or trace_mesh on a region) then auto_weights {bones:[...], maxDistance?} so the mesh bends with bones (maxDistance: bones farther than that from a vertex leave it alone).
    trace_mesh on a mesh re-traces it in place and rebinds the same bones (tolerance 1–2 for detailed edges such as feet).
    set_weights_in_area {slot, attachment, area:{yMax:...} | polygon, influences, blend} pins every vertex in an area
    to bones (e.g. everything below the knees to the legs bone) without listing vertex indices.
@@ -80,6 +80,8 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    default attachment under the same name. rename_skin, duplicate_skin, delete_skin manage them; render_frame {skin} previews one.
    Skin bones/constraints: add_to_skin {skin, bones?, constraints?} makes them skin-only (active only while a skin listing
    them is set; inactive bones and their children aren't posed and their slots aren't drawn); remove_from_skin undoes it.
+   Skin sets: add_skin_set {name, skins:[...]} shows several skins together (later skins win on the same attachment);
+   set it by name like a skin (render_frame {skin}, set_keys target:"skin"); update_skin_set / delete_skin_set.
 10. Audio: import_audio {path} (or add_audio {name, src:data:/path, duration}) creates an asset and a same-named sound on the
    sfx bus. Play it with add_audio_key {animation, sound, time, volume?, rate?, loop?}, set_event_sound {event, sound} (plays
    whenever the event fires), set_state_sound {stateMachine, state, sound, on:"enter"|"exit", action:"play"|"stop"} or a

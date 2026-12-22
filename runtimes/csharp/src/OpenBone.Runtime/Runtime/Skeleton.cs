@@ -185,13 +185,11 @@ namespace OpenBone
         public Bone BoneById(string id) => id != null && _boneById.TryGetValue(id, out var b) ? b : null;
         public Slot SlotById(string id) => id != null && _slotById.TryGetValue(id, out var s) ? s : null;
 
-        /// <summary>Set the skin by id, then name (unknown or null ⇒ none) and recompute active bones/constraints.</summary>
+        /// <summary>Set the skin or skin set by id or name (unknown or null ⇒ none) and recompute active bones/constraints.</summary>
         public void SetSkin(string idOrName)
         {
-            SkinData skin = null;
-            if (!string.IsNullOrEmpty(idOrName))
-                foreach (var s in Doc.Skeleton.Skins)
-                    if (s.Id == idOrName || s.Name == idOrName) { skin = s; break; }
+            // A skin, or a skin set (its skins shown together as one combined skin).
+            SkinData skin = Doc.FindSkin(idOrName);
             _keyedSkin = false;
             if (skin == Skin && _activeComputed && _activeFor == skin) return;
             Skin = skin;
@@ -211,9 +209,7 @@ namespace OpenBone
                 _keyedSkin = true;
             }
             SkinData skin = _skinBeforeKeys;
-            if (id != null)
-                foreach (var s in Doc.Skeleton.Skins)
-                    if (s.Id == id) { skin = s; break; }
+            if (id != null) skin = Doc.FindSkin(id) ?? skin;
             if (skin != Skin)
             {
                 Skin = skin;
@@ -574,7 +570,6 @@ namespace OpenBone
 
         // ---------------- Sliders ----------------
 
-        static readonly string[] BoneProps = { "x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY" };
 
         void ApplySliders()
         {
@@ -602,33 +597,10 @@ namespace OpenBone
                     Animations.Apply(this, anim, anim.Timelines, t, sl.Mix);
                     continue;
                 }
-                var before = new double[Bones.Count][];
-                var inherits = new string[Bones.Count];
-                for (int i = 0; i < Bones.Count; i++)
-                {
-                    var b = Bones[i];
-                    before[i] = new[] { b.X, b.Y, b.Rotation, b.ScaleX, b.ScaleY, b.ShearX, b.ShearY };
-                    inherits[i] = b.Inherit;
-                }
-                foreach (var b in Bones) b.SetToSetupPose();
-                var boneTls = anim.Timelines.FindAll(tl => tl.Target == "bone");
-                Animations.Apply(this, anim, boneTls, t, 1);
-                for (int i = 0; i < Bones.Count; i++)
-                {
-                    var b = Bones[i];
-                    for (int k = 0; k < BoneProps.Length; k++)
-                    {
-                        string p = BoneProps[k];
-                        double cur = b.Get(p).Value, setup = Bone.DataProp(b.Data, p);
-                        double delta = p == "rotation" ? MathUtil.WrapDeg(cur - setup) : cur - setup;
-                        b.Set(p, before[i][k] + delta * sl.Mix);
-                    }
-                }
-                var keysInherit = new HashSet<string>();
-                foreach (var tl in anim.Timelines) if (tl.Target == "bone" && tl.Property == "inherit" && tl.Id != null) keysInherit.Add(tl.Id);
-                for (int i = 0; i < Bones.Count; i++)
-                    if (sl.Mix < 0.5 || !keysInherit.Contains(Bones[i].Data.Id)) Bones[i].Inherit = inherits[i];
-                var other = anim.Timelines.FindAll(tl => tl.Target != "bone");
+                // Additive: bone keys add their change from the setup pose on top of the current pose; everything else
+                // (colours, constraint values…) mixes in by `mix`.
+                var (boneTls, other) = Animations.SplitBoneTimelines(anim);
+                Animations.ApplyAdditive(this, sl.Mix, () => Animations.Apply(this, anim, boneTls, t, 1), Animations.InheritKeyed(anim));
                 if (other.Count > 0) Animations.Apply(this, anim, other, t, sl.Mix);
             }
             AnimationTime = savedTime;

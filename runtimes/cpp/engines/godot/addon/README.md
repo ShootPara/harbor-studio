@@ -37,7 +37,8 @@ func _ready() -> void:
 You can also add an **OpenBoneSprite** node in the scene tree and set *Document*, *Animation* or *State Machine* in the
 Inspector.
 
-Main API: `load(path)`, `play(name, loop, track)`, `queue(...)`, `use_state_machine(name)`, `set_input(name, value)`,
+Main API: `load(path)`, `play(name, loop, track)`, `queue(...)`, `set_track_additive(track, true)` (right after `play`:
+the track adds its pose on top of the tracks below, e.g. breathing over a walk) and `set_track_alpha(track, alpha)`, `use_state_machine(name)`, `set_input(name, value)`,
 `fire(name)`, `get_active_state(layer)`, `get_bone_transform(bone)`, `set_text(slot, text)`,
 `get_text_font(families, weight)` (the `Font` a text with that font list draws with), `advance(delta)`; properties
 `document`, `animation`, `state_machine`, `skin`, `looping`, `playing`, `speed`, `scripts_enabled`, `handle_input`,

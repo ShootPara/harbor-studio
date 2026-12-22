@@ -229,6 +229,7 @@ class Conformance {
 			var si = 0;
 			compare(file + " " + name, mid * DT, inst, rec, samples[si++], queries);
 			for (i in mid + 1...steps + 1) {
+				runTracks(inst, c, (i - 1) * DT);
 				runActions(inst, machine, actions, (i - 1) * DT);
 				inst.advance(DT);
 				if (i % SAMPLE_EVERY == 0)
@@ -257,6 +258,7 @@ class Conformance {
 		inst.advance(0);
 		compare(file + " " + name, 0, inst, rec, samples[si++], queries);
 		for (i in 1...steps + 1) {
+			runTracks(inst, c, (i - 1) * DT);
 			runActions(inst, machine, actions, (i - 1) * DT);
 			inst.advance(DT);
 			if (i % SAMPLE_EVERY == 0)
@@ -267,6 +269,21 @@ class Conformance {
 			throw file + " " + name + ": produced " + si + " samples, expected " + samples.length;
 		if (errors.errors.length > 0)
 			throw file + " " + name + ": script errors " + errors.errors;
+	}
+
+	/** kind "tracks" (and its restore case): the track changes due at time t, setAnimation with a linear fade, then the entry's additive flag and alpha. */
+	static function runTracks(inst:OpenBoneInstance, c:JObject, t:Float):Void {
+		if (c.get("tracks") == null)
+			return;
+		for (d in (c.get("tracks") : Array<Dynamic>)) {
+			var a:JObject = d;
+			if (Math.abs((a.get("t") : Float) - t) > DT / 2)
+				continue;
+			var e = inst.animationState.setAnimation(Std.int(a.get("track")), a.get("animation"), a.get("loop"), a.get("mix"), Curve.LINEAR);
+			e.additive = a.get("additive");
+			if (a.get("alpha") != null)
+				e.alpha = a.get("alpha");
+		}
 	}
 
 	/** Apply the actions due at time t (within dt/2). */

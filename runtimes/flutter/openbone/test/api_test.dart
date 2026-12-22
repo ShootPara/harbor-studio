@@ -102,6 +102,28 @@ void main() {
     expect(() => doc.createInstance().setSkin('nope'), throwsA(isA<OpenBoneException>()));
   });
 
+  test('skin sets: listed, set by name, a later skin wins', () {
+    // outfit = hat + coat, parade = hat + gold (gold's head replaces hat's).
+    final d = OpenBoneDocument.file('$repoRoot/conformance/fixtures/skinSets.obone');
+    expect(d.skinSets, ['outfit', 'parade']);
+    List<double> heads(String skin) {
+      final inst = d.createInstance(scripts: false)..setSkin(skin);
+      inst.advance(0);
+      final out = [for (final it in inst.drawList().items) if (it.slot == 'head') ...it.vertices.map((v) => v.toDouble())];
+      inst.dispose();
+      return out;
+    }
+
+    expect(heads('parade'), heads('gold'));
+    expect(heads('parade'), isNot(heads('hat')));
+    expect(heads('outfit'), heads('hat'));
+    final inst = d.createInstance(scripts: false)..setSkin('parade');
+    expect(inst.saveState(), contains('skinset_'));
+    expect(() => inst.setSkin('nope'), throwsA(isA<OpenBoneException>()));
+    inst.dispose();
+    d.dispose();
+  });
+
   test('version check names the missing features', () {
     String? message(String json) {
       try {
@@ -197,6 +219,76 @@ void main() {
     for (final d in [smooth, pixel, own]) {
       d.dispose();
     }
+  });
+
+  group('additive tracks', () {
+    // layers: walk keys hip x, torso and arm rotation; breathe keys torso rotation and scaleY, arm rotation and the
+    // chest colour.
+    late OpenBoneDocument layers;
+    setUp(() => layers = OpenBoneDocument.file('$repoRoot/conformance/fixtures/layers.obone'));
+    tearDown(() => layers.dispose());
+    List<double> world(OpenBoneInstance inst) => [for (final b in inst.bones) ...[b.a, b.b, b.c, b.d, b.x, b.y]];
+    OpenBoneInstance run(double t, void Function(OpenBoneInstance) setup) {
+      final inst = layers.createInstance(scripts: false);
+      setup(inst);
+      inst.advance(0);
+      inst.advance(t);
+      return inst;
+    }
+
+    void close(List<double> a, List<double> b) {
+      expect(a.length, b.length);
+      for (var i = 0; i < a.length; i++) {
+        expect(a[i], closeTo(b[i], 1e-6), reason: 'value $i');
+      }
+    }
+
+    test('over nothing it poses like the animation alone', () {
+      final additive = run(0.3, (i) => i
+        ..play('breathe', mix: 0)
+        ..setTrackAdditive(0, true));
+      final alone = run(0.3, (i) => i.play('breathe', mix: 0));
+      close(world(additive), world(alone));
+      additive.dispose();
+      alone.dispose();
+    });
+
+    test('adds on top of the track below; alpha 0 adds nothing', () {
+      final walk = run(0.4, (i) => i.play('walk', mix: 0));
+      OpenBoneInstance layered(bool additive, double alpha) => run(0.4, (i) => i
+        ..play('walk', mix: 0)
+        ..play('breathe', track: 1, mix: 0)
+        ..setTrackAdditive(1, additive)
+        ..setTrackAlpha(1, alpha));
+      final replaced = layered(false, 1);
+      final added = layered(true, 1);
+      final none = layered(true, 0);
+      expect(world(added), isNot(world(replaced)));
+      expect(world(added), isNot(world(walk)));
+      close(world(none), world(walk));
+      for (final x in [walk, replaced, added, none]) {
+        x.dispose();
+      }
+    });
+
+    test('kept by the playback state; an empty track throws', () {
+      final a = run(0.7, (i) => i
+        ..play('walk', mix: 0)
+        ..play('breathe', track: 1, mix: 0)
+        ..setTrackAdditive(1, true));
+      final saved = a.saveState();
+      expect(saved, contains('"additive":true'));
+      final b = layers.createInstance(scripts: false)..restoreState(saved);
+      for (var i = 0; i < 30; i++) {
+        a.advance(1 / 60);
+        b.advance(1 / 60);
+      }
+      expect(world(b), world(a));
+      expect(() => b.setTrackAdditive(5, true), throwsA(isA<OpenBoneException>()));
+      expect(() => b.setTrackAlpha(5, 0.5), throwsA(isA<OpenBoneException>()));
+      a.dispose();
+      b.dispose();
+    });
   });
 
   group('playback state', () {

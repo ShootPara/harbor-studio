@@ -1,7 +1,7 @@
 import { type Attachment, attachmentOwner, getAttachment } from "@openbone/core";
 import type { MeshTarget } from "./mesh-edit.ts";
 import { traceRegions } from "./mesh-trace.ts";
-import { activeSkin, apply, doc, selectedSlotIds, selection, store, toast, transaction } from "./state.ts";
+import { apply, autoReach, doc, selectedSlotIds, selection, shownSkinId, store, toast, transaction } from "./state.ts";
 
 /**
  * Several meshes at once: the attachments shown by every selected part, and the mesh actions (trace, bind, smooth,
@@ -23,7 +23,7 @@ export interface SelectedPart<A extends Attachment = Attachment> {
 export function selectedParts(): SelectedPart[] {
   const d = doc();
   const sel = selection();
-  const skin = activeSkin()?.id;
+  const skin = shownSkinId();
   const out: SelectedPart[] = [];
   const primary = sel?.kind === "slot" ? sel.id : null;
   const ids = selectedSlotIds();
@@ -62,7 +62,7 @@ function weightOp(op: string, extra: Record<string, unknown>, needWeights: boole
   if (r !== undefined) toast(`${list.length} mesh${list.length > 1 ? "es" : ""}: ${r?.vertices ?? 0} vertices changed`, "info");
 }
 
-export const bindSelected = (bones: string[], maxInfluences = 2) => weightOp("autoWeights", { bones, maxInfluences }, false);
+export const bindSelected = (bones: string[], maxInfluences = 2) => weightOp("autoWeights", { bones, maxInfluences, ...(autoReach() > 0 ? { maxDistance: autoReach() } : {}) }, false);
 export const smoothSelected = (strength = 0.5) => weightOp("smoothWeights", { strength }, true);
 export const pruneSelected = (threshold = 0.05, maxInfluences = 4) => weightOp("pruneWeights", { threshold, maxInfluences }, true);
 

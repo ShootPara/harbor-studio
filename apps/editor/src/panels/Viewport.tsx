@@ -18,6 +18,7 @@ import { playCommand, previewAudioStep, stopPreviewAudio } from "../audio.ts";
 import { commitBone, commitAttachmentMove } from "../edit.ts";
 import { currentDeform, deformInPose, keyDeform, nudgeDeform, posedVertices } from "../ffd.ts";
 import { NumberField } from "./fields.tsx";
+import { AutoReachField } from "./MeshTools.tsx";
 import { blendColor, boneColor, css, drawPie, fillGradientTriangle, heatRgb, setWeightView, weightView } from "../weight-view.ts";
 import { type PartOp, type PartState, dragAmount, partOrigin, partProps, scalable } from "../part-transform.ts";
 import { askForm } from "../dialogs.tsx";
@@ -44,6 +45,8 @@ import {
   moveVertices,
   nudgeSelected,
   paintDab,
+  falloff,
+  BRUSH_SHAPES,
   setupVertices,
   weightTable,
   autoWeightsFor,
@@ -101,6 +104,13 @@ import {
   setBrushStrength,
   brushMode,
   setBrushMode,
+  brushShape,
+  setBrushShape,
+  softStrength,
+  setSoftStrength,
+  softShape,
+  setSoftShape,
+  type BrushShape,
   weightMode,
   setWeightMode,
   softSelect,
@@ -1469,7 +1479,7 @@ export function Viewport() {
         let d = Infinity;
         for (const j of sel) d = Math.min(d, Math.hypot(sv[i * 2] - sv[j * 2], sv[i * 2 + 1] - sv[j * 2 + 1]));
         if (d >= R) continue;
-        const f = (1 - (d / R) ** 2) ** 2;
+        const f = softStrength() * falloff(softShape(), d / R);
         ctx.beginPath();
         ctx.arc(wv[i * 2], wv[i * 2 + 1], sz * 2.4, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(255, 150, 60, ${0.15 + 0.6 * f})`;
@@ -1558,7 +1568,7 @@ export function Viewport() {
                 if (sel.includes(i)) continue;
                 let d = Infinity;
                 for (const j of sel) d = Math.min(d, Math.hypot(world[i * 2] - world[j * 2], world[i * 2 + 1] - world[j * 2 + 1]));
-                if (d < R) soft.set(i, { base: [world[i * 2], world[i * 2 + 1]], f: (1 - (d / R) ** 2) ** 2 });
+                if (d < R) soft.set(i, { base: [world[i * 2], world[i * 2 + 1]], f: softStrength() * falloff(softShape(), d / R) });
               }
             }
             const ffd = mode() === "animate" && sk ? { base: currentDeform(sk, target), offsets: null } : undefined;
@@ -1622,10 +1632,10 @@ export function Viewport() {
           const bone = weightBone();
           if (!bone) return void toast("Pick a bone to paint in the weights panel", "error");
           const table = weightTable(target);
-          const changed = new Set(paintDab(table, world, x, y, r, brushStrength(), bone, brushMode()));
+          const changed = new Set(paintDab(table, world, x, y, r, brushStrength(), bone, brushMode(), brushShape()));
           const painted = others.map((o) => {
             const tb = weightTable(o.t);
-            return { t: o.t, table: tb, world: o.world, changed: new Set(paintDab(tb, o.world, x, y, r, brushStrength(), bone, brushMode())) };
+            return { t: o.t, table: tb, world: o.world, changed: new Set(paintDab(tb, o.world, x, y, r, brushStrength(), bone, brushMode(), brushShape())) };
           });
           drag = { kind: "paint", t: target, table, world, changed, others: painted, last: [x, y], carry: 0 };
           return;
@@ -2275,8 +2285,8 @@ export function Viewport() {
         const f = s2 / dist;
         const px = lx + (x - lx) * f;
         const py = ly + (y - ly) * f;
-        for (const v of paintDab(drag.table, drag.world, px, py, r, brushStrength() * 0.25, weightBone()!, brushMode())) drag.changed.add(v);
-        for (const o of drag.others) for (const v of paintDab(o.table, o.world, px, py, r, brushStrength() * 0.25, weightBone()!, brushMode())) o.changed.add(v);
+        for (const v of paintDab(drag.table, drag.world, px, py, r, brushStrength() * 0.25, weightBone()!, brushMode(), brushShape())) drag.changed.add(v);
+        for (const o of drag.others) for (const v of paintDab(o.table, o.world, px, py, r, brushStrength() * 0.25, weightBone()!, brushMode(), brushShape())) o.changed.add(v);
         s2 += spacing;
       }
       drag.carry = spacing - (s2 - dist);
@@ -2961,6 +2971,7 @@ function WeightTools() {
           Swap…
         </button>
       </div>
+      <AutoReachField />
     </>
   );
 }
@@ -3056,6 +3067,12 @@ function MeshPanel() {
                   <input type="range" min="10" max="300" value={softRadius()} onInput={(e) => setSoftRadius(Number(e.currentTarget.value))} />
                   <span class="num">{softRadius()}px</span>
                 </label>
+                <label class="field" title="How far the pulled vertices follow the dragged ones">
+                  <span>Strength</span>
+                  <input type="range" min="0.05" max="1" step="0.05" value={softStrength()} onInput={(e) => setSoftStrength(Number(e.currentTarget.value))} />
+                  <span class="num">{Math.round(softStrength() * 100)}%</span>
+                </label>
+                <ShapeField value={softShape()} onChange={setSoftShape} title="How the pull fades from the selection to the edge of the soft area" />
               </Show>
               <Show when={mode() !== "animate"}>
                 <div class="btn-row">
@@ -3124,6 +3141,7 @@ function MeshPanel() {
                 <input type="range" min="0.05" max="1" step="0.05" value={brushStrength()} onInput={(e) => setBrushStrength(Number(e.currentTarget.value))} />
                 <span class="num">{Math.round(brushStrength() * 100)}%</span>
               </label>
+              <ShapeField value={brushShape()} onChange={setBrushShape} title="How the brush fades from its centre to its edge" />
               <div class="weight-legend">
                 <span>0</span>
                 <div class="ramp" />
@@ -3174,6 +3192,26 @@ function pointIn(x: number, y: number, poly: ArrayLike<number>) {
 }
 
 /** Replace the mesh with a grid, ellipse or strip over its image. */
+/** A falloff shape picker with a small preview of the curve. */
+function ShapeField(p: { value: BrushShape; onChange: (v: BrushShape) => void; title: string }) {
+  const path = () => {
+    const pts: string[] = [];
+    for (let i = 0; i <= 20; i++) pts.push(`${i === 0 ? "M" : "L"}${(i / 20) * 40},${14 - falloff(p.value, i / 20) * 12}`);
+    return pts.join(" ");
+  };
+  return (
+    <label class="field" title={p.title}>
+      <span>Shape</span>
+      <select value={p.value} onChange={(e) => p.onChange(e.currentTarget.value as BrushShape)}>
+        <For each={BRUSH_SHAPES}>{(o) => <option value={o.value} selected={o.value === p.value}>{o.label}</option>}</For>
+      </select>
+      <svg width="40" height="16" class="shape-preview" aria-hidden="true">
+        <path d={path()} fill="none" stroke="currentColor" stroke-width="1.5" />
+      </svg>
+    </label>
+  );
+}
+
 function MeshShapeRow(p: { t: MeshTarget }) {
   const [shape, setShape] = createSignal<MeshShape>("grid");
   const [a, setA] = createSignal(4);

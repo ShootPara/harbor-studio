@@ -133,7 +133,6 @@ class Skeleton {
 	public static final REGION_UVS:Array<Float> = [0, 0, 1, 0, 1, 1, 0, 1];
 	public static final REGION_INDICES:Array<Int> = [0, 1, 2, 0, 2, 3];
 	static inline final MAX_PHYSICS_STEPS = 8;
-	static final PROPS = ["x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"];
 
 	public final doc:OpenBoneDocument;
 	public final bones:Array<Bone> = [];
@@ -323,15 +322,12 @@ class Skeleton {
 		return slotMap.get(id);
 	}
 
-	/** Set the skin by id or name (null or unknown = none) and recompute skin bones / constraints. */
+	/**
+	 * Set the skin, or a skin set (its skins shown together as one combined skin), by id or name (null or unknown = none)
+	 * and recompute skin bones / constraints.
+	 */
 	public function setSkin(ref:String):Void {
-		var found:SkinData = null;
-		if (ref != null && ref.length > 0)
-			for (s in doc.skeleton.skins)
-				if (s.id == ref || s.name == ref) {
-					found = s;
-					break;
-				}
+		var found = doc.findSkin(ref);
 		keyedSkin = false;
 		if (found == skin && activeComputed && activeFor == found)
 			return;
@@ -351,12 +347,11 @@ class Skeleton {
 			keyedSkin = true;
 		}
 		var found = skinBeforeKeys;
-		if (id != null)
-			for (s in doc.skeleton.skins)
-				if (s.id == id) {
-					found = s;
-					break;
-				}
+		if (id != null) {
+			var s = doc.findSkin(id);
+			if (s != null)
+				found = s;
+		}
 		if (found != skin) {
 			skin = found;
 			updateActive();
@@ -431,16 +426,7 @@ class Skeleton {
 
 	/** Put back a snapshot from `saveState` (of a skeleton of the same document). Pose it again before drawing. */
 	public function restoreState(st:JObject):Void {
-		var skinOf = (v:Dynamic) -> {
-			var found:SkinData = null;
-			if (Std.isOfType(v, String))
-				for (k in doc.skeleton.skins)
-					if (k.id == v) {
-						found = k;
-						break;
-					}
-			return found;
-		};
+		var skinOf = (v:Dynamic) -> Std.isOfType(v, String) ? doc.findSkin(v) : null;
 		x = PlaybackState.getNum(st, "x");
 		y = PlaybackState.getNum(st, "y");
 		scaleX = PlaybackState.getNum(st, "scaleX", 1);
@@ -998,40 +984,12 @@ class Skeleton {
 				Animations.apply(this, anim, t, sl.mix);
 				continue;
 			}
-			var before:Array<Array<Float>> = [];
-			var inherits:Array<Inherit> = [];
-			for (i in 0...bones.length) {
-				before.push([for (k in 0...7) bones[i].get(PROPS[k])]);
-				inherits.push(bones[i].inherit);
-			}
-			for (b in bones)
-				b.setToSetupPose();
-			var boneTl:Array<Timeline> = [], other:Array<Timeline> = [];
-			var keysInherit = new Map<String, Bool>();
-			for (tl in anim.timelines) {
-				if (tl.target == "bone") {
-					boneTl.push(tl);
-					if (tl.property == "inherit")
-						keysInherit.set(tl.id, true);
-				} else
-					other.push(tl);
-			}
-			Animations.applyTimelines(this, anim, boneTl, t, 1);
-			for (i in 0...bones.length) {
-				var b = bones[i];
-				for (k in 0...7) {
-					var p = PROPS[k];
-					var delta = p == "rotation" ? MathUtil.wrapDeg(b.get(p) - b.data.get(p)) : b.get(p) - b.data.get(p);
-					b.set(p, before[i][k] + delta * sl.mix);
-				}
-			}
-			for (i in 0...bones.length) {
-				var b = bones[i];
-				if (sl.mix < 0.5 || !keysInherit.exists(b.data.id))
-					b.inherit = inherits[i];
-			}
-			if (other.length > 0)
-				Animations.applyTimelines(this, anim, other, t, sl.mix);
+			// Additive: bone keys add their change from the setup pose on top of the current pose; everything else
+			// (colours, constraint values…) mixes in by `mix`.
+			var parts = Animations.splitBoneTimelines(anim);
+			Animations.applyAdditive(this, sl.mix, () -> Animations.applyTimelines(this, anim, parts.bones, t, 1), Animations.inheritKeyed(anim));
+			if (parts.others.length > 0)
+				Animations.applyTimelines(this, anim, parts.others, t, sl.mix);
 		}
 		animationTime = savedTime;
 	}

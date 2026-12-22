@@ -152,6 +152,74 @@ class OpenBoneDocument {
 		return atlas == null ? [] : [for (p in atlas.pages) if (p.skin == null || want.exists(p.skin)) p];
 	}
 
+	/** A skin by id or name, else a skin set (as one combined skin, see `skinSetSkin`) by id or name; null if neither. */
+	public function findSkin(ref:String):SkinData {
+		if (ref == null || ref.length == 0)
+			return null;
+		for (k in skeleton.skins)
+			if (k.id == ref || k.name == ref)
+				return k;
+		for (set in skeleton.skinSets)
+			if (set.id == ref || set.name == ref)
+				return skinSetSkin(set);
+		return null;
+	}
+
+	/**
+	 * A skin set as one skin: the attachments of its skins in order (a later skin wins on the same slot and name), the
+	 * union of their skin bones and skin constraints, and the set's id and name. Unknown skin ids are skipped. Cached
+	 * while the set's skins are the same.
+	 */
+	public function skinSetSkin(set:SkinSetData):SkinData {
+		var skins:Array<SkinData> = [];
+		for (id in set.skins)
+			for (k in skeleton.skins)
+				if (k.id == id) {
+					skins.push(k);
+					break;
+				}
+		var from = set.combinedFrom;
+		if (from != null && from.length == skins.length) {
+			var same = true;
+			for (i in 0...skins.length)
+				if (from[i] != skins[i])
+					same = false;
+			if (same)
+				return set.combined;
+		}
+		var skin = new SkinData();
+		skin.id = set.id;
+		skin.name = set.name;
+		var bones:Array<String> = [], constraints:Array<String> = [];
+		for (m in skins) {
+			for (slot in m.attachments.keys) {
+				var out = skin.attachments.get(slot);
+				if (out == null) {
+					out = new OrderedMap<Attachment>();
+					skin.attachments.set(slot, out);
+				}
+				var atts = m.attachments.get(slot);
+				for (name in atts.keys)
+					out.set(name, atts.get(name));
+			}
+			if (m.bones != null)
+				for (b in m.bones)
+					if (bones.indexOf(b) < 0)
+						bones.push(b);
+			if (m.constraints != null)
+				for (c in m.constraints)
+					if (constraints.indexOf(c) < 0)
+						constraints.push(c);
+		}
+		if (bones.length > 0)
+			skin.bones = bones;
+		if (constraints.length > 0)
+			skin.constraints = constraints;
+		set.combined = skin;
+		set.combinedFrom = skins;
+		return skin;
+	}
+
 	/** The default skin (the first one, whatever its name). */
 	public function defaultSkin():SkinData {
 		return skeleton.skins.length == 0 ? null : skeleton.skins[0];
@@ -359,10 +427,31 @@ enum abstract Inherit(Int) {
 	}
 }
 
+/** Skins shown together as one (runtime spec §8.1 "Skin sets"): a later skin's attachment wins on the same slot and name. */
+class SkinSetData {
+	public var id:String;
+	public var name:String;
+
+	/** Skin ids, in order. */
+	public var skins:Array<String> = [];
+
+	/** The combined skin `OpenBoneDocument.skinSetSkin` made, and the skins it was made from. */
+	@:allow(openbone.data.OpenBoneDocument)
+	var combined:SkinData;
+
+	@:allow(openbone.data.OpenBoneDocument)
+	var combinedFrom:Array<SkinData>;
+
+	public function new() {}
+}
+
 class SkeletonData {
 	public final bones:Array<BoneData> = [];
 	public final slots:Array<SlotData> = [];
 	public final skins:Array<SkinData> = [];
+
+	/** Skin sets: `setSkin` and skin keys take one like a skin (see `OpenBoneDocument.findSkin`). */
+	public final skinSets:Array<SkinSetData> = [];
 	public final ik:Array<IkConstraintData> = [];
 	public final transform:Array<TransformConstraintData> = [];
 	public final path:Array<PathConstraintData> = [];

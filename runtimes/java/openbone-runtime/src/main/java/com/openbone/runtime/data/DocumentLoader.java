@@ -191,6 +191,13 @@ public final class DocumentLoader {
       if (x.get("constraints") instanceof List) k.constraints = strs(x.get("constraints"));
       sk.skins.add(k);
     }
+    for (Map<String, Object> x : maps(m.get("skinSets"))) {
+      SkinSetData set = new SkinSetData();
+      set.id = str(x, "id", "");
+      set.name = str(x, "name", "");
+      if (x.get("skins") instanceof List) set.skins = strs(x.get("skins"));
+      sk.skinSets.add(set);
+    }
     for (Map<String, Object> x : maps(m.get("ik"))) {
       IkConstraintData c = new IkConstraintData();
       base(c, x);

@@ -21,6 +21,13 @@ public final class TrackEntry {
   /** How the fade-in weight eases over {@link #mixDuration}: linear or a bezier, like key curves. */
   public Curve mixCurve = Curve.LINEAR;
   public double completedLoops;
+  /**
+   * Add this entry's change from the setup pose on top of the tracks below instead of replacing their pose: bone x, y,
+   * rotation, scale and shear add (times {@link #alpha}); other keys (colours, attachments, constraint values) blend in
+   * by {@link #alpha} as on any track. A fade on the track mixes the additive poses of its entries; this entry's flag
+   * decides for the whole fade.
+   */
+  public boolean additive;
 
   public TrackEntry(AnimationData animation, boolean loop) {
     this.animation = animation;

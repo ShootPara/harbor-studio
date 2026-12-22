@@ -123,6 +123,54 @@ public class OpenBoneDocument {
     return atlasPagesForSkins(skins == null ? null : java.util.Arrays.asList(skins));
   }
 
+  /** A skin by id or name, else a skin set (as one combined skin, see {@link #skinSetSkin}) by id or name; null if neither. */
+  public SkinData findSkin(String ref) {
+    if (ref == null || ref.isEmpty()) return null;
+    for (SkinData k : skeleton.skins) if (ref.equals(k.id) || ref.equals(k.name)) return k;
+    for (SkinSetData set : skeleton.skinSets) if (ref.equals(set.id) || ref.equals(set.name)) return skinSetSkin(set);
+    return null;
+  }
+
+  private final java.util.Map<SkinSetData, Object[]> combined = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+  /**
+   * A skin set as one skin: the attachments of its skins in order (a later skin wins on the same slot and name), the
+   * union of their skin bones and skin constraints, and the set's id and name. Unknown skin ids are skipped. Cached
+   * while the set's skins are the same.
+   */
+  public SkinData skinSetSkin(SkinSetData set) {
+    java.util.List<SkinData> skins = new java.util.ArrayList<>();
+    for (String id : set.skins)
+      for (SkinData k : skeleton.skins)
+        if (k.id.equals(id)) {
+          skins.add(k);
+          break;
+        }
+    Object[] hit = combined.get(set);
+    if (hit != null && sameSkins(skins, hit[0])) return (SkinData) hit[1];
+    SkinData skin = new SkinData();
+    skin.id = set.id;
+    skin.name = set.name;
+    java.util.LinkedHashSet<String> bones = new java.util.LinkedHashSet<>(), constraints = new java.util.LinkedHashSet<>();
+    for (SkinData m : skins) {
+      for (java.util.Map.Entry<String, java.util.Map<String, Attachment>> e : m.attachments.entrySet())
+        skin.attachments.computeIfAbsent(e.getKey(), k -> new java.util.LinkedHashMap<>()).putAll(e.getValue());
+      if (m.bones != null) bones.addAll(m.bones);
+      if (m.constraints != null) constraints.addAll(m.constraints);
+    }
+    if (!bones.isEmpty()) skin.bones = new java.util.ArrayList<>(bones);
+    if (!constraints.isEmpty()) skin.constraints = new java.util.ArrayList<>(constraints);
+    combined.put(set, new Object[] {skins, skin});
+    return skin;
+  }
+
+  private static boolean sameSkins(java.util.List<SkinData> a, Object b) {
+    java.util.List<?> l = (java.util.List<?>) b;
+    if (l.size() != a.size()) return false;
+    for (int i = 0; i < a.size(); i++) if (l.get(i) != a.get(i)) return false;
+    return true;
+  }
+
   /** The default skin (the first one, whatever its name). */
   public SkinData defaultSkin() {
     return skeleton.skins.isEmpty() ? null : skeleton.skins.get(0);

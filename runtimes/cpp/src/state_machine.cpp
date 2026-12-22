@@ -1071,8 +1071,8 @@ struct PlaybackStateIO {
       if (!skin) return std::nullopt;
       auto it = skin->attachments.find(slot.data->id);
       if (it == skin->attachments.end()) return std::nullopt;
-      for (size_t i = 0; i < it->second.list.size(); i++)
-        if (it->second.list[i].get() == att) return it->second.keys[i];
+      for (const std::string& key : it->second.keys)
+        if (it->second.find(key) == att) return key;
       return std::nullopt;
     };
     const auto& skins = sk.doc.skeleton.skins;
@@ -1145,10 +1145,7 @@ struct PlaybackStateIO {
 
   static void restoreSkeleton(Skeleton& sk, const json& st) {
     auto skin = [&](const json& id) -> const SkinData* {
-      if (!id.is_string()) return nullptr;
-      for (const auto& k : sk.doc.skeleton.skins)
-        if (k.id == id.get<std::string>()) return &k;
-      return nullptr;
+      return id.is_string() ? sk.doc.findSkin(id.get<std::string>()) : nullptr;
     };
     sk.x = rnum(st, "x");
     sk.y = rnum(st, "y");
@@ -1244,7 +1241,7 @@ struct PlaybackStateIO {
   }
 
   static json saveEntry(const TrackEntry& e) {
-    return {{"animation", e.animation->id},
+    json j = {{"animation", e.animation->id},
             {"loop", e.loop},
             {"time", jnum(e.time)},
             {"prevTime", jnum(e.prevTime)},
@@ -1253,8 +1250,10 @@ struct PlaybackStateIO {
             {"mixTime", jnum(e.mixTime)},
             {"mixDuration", jnum(e.mixDuration)},
             {"mixCurve", curveJson(e.mixCurve)},
-            {"completedLoops", jnum(e.completedLoops)},
-            {"mixingFrom", e.mixingFrom ? saveEntry(*e.mixingFrom) : json(nullptr)}};
+            {"completedLoops", jnum(e.completedLoops)}};
+    if (e.additive) j["additive"] = true;
+    j["mixingFrom"] = e.mixingFrom ? saveEntry(*e.mixingFrom) : json(nullptr);
+    return j;
   }
 
   static std::shared_ptr<TrackEntry> restoreEntry(const AnimationState& as, const json& s) {
@@ -1268,6 +1267,7 @@ struct PlaybackStateIO {
     e->mixDuration = rnum(s, "mixDuration");
     e->mixCurve = curveFrom(rget(s, "mixCurve"));
     e->completedLoops = rnum(s, "completedLoops");
+    e->additive = rbool(s, "additive");
     const json& from = rget(s, "mixingFrom");
     if (from.is_object()) e->mixingFrom = restoreEntry(as, from);
     return e;

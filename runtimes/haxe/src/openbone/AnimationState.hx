@@ -31,6 +31,14 @@ class TrackEntry {
 
 	public var completedLoops = 0.0;
 
+	/**
+	 * Add this entry's change from the setup pose on top of the tracks below instead of replacing their pose: bone x, y,
+	 * rotation, scale and shear add (times `alpha`); other keys (colours, attachments, constraint values) blend in by
+	 * `alpha` as on any track. A fade on the track mixes the additive poses of its entries; this entry's flag decides for
+	 * the whole fade.
+	 */
+	public var additive = false;
+
 	public function new(animation:AnimationData, loop:Bool) {
 		this.animation = animation;
 		this.loop = loop;
@@ -144,8 +152,8 @@ class AnimationState {
 	}
 
 	/** Play an animation (by id or name) now on a track, mixing from what played there. */
-	public function setAnimation(track:Int, anim:String, loop:Bool):TrackEntry {
-		return setAnimationData(track, resolve(anim), loop, defaultMix);
+	public function setAnimation(track:Int, anim:String, loop:Bool, ?mix:Float, ?curve:Curve):TrackEntry {
+		return setAnimationData(track, resolve(anim), loop, mix != null ? mix : defaultMix, curve);
 	}
 
 	static function trimChain(e:TrackEntry):Void {
@@ -292,6 +300,8 @@ class AnimationState {
 		o.set("mixDuration", e.mixDuration);
 		o.set("mixCurve", PlaybackState.curveToJson(e.mixCurve));
 		o.set("completedLoops", e.completedLoops);
+		if (e.additive)
+			o.set("additive", true);
 		o.set("mixingFrom", e.mixingFrom != null ? saveEntry(e.mixingFrom) : null);
 		return o;
 	}
@@ -307,6 +317,7 @@ class AnimationState {
 		e.mixDuration = PlaybackState.getNum(s, "mixDuration");
 		e.mixCurve = PlaybackState.curveFromJson(s.get("mixCurve"));
 		e.completedLoops = PlaybackState.getNum(s, "completedLoops");
+		e.additive = PlaybackState.getBool(s, "additive");
 		var from:Dynamic = s.get("mixingFrom");
 		e.mixingFrom = Std.isOfType(from, JObject) ? restoreEntry(from) : null;
 		return e;
@@ -362,10 +373,6 @@ class AnimationState {
 		for (e in tracks) {
 			if (e == null)
 				continue;
-			if (e.mixingFrom == null) {
-				Animations.apply(sk, e.animation, e.localTime(), e.alpha);
-				continue;
-			}
 			// The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
 			var chain:Array<TrackEntry> = [];
 			var n = e;
@@ -373,10 +380,36 @@ class AnimationState {
 				chain.push(n);
 				n = n.mixingFrom;
 			}
-			var links = [for (c in chain) new MixLink([c.animation], c.mixWeight())];
-			var i = chain.length;
-			while (--i >= 0)
-				Animations.applyChain(sk, chain[i].animation, chain[i].localTime(), e.alpha, new MixChain(links.slice(0, i), links[i].weight));
+			if (!e.additive) {
+				play(sk, e, chain, 0, e.alpha);
+				continue;
+			}
+			// Additive: the chain poses the bones from the setup pose and that change is added; the rest blends by alpha.
+			var inherit = new Map<String, Bool>();
+			for (c in chain)
+				for (id in Animations.inheritKeyed(c.animation).keys())
+					inherit.set(id, true);
+			Animations.applyAdditive(sk, e.alpha, () -> play(sk, e, chain, 1, 1), inherit);
+			play(sk, e, chain, 2, e.alpha);
 		}
+	}
+
+	/** Apply a track's chain of fades; part: 0 = every timeline, 1 = bone timelines only, 2 = the others. */
+	static function play(sk:Skeleton, e:TrackEntry, chain:Array<TrackEntry>, part:Int, alpha:Float):Void {
+		function timelines(a:AnimationData):Array<Timeline> {
+			if (part == 0)
+				return a.timelines;
+			var p = Animations.splitBoneTimelines(a);
+			return part == 1 ? p.bones : p.others;
+		}
+		if (chain.length == 1) {
+			Animations.applyTimelinesChain(sk, e.animation, timelines(e.animation), e.localTime(), alpha, null);
+			return;
+		}
+		var links = [for (c in chain) new MixLink([c.animation], c.mixWeight())];
+		var i = chain.length;
+		while (--i >= 0)
+			Animations.applyTimelinesChain(sk, chain[i].animation, timelines(chain[i].animation), chain[i].localTime(), alpha,
+				new MixChain(links.slice(0, i), links[i].weight));
 	}
 }

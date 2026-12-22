@@ -719,7 +719,44 @@ function nested(): OpenBoneDocument {
   return s.doc;
 }
 
-export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix, vertexColors, skinsAndFades, foldersAndCircles, nested };
+/**
+ * Skin sets: skins shown together. "outfit" = hat + coat, "parade" = hat + gold (gold's head wins over hat's). The hat
+ * skin lists a skin bone (plume) with its own slot. Skin keys switch to a set, a skin, the other set and back.
+ */
+function skinSets(): OpenBoneDocument {
+  const s = store("skinSets");
+  image(s, "head", 60, 60);
+  image(s, "helmet", 70, 64);
+  image(s, "crown", 66, 50);
+  image(s, "feather", 20, 50);
+  image(s, "cloak", 80, 120);
+  image(s, "cloak-red", 80, 120);
+  s.apply("addBone", { name: "body", y: 60, rotation: 90, length: 80 });
+  s.apply("addBone", { name: "head", parent: "body", x: 90, length: 40 });
+  s.apply("addBone", { name: "plume", parent: "head", x: 50, rotation: 20, length: 30 });
+  s.apply("addSlot", { name: "cloak", bone: "body" });
+  s.apply("addRegion", { slot: "cloak", image: "cloak", x: 40 });
+  s.apply("addSlot", { name: "head", bone: "head" });
+  s.apply("addRegion", { slot: "head", image: "head", x: 20 });
+  s.apply("addSlot", { name: "plume", bone: "plume" });
+  s.apply("addSkin", { name: "hat" });
+  s.apply("addRegion", { slot: "head", image: "helmet", name: "head", skin: "hat", x: 22 });
+  s.apply("addRegion", { slot: "plume", image: "feather", name: "feather", skin: "hat", x: 15 });
+  s.apply("updateSlot", { slot: "plume", attachment: "feather" });
+  s.apply("addToSkin", { skin: "hat", bones: ["plume"] });
+  s.apply("addSkin", { name: "coat" });
+  s.apply("addRegion", { slot: "cloak", image: "cloak-red", name: "cloak", skin: "coat", x: 40 });
+  s.apply("addSkin", { name: "gold" });
+  s.apply("addRegion", { slot: "head", image: "crown", name: "head", skin: "gold", x: 24, rotation: -8 });
+  s.apply("addSkinSet", { name: "outfit", skins: ["hat", "coat"] });
+  s.apply("addSkinSet", { name: "parade", skins: ["hat", "gold"] });
+  s.apply("createAnimation", { name: "dressUp", duration: 2 });
+  s.apply("setKeys", { animation: "dressUp", target: "bone", id: "head", property: "rotation", keys: [{ time: 0, value: -10 }, { time: 1, value: 12 }, { time: 2, value: -10 }] });
+  s.apply("setKeys", { animation: "dressUp", target: "skin", keys: [{ time: 0.3, value: "outfit" }, { time: 0.8, value: "hat" }, { time: 1.2, value: "parade" }, { time: 1.6, value: null }] });
+  return s.doc;
+}
+
+export const FIXTURES: Record<string, () => OpenBoneDocument> = { transforms, constraints, meshes, dynamics, interactive, rigging, mixing, bounds, paths, mapping, layers, clipping, easedMix, vertexColors, skinsAndFades, foldersAndCircles, nested, skinSets };
 
 /** Bounding-box queries recorded for a fixture (see conformance/README.md). Candidates unstable under a tiny nudge are dropped. */
 export interface BoundsQueries {

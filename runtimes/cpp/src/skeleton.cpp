@@ -397,13 +397,8 @@ Slot* Skeleton::findSlot(const std::string& ref) const {
 }
 
 void Skeleton::setSkin(const std::string* ref) {
-  const SkinData* found = nullptr;
-  if (ref && !ref->empty())
-    for (const auto& s : doc.skeleton.skins)
-      if (s.id == *ref || s.name == *ref) {
-        found = &s;
-        break;
-      }
+  // A skin, or a skin set (its skins shown together as one combined skin).
+  const SkinData* found = ref ? doc.findSkin(*ref) : nullptr;
   keyedSkin = false;
   if (found == skin && activeComputed && activeFor == found) return;
   skin = found;
@@ -417,11 +412,7 @@ void Skeleton::applySkinKey(const std::optional<Id>& id) {
   }
   const SkinData* found = skinBeforeKeys;
   if (id)
-    for (const auto& s : doc.skeleton.skins)
-      if (s.id == *id) {
-        found = &s;
-        break;
-      }
+    if (const SkinData* s = doc.findSkin(*id)) found = s;
   if (found != skin) {
     skin = found;
     updateActive();
@@ -705,7 +696,6 @@ void Skeleton::applySliders() {
   const auto& list = doc.skeleton.sliders;
   if (list.empty()) return;
   const std::optional<double> savedTime = animationTime;
-  static const BoneProp props[7] = {BoneProp::X, BoneProp::Y, BoneProp::Rotation, BoneProp::ScaleX, BoneProp::ScaleY, BoneProp::ShearX, BoneProp::ShearY};
   for (const auto& sl : list) {
     if (sl.mix <= 0) continue;
     const AnimationData* anim = doc.animationById(sl.animation);
@@ -734,29 +724,10 @@ void Skeleton::applySliders() {
       applyAnimation(*this, *anim, t, sl.mix);
       continue;
     }
-    std::vector<std::array<double, 7>> before(bones.size());
-    std::vector<Inherit> inherits(bones.size());
-    for (size_t i = 0; i < bones.size(); i++) {
-      for (int k = 0; k < 7; k++) before[i][k] = bones[i]->get(props[k]);
-      inherits[i] = bones[i]->inherit;
-    }
-    for (auto& b : bones) b->setToSetupPose();
-    applyTimelines(*this, *anim, t, 1, 1);
-    for (size_t i = 0; i < bones.size(); i++) {
-      Bone& b = *bones[i];
-      const BoneData& d = *b.data;
-      const double setup[7] = {d.x, d.y, d.rotation, d.scaleX, d.scaleY, d.shearX, d.shearY};
-      for (int k = 0; k < 7; k++) {
-        const double cur = b.get(props[k]);
-        const double delta = props[k] == BoneProp::Rotation ? wrapDeg(cur - setup[k]) : cur - setup[k];
-        b.set(props[k], before[i][k] + delta * sl.mix);
-      }
-    }
-    std::unordered_set<Id> keysInherit;
-    for (const auto& tl : anim->timelines)
-      if (tl.target == TimelineTarget::Bone && tl.property == "inherit") keysInherit.insert(tl.id);
-    for (size_t i = 0; i < bones.size(); i++)
-      if (sl.mix < 0.5 || !keysInherit.count(bones[i]->data->id)) bones[i]->inherit = inherits[i];
+    // Additive: bone keys add their change from the setup pose on top of the current pose; everything else
+    // (colours, constraint values…) mixes in by `mix`.
+    const std::unordered_set<Id> keysInherit = inheritKeyed(*anim);
+    applyAdditive(*this, sl.mix, [&] { applyTimelines(*this, *anim, t, 1, 1); }, &keysInherit);
     bool other = false;
     for (const auto& tl : anim->timelines)
       if (tl.target != TimelineTarget::Bone) other = true;
@@ -1667,15 +1638,16 @@ const Attachment* Skeleton::hitAttachment(const Slot& slot) const {
       auto it = s->attachments.find(slot.data->id);
       if (it == s->attachments.end()) return;
       const SlotAttachments& sa = it->second;
-      for (size_t i = 0; i < sa.list.size(); i++) {
+      for (size_t i = 0; i < sa.keys.size(); i++) {
         const std::string& key = sa.keys[i];
+        const Attachment* att = sa.find(key);  // byName: skin sets' combined skins own no `list`
         bool replaced = false;
         for (auto& m : merged)
           if (m.first == key) {
-            m.second = sa.list[i].get();
+            m.second = att;
             replaced = true;
           }
-        if (!replaced) merged.push_back({key, sa.list[i].get()});
+        if (!replaced) merged.push_back({key, att});
       }
     };
     if (!doc.skeleton.skins.empty()) add(&doc.skeleton.skins[0]);

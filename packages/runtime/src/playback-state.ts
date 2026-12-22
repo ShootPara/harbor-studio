@@ -83,6 +83,8 @@ export interface TrackEntryState {
   mixDuration: number;
   mixCurve: Curve;
   completedLoops: number;
+  /** Set (true) when the entry adds its pose on top of the tracks below; absent otherwise. */
+  additive?: boolean;
   /** The entry this one fades in over, if a fade is running. */
   mixingFrom: TrackEntryState | null;
 }

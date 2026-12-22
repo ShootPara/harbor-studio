@@ -92,6 +92,16 @@ public final class AnimationState {
     return setAnimation(track, resolve(anim), loop, defaultMix);
   }
 
+  /** {@link #setAnimation(int, AnimationData, boolean, double, Curve)} by animation name or id. */
+  public TrackEntry setAnimation(int track, String anim, boolean loop, double mix) {
+    return setAnimation(track, resolve(anim), loop, mix, defaultMixCurve);
+  }
+
+  /** {@link #setAnimation(int, AnimationData, boolean, double, Curve)} by animation name or id. */
+  public TrackEntry setAnimation(int track, String anim, boolean loop, double mix, Curve curve) {
+    return setAnimation(track, resolve(anim), loop, mix, curve);
+  }
+
   public TrackEntry setAnimation(int track, AnimationData anim, boolean loop, double mix) {
     return setAnimation(track, anim, loop, mix, defaultMixCurve);
   }
@@ -239,6 +249,7 @@ public final class AnimationState {
     o.put("mixDuration", e.mixDuration);
     o.put("mixCurve", PlaybackState.curveJson(e.mixCurve));
     o.put("completedLoops", e.completedLoops);
+    if (e.additive) o.put("additive", true);
     o.put("mixingFrom", e.mixingFrom != null ? saveEntry(e.mixingFrom) : null);
     return o;
   }
@@ -254,6 +265,7 @@ public final class AnimationState {
     e.mixDuration = PlaybackState.num(s, "mixDuration", 0);
     e.mixCurve = PlaybackState.curveFrom(s.get("mixCurve"));
     e.completedLoops = PlaybackState.num(s, "completedLoops", 0);
+    e.additive = PlaybackState.bool(s, "additive");
     Object from = s.get("mixingFrom");
     if (from instanceof Map) e.mixingFrom = restoreEntry(PlaybackState.map(from));
     return e;
@@ -283,19 +295,36 @@ public final class AnimationState {
   public void apply(Skeleton sk) {
     for (TrackEntry e : tracks) {
       if (e == null) continue;
-      if (e.mixingFrom == null) {
-        Animations.apply(sk, e.animation, e.localTime(), e.alpha);
-        continue;
-      }
       // The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
       List<TrackEntry> chain = new ArrayList<>();
       for (TrackEntry n = e; n != null; n = n.mixingFrom) chain.add(n);
-      List<MixLink> links = new ArrayList<>(chain.size());
-      for (TrackEntry n : chain) links.add(new MixLink(java.util.Collections.singletonList(n.animation), n.mixWeight()));
-      for (int i = chain.size() - 1; i >= 0; i--) {
-        TrackEntry n = chain.get(i);
-        Animations.apply(sk, n.animation, n.localTime(), e.alpha, new MixChain(links.subList(0, i), links.get(i).weight));
+      if (!e.additive) {
+        play(sk, e, chain, 0, e.alpha);
+        continue;
       }
+      // Additive: the chain poses the bones from the setup pose and that change is added; the rest blends by alpha.
+      java.util.Set<String> inherit = new java.util.HashSet<>();
+      for (TrackEntry n : chain) inherit.addAll(Animations.inheritKeyed(n.animation));
+      Animations.applyAdditive(sk, e.alpha, () -> play(sk, e, chain, 1, 1), inherit);
+      play(sk, e, chain, 2, e.alpha);
     }
+  }
+
+  /** Apply a track's chain of fades; part: 0 = every timeline, 1 = bone timelines only, 2 = the rest. */
+  private static void play(Skeleton sk, TrackEntry e, List<TrackEntry> chain, int part, double alpha) {
+    if (chain.size() == 1) {
+      Animations.apply(sk, e.animation, part(e.animation, part), e.localTime(), alpha, (MixChain) null);
+      return;
+    }
+    List<MixLink> links = new ArrayList<>(chain.size());
+    for (TrackEntry n : chain) links.add(new MixLink(java.util.Collections.singletonList(n.animation), n.mixWeight()));
+    for (int i = chain.size() - 1; i >= 0; i--) {
+      TrackEntry n = chain.get(i);
+      Animations.apply(sk, n.animation, part(n.animation, part), n.localTime(), alpha, new MixChain(links.subList(0, i), links.get(i).weight));
+    }
+  }
+
+  private static List<com.openbone.runtime.data.Timeline> part(AnimationData a, int part) {
+    return part == 0 ? a.timelines : Animations.splitBoneTimelines(a)[part - 1];
   }
 }

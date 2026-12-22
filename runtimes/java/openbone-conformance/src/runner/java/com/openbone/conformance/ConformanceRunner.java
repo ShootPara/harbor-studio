@@ -11,6 +11,8 @@ import com.openbone.runtime.SkeletonBounds;
 import com.openbone.runtime.Slot;
 import com.openbone.runtime.StateMachineInstance;
 import com.openbone.runtime.Bone;
+import com.openbone.runtime.TrackEntry;
+import com.openbone.runtime.data.Curve;
 import com.openbone.runtime.data.OpenBoneDocument;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -111,7 +113,7 @@ public final class ConformanceRunner {
     } else {
       inst.skeleton.setSkin((String) c.get("skin"));
       if (kind.equals("animation")) inst.play((String) c.get("animation"), true);
-      else if (!kind.equals("setup")) throw new AssertionError(file + " " + name + ": unknown case kind " + kind);
+      else if (!kind.equals("setup") && !kind.equals("tracks")) throw new AssertionError(file + " " + name + ": unknown case kind " + kind);
     }
     Recorder rec = new Recorder();
     inst.addListener(rec);
@@ -135,8 +137,18 @@ public final class ConformanceRunner {
       inst.advance(0);
       compare(name, 0, inst, rec, (Map<String, Object>) samples.get(si++));
     }
+    // kind "tracks" (and its restore case): setAnimation with a linear fade, then the entry's additive flag and alpha.
+    List<Map<String, Object>> tracks = new ArrayList<>();
+    if (c.get("tracks") != null) for (Object a : (List<Object>) c.get("tracks")) tracks.add((Map<String, Object>) a);
     for (int i = first; i <= steps; i++) {
       double t = (i - 1) * DT;
+      for (Map<String, Object> a : tracks) {
+        if (Math.abs(((Number) a.get("t")).doubleValue() - t) > DT / 2) continue;
+        TrackEntry e = inst.animationState.setAnimation(((Number) a.get("track")).intValue(), (String) a.get("animation"), (Boolean) a.get("loop"),
+            ((Number) a.get("mix")).doubleValue(), Curve.LINEAR);
+        e.additive = (Boolean) a.get("additive");
+        if (a.get("alpha") != null) e.alpha = ((Number) a.get("alpha")).doubleValue();
+      }
       for (Map<String, Object> a : actions) {
         if (machine == null) break;
         if (Math.abs(((Number) a.get("t")).doubleValue() - t) > DT / 2) continue;

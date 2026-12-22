@@ -17,7 +17,7 @@ import { viewFlipped, viewTurned } from "./view-orient.ts";
 import { type AttTransform, type BoneTransform, attTransformsFor, transformAttachment, transformBone } from "./transform-actions.ts";
 import { attachmentOwner, getAttachment } from "@openbone/core";
 import { retraceMesh, traceRegion } from "./mesh-trace.ts";
-import { activeSkin, compensate } from "./state.ts";
+import { compensate, shownSkinId } from "./state.ts";
 import { importFromProject } from "./panels/ImportDialog.tsx";
 import { pickForeignSkeleton } from "./skeleton-import.ts";
 import { runAutoRig } from "./autorig-ui.ts";
@@ -64,9 +64,9 @@ const boneTransformMenu = (boneId: string): MenuItem => {
 };
 /** Mesh actions for a part (also in the Inspector): trace an image into a mesh, re-trace or edit a mesh. */
 function meshItems(slotId: string, attName: string | null | undefined): MenuItem[] {
-  const att = attName ? getAttachment(store.doc, slotId, attName, activeSkin()?.id) : null;
+  const att = attName ? getAttachment(store.doc, slotId, attName, shownSkinId()) : null;
   if (!att || !attName) return [];
-  const owner = attachmentOwner(store.doc, slotId, attName, activeSkin()?.id);
+  const owner = attachmentOwner(store.doc, slotId, attName, shownSkinId());
   if (!owner) return [];
   if (att.type === "region") return [{ label: "Trace mesh… (follow the image's outline)", action: () => void traceRegion(slotId, owner.id, att) }];
   if (att.type === "mesh")
@@ -79,7 +79,7 @@ function meshItems(slotId: string, attName: string | null | undefined): MenuItem
 
 /** Transform submenu for one attachment (flip, rotate, skew, reset the image itself; the bone is untouched). */
 function partTransformMenu(slotId: string, attName: string | null | undefined): MenuItem[] {
-  const att = attName ? getAttachment(store.doc, slotId, attName, activeSkin()?.id) : null;
+  const att = attName ? getAttachment(store.doc, slotId, attName, shownSkinId()) : null;
   const ops = attTransformsFor(att);
   if (!att || !attName || !ops.length) return [];
   return [

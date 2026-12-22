@@ -119,10 +119,25 @@ public final class OpenBoneInstance {
 
     // MARK: Animations
 
-    /// Plays an animation on a track (stops a running state machine), cross-fading from what was playing.
-    public func play(_ animation: String, loop: Bool = true, track: Int = 0) throws {
-        try check(animation.withCString { ob_instance_play(handle, $0, loop ? 1 : 0, Int32(track)) },
-                  "cannot play \(animation)")
+    /// Plays an animation on a track (stops a running state machine), cross-fading from what was playing over `mix`
+    /// seconds (linear; nil = the default 0.2 s, 0 = cut).
+    public func play(_ animation: String, loop: Bool = true, track: Int = 0, mix: Double? = nil) throws {
+        try check(animation.withCString { name in
+            if let mix { return ob_instance_play_mix(handle, name, loop ? 1 : 0, Int32(track), max(0, mix)) }
+            return ob_instance_play(handle, name, loop ? 1 : 0, Int32(track))
+        }, "cannot play \(animation)")
+    }
+
+    /// Makes the animation now on `track` additive (or not): it adds its bones' change from the setup pose on top of
+    /// the tracks below instead of replacing their pose, e.g. breathing or a recoil over a walk; its other keys
+    /// (colours, attachments, constraint values) blend in by its alpha (runtime spec §6). Call it right after `play`.
+    public func setTrackAdditive(_ track: Int, _ additive: Bool) throws {
+        try check(ob_instance_set_track_additive(handle, Int32(track), additive ? 1 : 0), "no animation on track \(track)")
+    }
+
+    /// Sets the weight (alpha, 0...1; default 1) of the animation now on `track`.
+    public func setTrackAlpha(_ track: Int, _ alpha: Double) throws {
+        try check(ob_instance_set_track_alpha(handle, Int32(track), alpha), "no animation on track \(track)")
     }
 
     /// Queues an animation after the current one completes (or after `delay` seconds when > 0).

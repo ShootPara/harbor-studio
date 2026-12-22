@@ -40,6 +40,8 @@ class UnitTest {
 		boundingCircles();
 		nestedSkeletons();
 		versionCheck();
+		additiveTracks();
+		skinSets();
 		for (f in failures)
 			Platform.println("  FAIL " + f);
 		Platform.println("Haxe (" + Platform.target() + ") unit tests: " + (checks - failures.length) + "/" + checks + " passed");
@@ -634,7 +636,7 @@ class UnitTest {
 		eq("version 2", d.version, 2);
 		eq("version 1 still loads", DocumentLoader.fromJson(doc('"version":1')).requires.length, 0);
 		eq("known features", DocumentLoader.KNOWN_FEATURES.join(","),
-			"inverseClipping,vertexColors,skinKeys,attachmentFades,drawOrderFolders,boundingCircles,nestedSkeletons");
+			"inverseClipping,vertexColors,skinKeys,attachmentFades,drawOrderFolders,boundingCircles,nestedSkeletons,skinSets");
 		// The binary loader decodes to the same tree and runs the same check.
 		throwsWith("binary tree", () -> DocumentLoader.fromTree(Json.parse(doc('"version":2,"requires":["x"]'))), "it uses x.");
 	}
@@ -846,5 +848,144 @@ class UnitTest {
 		if (!same)
 			failures.push(path + ": got " + Std.string(mine) + " expected " + Std.string(ts));
 		return 1;
+	}
+
+	// Additive animation tracks (spec §6). layers: hip > torso > arm; walk keys hip x, torso and arm rotation; breathe
+	// keys torso rotation and scaleY, arm rotation and the chest colour; recoil keys torso rotation, hip x and the arm's
+	// inherit mode.
+	static function additiveTracks() {
+		var doc = DocumentLoader.load(Platform.readBytes("../../conformance/fixtures/layers.obone"));
+		var names = ["hip", "torso", "arm"];
+		function pose(inst:OpenBoneInstance):Array<Float> {
+			var out:Array<Float> = [];
+			for (n in names) {
+				var b = inst.skeleton.findBone(n);
+				out = out.concat([b.x, b.y, b.rotation, b.scaleX, b.scaleY]);
+			}
+			return out;
+		}
+		function setup(inst:OpenBoneInstance):Array<Float> {
+			var out:Array<Float> = [];
+			for (n in names) {
+				var d = inst.skeleton.findBone(n).data;
+				out = out.concat([d.x, d.y, d.rotation, d.scaleX, d.scaleY]);
+			}
+			return out;
+		}
+		function alone(anim:String, t:Float):OpenBoneInstance {
+			var inst = new OpenBoneInstance(doc);
+			inst.play(anim, true);
+			inst.advance(0);
+			inst.advance(t);
+			return inst;
+		}
+
+		// The track adds its change from the setup pose to the tracks below; the chest colour blends in fully.
+		var inst = new OpenBoneInstance(doc);
+		inst.animationState.setAnimation(0, "walk", true, 0);
+		inst.animationState.setAnimation(1, "breathe", true, 0).additive = true;
+		inst.advance(0);
+		inst.advance(0.4);
+		var breathe = alone("breathe", 0.4);
+		var w = pose(alone("walk", 0.4)), b = pose(breathe), s0 = setup(inst), got = pose(inst);
+		for (k in 0...got.length)
+			near("additive: adds its change " + k, got[k], w[k] + (b[k] - s0[k]));
+		eq("additive: colour blends in", inst.skeleton.slots[0].color.join(","), breathe.skeleton.slots[0].color.join(","));
+
+		// alpha scales the added change.
+		function torsoAt(alpha:Float) {
+			var i = new OpenBoneInstance(doc);
+			i.animationState.setAnimation(0, "walk", true, 0);
+			var e = i.animationState.setAnimation(1, "breathe", true, 0);
+			e.additive = true;
+			e.alpha = alpha;
+			i.advance(0);
+			i.advance(0.6);
+			return i.skeleton.findBone("torso");
+		}
+		var full = torsoAt(1), half = torsoAt(0.5), walk = alone("walk", 0.6).skeleton.findBone("torso");
+		near("additive: alpha scales rotation", half.rotation - walk.rotation, (full.rotation - walk.rotation) / 2);
+		near("additive: alpha scales scaleY", half.scaleY - walk.scaleY, (full.scaleY - walk.scaleY) / 2);
+
+		// Over nothing it poses like the animation alone.
+		var only = new OpenBoneInstance(doc);
+		only.animationState.setAnimation(0, "breathe", true, 0).additive = true;
+		only.advance(0);
+		only.advance(0.3);
+		var want = pose(alone("breathe", 0.3)), gotOnly = pose(only);
+		for (k in 0...want.length)
+			near("additive: over nothing " + k, gotOnly[k], want[k]);
+
+		// A fade between additive entries: no pop at the start, ends on the new one.
+		var f = new OpenBoneInstance(doc);
+		f.animationState.setAnimation(0, "walk", true, 0);
+		f.animationState.setAnimation(1, "breathe", true, 0).additive = true;
+		f.advance(0);
+		f.advance(0.5);
+		var before = pose(f);
+		f.animationState.setAnimation(1, "recoil", false, 0.2).additive = true;
+		f.advance(0);
+		var atStart = pose(f);
+		for (k in 0...before.length)
+			near("additive: fade starts without a pop " + k, atStart[k], before[k]);
+		f.advance(0.3);
+		var fw = pose(alone("walk", 0.8)), fr = pose(alone("recoil", 0.3)), fs = setup(f), fg = pose(f);
+		for (k in 0...fg.length)
+			near("additive: fade ends on the new entry " + k, fg[k], fw[k] + (fr[k] - fs[k]), 1e-5);
+
+		// An inherit key switches the mode only from a half-mixed entry.
+		function armInherit(alpha:Float):Inherit {
+			var i = new OpenBoneInstance(doc);
+			i.animationState.setAnimation(0, "walk", true, 0);
+			var e = i.animationState.setAnimation(1, "recoil", false, 0);
+			e.additive = true;
+			e.alpha = alpha;
+			i.advance(0);
+			i.advance(0.2);
+			return i.skeleton.findBone("arm").inherit;
+		}
+		ok("additive: inherit key at alpha 1", armInherit(1) == Inherit.NoRotation);
+		ok("additive: inherit key below half", armInherit(0.4) == Inherit.Normal);
+
+		// Kept by saveState / restoreState.
+		var a = new OpenBoneInstance(doc);
+		a.animationState.setAnimation(0, "walk", true, 0);
+		a.animationState.setAnimation(1, "breathe", true, 0).additive = true;
+		a.advance(0);
+		a.advance(0.7);
+		var st = a.saveStateJson();
+		ok("additive: saved", st.indexOf('"additive":true') >= 0);
+		var r = new OpenBoneInstance(doc);
+		r.restoreState(st);
+		for (_ in 0...30) {
+			a.advance(1 / 60);
+			r.advance(1 / 60);
+		}
+		eq("additive: restored", pose(r).join(","), pose(a).join(","));
+	}
+
+	// Skin sets (spec §8.1). skinSets: hat (head, feather on the plume slot, skin bone plume), coat (cloak), gold (head);
+	// sets outfit = hat + coat, parade = hat + gold.
+	static function skinSets() {
+		var doc = DocumentLoader.load(Platform.readBytes("../../conformance/fixtures/skinSets.obone"));
+		eq("skin sets: parsed", doc.skeleton.skinSets.length, 2);
+		var parade = doc.findSkin("parade"), hat = doc.findSkin("hat"), gold = doc.findSkin("gold");
+		eq("skin sets: by name", parade.id, doc.skeleton.skinSets[1].id);
+		ok("skin sets: by id, cached", doc.findSkin(doc.skeleton.skinSets[1].id) == parade);
+		var head = [for (s in doc.skeleton.slots) if (s.name == "head") s.id][0];
+		var plume = [for (s in doc.skeleton.slots) if (s.name == "plume") s.id][0];
+		ok("skin sets: a later skin wins", parade.attachments.get(head).get("head") == gold.attachments.get(head).get("head"));
+		ok("skin sets: earlier skin's others stay", parade.attachments.get(plume).get("feather") == hat.attachments.get(plume).get("feather"));
+		eq("skin sets: bones union", parade.bones.join(","), hat.bones.join(","));
+		ok("skin sets: unknown", doc.findSkin("nope") == null);
+		var inst = new OpenBoneInstance(doc);
+		inst.skeleton.setSkin("parade");
+		inst.advance(0);
+		ok("skin sets: skin bones active", inst.skeleton.findBone("plume").active);
+		var st = inst.saveStateJson();
+		ok("skin sets: saved as the set id", st.indexOf('"skin":"' + parade.id + '"') >= 0);
+		var copy = new OpenBoneInstance(doc);
+		copy.restoreState(st);
+		ok("skin sets: restored", copy.skeleton.skin == parade);
 	}
 }

@@ -485,6 +485,15 @@ export interface SkinData {
   folder?: string;
 }
 
+export interface SkinSetData {
+  id: Id;
+  name: string;
+  /** Skin ids, in order: a later skin's attachment replaces an earlier one's of the same slot and name. */
+  skins: Id[];
+  /** Editor folder path the item is listed under. Organisation only. */
+  folder?: string;
+}
+
 export interface IkConstraintData {
   id: Id;
   name: string;
@@ -663,6 +672,13 @@ export interface SkeletonData {
    * order before sliders; see `NestedSkeletonData`.
    */
   nested?: NestedSkeletonData[];
+  /**
+   * Skin sets: named groups of skins shown together (an outfit made of a hat skin, a coat skin…). Setting a set as the
+   * skin shows the attachments of all its skins (a later skin wins where two have the same slot and name), with the
+   * default skin underneath; the skin bones and skin constraints of every skin in the set are active. Names are
+   * unique among skins and skin sets.
+   */
+  skinSets?: SkinSetData[];
   /**
    * Size, in percent, the rig's physics and IK softness values were made for (default 100). Exporting the rig at
    * another size changes this with it: physics gravity and wind and IK softness are multiplied by

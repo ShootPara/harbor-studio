@@ -134,6 +134,60 @@ namespace OpenBone
         /// <summary>Pose a member of a chain of cross-fades (see <see cref="MixChain"/>).</summary>
         public static void Apply(Skeleton sk, AnimationData anim, double time, double alpha, MixChain chain) => Apply(sk, anim, anim.Timelines, time, alpha, chain);
 
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AnimationData, Tuple<List<Timeline>, List<Timeline>>> _boneParts =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<AnimationData, Tuple<List<Timeline>, List<Timeline>>>();
+
+        /// <summary>An animation's timelines split into its bone timelines and the rest (cached per animation).</summary>
+        public static (List<Timeline> Bones, List<Timeline> Others) SplitBoneTimelines(AnimationData anim)
+        {
+            var p = _boneParts.GetValue(anim, a => Tuple.Create(a.Timelines.FindAll(tl => tl.Target == "bone"), a.Timelines.FindAll(tl => tl.Target != "bone")));
+            return (p.Item1, p.Item2);
+        }
+
+        static readonly string[] AddProps = { "x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY" };
+
+        /// <summary>
+        /// Add a pose on top of the current one: <paramref name="poseBones"/> poses the bones from the setup pose, and each
+        /// bone's change from the setup pose (x, y, rotation the short way, scale, shear) times <paramref name="mix"/> is added
+        /// to the pose that was there before. Inherit modes aren't added: a bone keeps the mode underneath unless
+        /// <paramref name="keysInherit"/> has it and <paramref name="mix"/> is at least 0.5. Used by additive animation
+        /// tracks and additive sliders.
+        /// </summary>
+        public static void ApplyAdditive(Skeleton sk, double mix, Action poseBones, ICollection<string> keysInherit = null)
+        {
+            if (mix <= 0) return;
+            var bones = sk.Bones;
+            var before = new double[bones.Count][];
+            var inherits = new string[bones.Count];
+            for (int i = 0; i < bones.Count; i++)
+            {
+                var b = bones[i];
+                before[i] = new[] { b.X, b.Y, b.Rotation, b.ScaleX, b.ScaleY, b.ShearX, b.ShearY };
+                inherits[i] = b.Inherit;
+            }
+            foreach (var b in bones) b.SetToSetupPose();
+            poseBones();
+            for (int i = 0; i < bones.Count; i++)
+            {
+                var b = bones[i];
+                for (int k = 0; k < AddProps.Length; k++)
+                {
+                    string p = AddProps[k];
+                    double d = b.Get(p).Value - Bone.DataProp(b.Data, p);
+                    b.Set(p, before[i][k] + (p == "rotation" ? MathUtil.WrapDeg(d) : d) * mix);
+                }
+                if (mix < 0.5 || keysInherit == null || !keysInherit.Contains(b.Data.Id)) b.Inherit = inherits[i];
+            }
+        }
+
+        /// <summary>Ids of the bones an animation keys the inherit mode of.</summary>
+        public static HashSet<string> InheritKeyed(AnimationData anim)
+        {
+            var ids = new HashSet<string>();
+            foreach (var tl in anim.Timelines) if (tl.Target == "bone" && tl.Property == "inherit" && tl.Id != null) ids.Add(tl.Id);
+            return ids;
+        }
+
         /// <summary>The lerp weight a chain member applies a blending timeline with (see <see cref="MixChain"/>).</summary>
         public static double ChainAlpha(MixChain chain, Timeline tl)
         {

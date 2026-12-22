@@ -16,6 +16,7 @@ export const KNOWN_FEATURES = [
   "drawOrderFolders",
   "boundingCircles",
   "nestedSkeletons",
+  "skinSets",
 ] as const;
 
 export type Feature = (typeof KNOWN_FEATURES)[number];
@@ -28,6 +29,7 @@ const NAMES: Record<Feature, string> = {
   drawOrderFolders: "draw order folders",
   boundingCircles: "bounding circles",
   nestedSkeletons: "nested skeletons",
+  skinSets: "skin keys that switch to a skin set",
 };
 
 /** The features in KNOWN_FEATURES a document uses (in that order). */
@@ -47,6 +49,10 @@ export function featuresUsed(d: OpenBoneDocument): Feature[] {
       else if (tl.target === "slot" && tl.property === "attachment" && tl.keys.some((k) => (k as { fade?: number }).fade)) used.add("attachmentFades");
     }
   if (d.skeleton.nested?.length) used.add("nestedSkeletons");
+  // Skin sets themselves are only names a game may set; a skin key that switches to one needs a runtime that knows them.
+  const sets = new Set((d.skeleton.skinSets ?? []).map((s) => s.id));
+  if (sets.size && d.animations.some((a) => a.timelines.some((tl) => tl.target === "skin" && tl.keys.some((k) => k.value !== null && sets.has(k.value as string)))))
+    used.add("skinSets");
   return KNOWN_FEATURES.filter((f) => used.has(f));
 }
 

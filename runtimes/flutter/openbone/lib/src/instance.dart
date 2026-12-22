@@ -177,11 +177,25 @@ class OpenBoneInstance {
 
   // ---------- Animations ----------
 
-  /// Plays an animation on a track (stops a running state machine). Cross-fades from what was playing.
-  void play(String animation, {bool loop = true, int track = 0}) {
+  /// Plays an animation on a track (stops a running state machine). Cross-fades from what was playing over [mix]
+  /// seconds (linear; null = the default 0.2 s, 0 = cut).
+  void play(String animation, {bool loop = true, int track = 0, double? mix}) {
     _stateMachine = null;
-    _withString(animation, (p) => _check(_b.ob_instance_play(handle, p, loop ? 1 : 0, track)));
+    _withString(
+      animation,
+      (p) => _check(mix == null
+          ? _b.ob_instance_play(handle, p, loop ? 1 : 0, track)
+          : _b.ob_instance_play_mix(handle, p, loop ? 1 : 0, track, mix < 0 ? 0 : mix)),
+    );
   }
+
+  /// Makes the animation now on [track] additive (or not): it adds its bones' change from the setup pose on top of
+  /// the tracks below instead of replacing their pose, e.g. breathing or a recoil over a walk; its other keys
+  /// (colours, attachments, constraint values) blend in by its alpha (runtime spec §6). Call it right after [play].
+  void setTrackAdditive(int track, bool additive) => _check(_b.ob_instance_set_track_additive(handle, track, additive ? 1 : 0));
+
+  /// Sets the weight (alpha, 0..1; default 1) of the animation now on [track].
+  void setTrackAlpha(int track, double alpha) => _check(_b.ob_instance_set_track_alpha(handle, track, alpha));
 
   /// Queues an animation after the current one on [track] completes (or after [delay] seconds when > 0).
   void queue(String animation, {bool loop = false, int track = 0, double delay = 0}) {

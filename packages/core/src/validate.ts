@@ -204,9 +204,17 @@ export function validate(d: OpenBoneDocument): Issue[] {
     for (const b of skin.bones ?? []) if (!boneIds.has(b)) err(`skins.${skin.name}`, `skin bone ${b} missing`);
     for (const c of skin.constraints ?? []) if (!allConstraintIds.has(c)) err(`skins.${skin.name}`, `skin constraint ${c} missing`);
   }
+  const realSkins = new Set(sk.skins.slice(1).map((s) => s.id));
+  const skinNames = new Set(sk.skins.map((s) => s.name));
+  for (const set of sk.skinSets ?? []) {
+    if (!set.skins.length) err(`skinSets.${set.name}`, "skin set has no skins");
+    for (const id of set.skins) if (!realSkins.has(id)) err(`skinSets.${set.name}`, id === sk.skins[0]?.id ? "the default skin can't be in a skin set" : `skin ${id} missing`);
+    if (skinNames.has(set.name)) err(`skinSets.${set.name}`, `a skin is also named "${set.name}"`);
+    skinNames.add(set.name);
+  }
   if (sk.referenceScale !== undefined && !(sk.referenceScale > 0)) err("skeleton", "referenceScale must be positive");
   const animIds = new Set(d.animations.map((a) => a.id));
-  const skinIds = new Set(sk.skins.map((s) => s.id));
+  const skinIds = new Set([...sk.skins.map((s) => s.id), ...(sk.skinSets ?? []).map((s) => s.id)]);
   const eventIds = new Set(d.events.map((e) => e.id));
   for (const a of d.animations) {
     const broken = { ref: { kind: "animation" as const, id: a.id }, fix: issueFix(`Remove broken keys from "${a.name}"`, "removeBrokenKeys", { animation: a.id }) };

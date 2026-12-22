@@ -1,5 +1,5 @@
 import { type AnimationData, type Curve, animationDuration, evalCurve } from "@openbone/core";
-import { type FiredEvent, type MixLink, applyAnimation, eventsBetween, localTime } from "./animation.ts";
+import { type FiredEvent, type MixLink, applyAdditive, applyAnimation, eventsBetween, inheritKeyed, localTime, splitBoneTimelines } from "./animation.ts";
 import { type AudioCommand, AudioDirector, playAudioKeys } from "./audio.ts";
 import { Emitter } from "./emitter.ts";
 import type { AnimationStateState, TrackEntryState } from "./playback-state.ts";
@@ -22,6 +22,13 @@ export class TrackEntry {
   /** How the fade-in weight eases over `mixDuration`: "linear" or a bezier `[cx1, cy1, cx2, cy2]` like key curves. */
   mixCurve: Curve = "linear";
   completedLoops = 0;
+  /**
+   * Add this entry's change from the setup pose on top of the tracks below instead of replacing their pose: bone
+   * x, y, rotation, scale and shear add (times `alpha`); other keys (colours, attachments, constraint values) blend in
+   * by `alpha` as on any track. A fade on the track mixes the additive poses of its entries; this entry's flag decides
+   * for the whole fade. Useful for breathing, a recoil or a head turn over any base animation.
+   */
+  additive = false;
   constructor(
     public animation: AnimationData,
     public loop: boolean,
@@ -188,6 +195,7 @@ export class AnimationState extends Emitter<Events> {
       mixDuration: e.mixDuration,
       mixCurve: e.mixCurve,
       completedLoops: e.completedLoops,
+      ...(e.additive ? { additive: true } : {}),
       mixingFrom: e.mixingFrom ? entry(e.mixingFrom) : null,
     });
     return {
@@ -210,6 +218,7 @@ export class AnimationState extends Emitter<Events> {
       e.mixDuration = s.mixDuration;
       e.mixCurve = s.mixCurve;
       e.completedLoops = s.completedLoops;
+      e.additive = !!s.additive;
       e.mixingFrom = s.mixingFrom ? entry(s.mixingFrom) : null;
       return e;
     };
@@ -222,16 +231,27 @@ export class AnimationState extends Emitter<Events> {
   apply(sk: Skeleton = this.skeleton) {
     for (const e of this.tracks) {
       if (!e) continue;
-      if (!e.mixingFrom) {
-        applyAnimation(sk, e.animation, e.localTime, e.alpha);
-        continue;
-      }
       // The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
       const chain: TrackEntry[] = [];
       for (let n: TrackEntry | null = e; n; n = n.mixingFrom) chain.push(n);
-      const links: MixLink[] = chain.map((n) => ({ animations: [n.animation], weight: n.mixWeight }));
-      for (let i = chain.length - 1; i >= 0; i--)
-        applyAnimation(sk, chain[i].animation, chain[i].localTime, e.alpha, { newer: links.slice(0, i), weight: links[i].weight });
+      const play = (part: (a: AnimationData) => AnimationData, alpha: number) => {
+        if (chain.length === 1) {
+          applyAnimation(sk, part(e.animation), e.localTime, alpha);
+          return;
+        }
+        const links: MixLink[] = chain.map((n) => ({ animations: [part(n.animation)], weight: n.mixWeight }));
+        for (let i = chain.length - 1; i >= 0; i--)
+          applyAnimation(sk, part(chain[i].animation), chain[i].localTime, alpha, { newer: links.slice(0, i), weight: links[i].weight });
+      };
+      if (!e.additive) {
+        play((a) => a, e.alpha);
+        continue;
+      }
+      // Additive: the chain poses the bones from the setup pose and that change is added; the rest blends by alpha.
+      const inherit = new Set<string>();
+      for (const n of chain) for (const id of inheritKeyed(n.animation)) inherit.add(id);
+      applyAdditive(sk, e.alpha, () => play((a) => splitBoneTimelines(a)[0], 1), inherit);
+      play((a) => splitBoneTimelines(a)[1], e.alpha);
     }
   }
 }

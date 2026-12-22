@@ -25,6 +25,7 @@ class DocumentLoader {
 		"drawOrderFolders",
 		"boundingCircles",
 		"nestedSkeletons",
+		"skinSets",
 	];
 
 	/**
@@ -229,6 +230,14 @@ class DocumentLoader {
 			if (Std.isOfType(x.get("constraints"), Array))
 				k.constraints = strs(x.get("constraints"));
 			sk.skins.push(k);
+		}
+		for (x in maps(m.get("skinSets"))) {
+			var set = new SkinSetData();
+			set.id = str(x, "id", "");
+			set.name = str(x, "name", "");
+			if (Std.isOfType(x.get("skins"), Array))
+				set.skins = strs(x.get("skins"));
+			sk.skinSets.push(set);
 		}
 		for (x in maps(m.get("ik"))) {
 			var c = new IkConstraintData();

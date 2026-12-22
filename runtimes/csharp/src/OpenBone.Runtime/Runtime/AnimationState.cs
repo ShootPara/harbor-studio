@@ -22,6 +22,13 @@ namespace OpenBone
         /// <summary>How the fade-in weight eases over <see cref="MixDuration"/>: linear or a bezier, like key curves.</summary>
         public Curve MixCurve = Curve.Linear;
         public double CompletedLoops;
+        /// <summary>
+        /// Add this entry's change from the setup pose on top of the tracks below instead of replacing their pose: bone
+        /// x, y, rotation, scale and shear add (times <see cref="Alpha"/>); other keys (colours, attachments, constraint
+        /// values) blend in by <see cref="Alpha"/> as on any track. A fade on the track mixes the additive poses of its
+        /// entries; this entry's flag decides for the whole fade. Root motion records only non-additive entries.
+        /// </summary>
+        public bool Additive;
 
         public TrackEntry(AnimationData animation, bool loop)
         {
@@ -216,24 +223,39 @@ namespace OpenBone
             foreach (var e in Tracks)
             {
                 if (e == null) continue;
-                if (e.MixingFrom == null)
-                {
-                    sk.RootMotion?.Record(e.Animation, e.PrevTime, e.Time, e.Loop, e.Alpha);
-                    Animations.Apply(sk, e.Animation, e.LocalTime, e.Alpha);
-                    continue;
-                }
                 // The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
                 var chain = new List<TrackEntry>();
                 for (var n = e; n != null; n = n.MixingFrom) chain.Add(n);
-                var links = new MixLink[chain.Count];
-                for (int i = 0; i < chain.Count; i++) links[i] = new MixLink { Animations = new[] { chain[i].Animation }, Weight = chain[i].MixWeight };
-                for (int i = chain.Count - 1; i >= 0; i--)
+                // part: 0 = every timeline, 1 = bone timelines only, 2 = the rest. Root motion records non-additive entries only.
+                void Play(int part, double alpha, bool record)
                 {
-                    var newer = new MixLink[i];
-                    Array.Copy(links, newer, i);
-                    sk.RootMotion?.Record(chain[i].Animation, chain[i].PrevTime, chain[i].Time, chain[i].Loop, e.Alpha * (i == chain.Count - 1 ? 1 : links[i].Weight));
-                    Animations.Apply(sk, chain[i].Animation, chain[i].LocalTime, e.Alpha, new MixChain { Newer = newer, Weight = links[i].Weight });
+                    List<Timeline> Part(AnimationData a) => part == 0 ? a.Timelines : part == 1 ? Animations.SplitBoneTimelines(a).Bones : Animations.SplitBoneTimelines(a).Others;
+                    if (chain.Count == 1)
+                    {
+                        if (record) sk.RootMotion?.Record(e.Animation, e.PrevTime, e.Time, e.Loop, e.Alpha);
+                        Animations.Apply(sk, e.Animation, Part(e.Animation), e.LocalTime, alpha);
+                        return;
+                    }
+                    var links = new MixLink[chain.Count];
+                    for (int i = 0; i < chain.Count; i++) links[i] = new MixLink { Animations = new[] { chain[i].Animation }, Weight = chain[i].MixWeight };
+                    for (int i = chain.Count - 1; i >= 0; i--)
+                    {
+                        var newer = new MixLink[i];
+                        Array.Copy(links, newer, i);
+                        if (record) sk.RootMotion?.Record(chain[i].Animation, chain[i].PrevTime, chain[i].Time, chain[i].Loop, e.Alpha * (i == chain.Count - 1 ? 1 : links[i].Weight));
+                        Animations.Apply(sk, chain[i].Animation, Part(chain[i].Animation), chain[i].LocalTime, alpha, new MixChain { Newer = newer, Weight = links[i].Weight });
+                    }
                 }
+                if (!e.Additive)
+                {
+                    Play(0, e.Alpha, true);
+                    continue;
+                }
+                // Additive: the chain poses the bones from the setup pose and that change is added; the rest blends by alpha.
+                var inherit = new HashSet<string>();
+                foreach (var n in chain) inherit.UnionWith(Animations.InheritKeyed(n.Animation));
+                Animations.ApplyAdditive(sk, e.Alpha, () => Play(1, 1, false), inherit);
+                Play(2, e.Alpha, false);
             }
         }
     }

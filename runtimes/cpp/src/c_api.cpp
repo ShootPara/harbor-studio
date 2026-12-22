@@ -159,6 +159,10 @@ double ob_document_audio_master(const ob_document* d) {
   return d->doc->audio->muted ? 0 : d->doc->audio->master;
 }
 int ob_document_skin_count(const ob_document* d) { return d ? (int)d->doc->skeleton.skins.size() : 0; }
+int ob_document_skin_set_count(const ob_document* d) { return d ? (int)d->doc->skeleton.skinSets.size() : 0; }
+const char* ob_document_skin_set_name(const ob_document* d, int i) {
+  return d && i >= 0 && i < (int)d->doc->skeleton.skinSets.size() ? d->doc->skeleton.skinSets[i].name.c_str() : nullptr;
+}
 const char* ob_document_skin_name(const ob_document* d, int i) {
   return d && i >= 0 && i < (int)d->doc->skeleton.skins.size() ? d->doc->skeleton.skins[i].name.c_str() : nullptr;
 }
@@ -303,10 +307,7 @@ int ob_instance_set_skin(ob_instance* o, const char* skin) {
   if (!o) return fail("instance is NULL");
   return guard([&] {
     if (skin && *skin) {
-      bool found = false;
-      for (const auto& s : o->doc->skeleton.skins)
-        if (s.name == skin || s.id == skin) found = true;
-      if (!found) return fail(std::string("Skin \"") + skin + "\" not found");
+      if (!o->doc->findSkin(skin)) return fail(std::string("Skin \"") + skin + "\" not found");
       o->inst->skeleton->setSkin(std::string(skin));
     } else
       o->inst->skeleton->setSkin(nullptr);
@@ -345,6 +346,38 @@ int ob_instance_queue(ob_instance* o, const char* anim, int loop, int track, dou
 
 void ob_instance_clear_tracks(ob_instance* o) {
   if (o) o->inst->animationState->clearTracks();
+}
+
+int ob_instance_play_mix(ob_instance* o, const char* anim, int loop, int track, double mix) {
+  if (!o || !anim) return fail("bad arguments");
+  return guard([&] {
+    if (o->inst->stateMachine) {
+      o->inst->stateMachine->dispose();
+      o->inst->stateMachine.reset();
+    }
+    o->inst->animationState->setAnimation(track, anim, loop != 0, mix < 0 ? std::nullopt : std::optional<double>(mix));
+    return 1;
+  });
+}
+
+static TrackEntry* trackEntry(ob_instance* o, int track) {
+  if (!o) return nullptr;
+  auto& tracks = o->inst->animationState->tracks;
+  return track >= 0 && (size_t)track < tracks.size() ? tracks[(size_t)track].get() : nullptr;
+}
+
+int ob_instance_set_track_additive(ob_instance* o, int track, int additive) {
+  TrackEntry* e = trackEntry(o, track);
+  if (!e) return fail("no animation on that track");
+  e->additive = additive != 0;
+  return 1;
+}
+
+int ob_instance_set_track_alpha(ob_instance* o, int track, double alpha) {
+  TrackEntry* e = trackEntry(o, track);
+  if (!e) return fail("no animation on that track");
+  e->alpha = alpha;
+  return 1;
 }
 
 int ob_instance_use_state_machine(ob_instance* o, const char* name) {

@@ -94,8 +94,34 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - **Motion blur** in image and video exports: each frame averages several renders over the time the shutter is open
   before it (colour weighted by coverage, so transparent backgrounds stay clean). Export dialog, CLI
   `--motion-blur 8 --shutter 0.5`, MCP `export_file` `motionBlur`.
+- **Additive animation tracks.** A track entry with `additive: true` adds its animation's change from the setup pose on
+  top of the tracks below it, scaled by the entry's alpha, instead of replacing them: breathing over a walk, a recoil
+  over any pose. Fades between additive entries blend their changes, so they don't pop. `saveState` keeps the flag.
+  In every runtime (`TrackEntry.additive`; C API `ob_instance_set_track_additive` and `ob_instance_set_track_alpha`; Godot `set_track_additive`); the conformance suite has
+  new `tracks` cases.
+- **Skin sets.** Named groups of skins shown together (`skeleton.skinSets`): a hat skin with a coat skin, set by name
+  like a skin, from skin keys too. Later skins win where two have the same attachment, and the skin bones and skin
+  constraints of all of them are active. Every runtime supports them; a new `skinSets` conformance fixture covers them.
+  MCP and ops: `add_skin_set`, `update_skin_set`, `delete_skin_set`.
+- **Auto weights reach.** `autoWeights` takes `maxDistance`: bones farther than that from a vertex don't weight it (its
+  nearest bone always does), so a mesh near several limbs binds only to the ones it touches.
 
 ### Editor
+- **Pin rows** to the top of the dopesheet (the pin on a bone's or part's row; remembered between sessions).
+- **Keyed only**: in Animate mode, a Skeleton list filter that shows just the bones and parts the current animation
+  keys (and their parents).
+- **Align and distribute** bones (two or more selected: left, centre, right, top, middle, bottom, and even spacing) and
+  parts (in Setup mode, by their bounds), from the Inspector or the command palette, as one undo step. In Animate mode
+  aligning bones sets keys (with auto-key on).
+- **Brush shapes**: the weight brush and soft selection get a **Shape** (smooth, dome, linear, sharp, hard) with a
+  curve preview, and soft selection gets a **Strength**.
+- **Reach** for auto weights, next to every Auto weights button.
+- **Skin sets** in the Skins list: click a set to show its skins together, toggle skins in or out of it, key it in
+  Animate mode. Play mode's skin list includes them.
+
+  ![Skin set "parade" showing three skins together](docs/changelog/week-9/skin-sets.webp)
+  ![Animate mode: "head" pinned in the dopesheet, Keyed only on, Align 3 bones](docs/changelog/week-9/pin-align-keyed.webp)
+  ![Weights tool: brush Shape with its curve, and Reach for Auto](docs/changelog/week-9/weight-brush.webp)
 - Mask Inspector: an **Inverse** checkbox.
 - Animate mode, part Inspector: **In "folder"** buttons key the part one place back or forward among the parts of its
   folder, on that folder's draw order timeline. The dopesheet shows it as **Draw order: folder**.

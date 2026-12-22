@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { attachmentOwner, defaultSkin, descendantIds, get, getAttachment, newId, sortBones } from "../document.ts";
 import { pruneNested } from "../nested.ts";
-import { distToSegmentSq, ellipseMesh, gridMesh, shapeOutline, stripMesh, triangulate } from "../geometry.ts";
+import { ellipseMesh, gridMesh, shapeOutline, stripMesh, triangulate } from "../geometry.ts";
 import { smoothKnots } from "../path.ts";
 import { apply as applyM, invert, lerpColor, parseHex, toHex, worldRotation } from "../math.ts";
 import { setupWorld } from "../setup.ts";
@@ -9,7 +9,7 @@ import { constraintOrder, nextConstraintOrder } from "../constraints.ts";
 import type { Attachment, BoneData, OpenBoneDocument, SkinData, SliderData, TransformConstraintData, TransformMapping, VertexWeight } from "../types.ts";
 import { defineOp, hex, optId, ref } from "./registry.ts";
 import { checkSequenceProps } from "./sequence-props.ts";
-import { swapInfluence } from "../weights.ts";
+import { type BoneSegment, autoWeightsAt, swapInfluence } from "../weights.ts";
 
 const inherit = z.enum(["normal", "onlyTranslation", "noRotation", "noScale"]);
 const blend = z.enum(["normal", "additive", "multiply", "screen"]);
@@ -236,10 +236,75 @@ function nonDefaultSkin(doc: OpenBoneDocument, ref: string, action: string): Ski
   return skin;
 }
 
-function assertSkinName(doc: OpenBoneDocument, name: string, except?: SkinData) {
+function assertSkinName(doc: OpenBoneDocument, name: string, except?: { name: string }) {
   if (!name.trim()) throw new Error("Skin name cannot be empty");
   if (doc.skeleton.skins.some((s) => s !== except && s.name === name)) throw new Error(`A skin named "${name}" already exists`);
+  if (doc.skeleton.skinSets?.some((s) => s !== except && s.name === name)) throw new Error(`A skin set named "${name}" already exists`);
 }
+
+const skinSetSkins = z.array(ref("Skin")).min(1).describe("Skins in the set, in order: a later skin's attachment wins where two have the same slot and name");
+
+/** Skin ids for a skin set (no default skin, no repeats). */
+function setMembers(doc: OpenBoneDocument, refs: string[]): string[] {
+  const ids: string[] = [];
+  for (const r of refs) {
+    const s = get.skin(doc, r);
+    if (s === defaultSkin(doc)) throw new Error("The default skin is always shown under every skin: leave it out of skin sets");
+    if (!ids.includes(s.id)) ids.push(s.id);
+  }
+  return ids;
+}
+
+function getSkinSet(doc: OpenBoneDocument, r: string) {
+  const set = doc.skeleton.skinSets?.find((s) => s.id === r || s.name === r);
+  if (!set) throw new Error(`Skin set "${r}" not found${doc.skeleton.skinSets?.length ? ` (skin sets: ${doc.skeleton.skinSets.map((s) => s.name).join(", ")})` : " (there are none)"}`);
+  return set;
+}
+
+defineOp({
+  name: "addSkinSet",
+  group: "rig",
+  description:
+    "Add a skin set: skins shown together (e.g. a hat skin + a coat skin). Set it like a skin (by name) in the editor, in runtimes (setSkin) or in skin keys; later skins win where two have the same slot and attachment name.",
+  schema: z.object({ id: optId, name: z.string(), skins: skinSetSkins }),
+  apply(doc, a) {
+    assertSkinName(doc, a.name);
+    const id = (a.id ??= newId("skinset"));
+    (doc.skeleton.skinSets ??= []).push({ id, name: a.name, skins: setMembers(doc, a.skins) });
+    return { id };
+  },
+});
+
+defineOp({
+  name: "updateSkinSet",
+  group: "rig",
+  description: "Rename a skin set or change its skins (the whole list, in order).",
+  schema: z.object({ skinSet: z.string().describe("Skin set id or name"), name: z.string().optional(), skins: skinSetSkins.optional() }),
+  apply(doc, a) {
+    const set = getSkinSet(doc, a.skinSet);
+    if (a.name !== undefined && a.name !== set.name) {
+      assertSkinName(doc, a.name, set);
+      set.name = a.name;
+    }
+    if (a.skins) set.skins = setMembers(doc, a.skins);
+    return {};
+  },
+});
+
+defineOp({
+  name: "deleteSkinSet",
+  group: "rig",
+  description: "Delete a skin set (its skins stay). Skin keys that switched to it go back to the game's skin.",
+  schema: z.object({ skinSet: z.string().describe("Skin set id or name") }),
+  apply(doc, a) {
+    const set = getSkinSet(doc, a.skinSet);
+    doc.skeleton.skinSets = doc.skeleton.skinSets!.filter((s) => s !== set);
+    if (!doc.skeleton.skinSets.length) delete doc.skeleton.skinSets;
+    for (const anim of doc.animations)
+      for (const tl of anim.timelines) if (tl.target === "skin") for (const k of tl.keys) if (k.value === set.id) k.value = null;
+    return {};
+  },
+});
 
 defineOp({
   name: "renameSkin",
@@ -262,6 +327,15 @@ defineOp({
   apply(doc, a) {
     const skin = nonDefaultSkin(doc, a.skin, "deleted");
     doc.skeleton.skins = doc.skeleton.skins.filter((s) => s !== skin);
+    // Skin sets drop it; a set left empty goes too.
+    if (doc.skeleton.skinSets) {
+      for (const set of doc.skeleton.skinSets) set.skins = set.skins.filter((id) => id !== skin.id);
+      const empty = new Set(doc.skeleton.skinSets.filter((set) => !set.skins.length).map((set) => set.id));
+      doc.skeleton.skinSets = doc.skeleton.skinSets.filter((set) => !empty.has(set.id));
+      if (!doc.skeleton.skinSets.length) delete doc.skeleton.skinSets;
+      for (const anim of doc.animations)
+        for (const tl of anim.timelines) if (tl.target === "skin") for (const k of tl.keys) if (k.value !== null && empty.has(k.value)) k.value = null;
+    }
     // Skin keys that switched to it go back to the game's skin.
     for (const anim of doc.animations)
       for (const tl of anim.timelines) if (tl.target === "skin") for (const k of tl.keys) if (k.value === skin.id) k.value = null;
@@ -919,12 +993,17 @@ defineOp({
     bones: z.array(ref("Bone")).min(1).describe("Bones that may influence the mesh"),
     maxInfluences: z.number().int().min(1).max(4).default(2),
     falloff: z.number().positive().default(2).describe("Higher = sharper transitions"),
+    maxDistance: z
+      .number()
+      .positive()
+      .optional()
+      .describe("Reach in skeleton units: bones farther than this from a vertex don't influence it (its nearest bone always does). Default: no limit"),
     more: moreMeshes,
   }),
   apply: (doc, a) => forEachMesh(a, (t) => autoWeightsOne(doc, { ...a, ...t })),
 });
 
-function autoWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: string; skin?: string; bones: string[]; maxInfluences: number; falloff: number }) {
+function autoWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: string; skin?: string; bones: string[]; maxInfluences: number; falloff: number; maxDistance?: number }) {
   {
     const slot = get.slot(doc, a.slot);
     const att = getAttachment(doc, slot.id, a.attachment, a.skin ? get.skin(doc, a.skin).id : undefined);
@@ -932,22 +1011,18 @@ function autoWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: st
     const world = setupWorld(doc);
     const slotM = world.get(slot.bone)!;
     const bones = a.bones.map((r) => get.bone(doc, r));
+    const segs: BoneSegment[] = bones.map((b) => {
+      const m = world.get(b.id)!;
+      const [ex, ey] = applyM(m, Math.max(b.length, 1e-3), 0);
+      return { id: b.id, ax: m.x, ay: m.y, ex, ey };
+    });
     const weights: VertexWeight[][] = [];
     for (let i = 0; i < att.vertices.length; i += 2) {
       const [wx, wy] = applyM(slotM, att.vertices[i], att.vertices[i + 1]);
-      const scored = bones.map((b) => {
-        const m = world.get(b.id)!;
-        const [ex, ey] = applyM(m, Math.max(b.length, 1e-3), 0);
-        const d = Math.sqrt(distToSegmentSq(wx, wy, m.x, m.y, ex, ey));
-        return { b, m, score: 1 / Math.pow(d + 1, a.falloff) };
-      });
-      scored.sort((p, q) => q.score - p.score);
-      const top = scored.slice(0, a.maxInfluences);
-      const total = top.reduce((s, t) => s + t.score, 0);
       weights.push(
-        top.map(({ b, m, score }) => {
-          const [lx, ly] = applyM(invert(m), wx, wy);
-          return { bone: b.id, x: lx, y: ly, weight: score / total };
+        autoWeightsAt(wx, wy, segs, a.maxInfluences, a.falloff, a.maxDistance).map(({ id, weight }) => {
+          const [lx, ly] = applyM(invert(world.get(id)!), wx, wy);
+          return { bone: id, x: lx, y: ly, weight };
         }),
       );
     }

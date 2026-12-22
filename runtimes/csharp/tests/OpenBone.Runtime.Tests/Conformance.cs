@@ -152,7 +152,7 @@ namespace OpenBone.Tests
                     if (kind == "animation") inst.Play(c.GetProperty("animation").GetString(), true);
                 }
                 else if (kind == "stateMachine") sm = inst.UseStateMachine(c.GetProperty("stateMachine").GetString());
-                else if (kind != "restore")
+                else if (kind != "restore" && kind != "tracks")
                 {
                     errors.Add($"{file} {name}: unknown case kind \"{kind}\"");
                     continue;
@@ -170,6 +170,22 @@ namespace OpenBone.Tests
                             if (a.TryGetProperty("fire", out var f)) sm.Fire(f.GetString());
                             else if (a.TryGetProperty("input", out var inp)) sm.SetInput(inp.GetString(), Value(a.GetProperty("value")));
                             else inst.Pointer(a.GetProperty("pointer").GetString(), a.GetProperty("x").GetDouble(), a.GetProperty("y").GetDouble());
+                        }
+                    };
+                }
+                if (c.TryGetProperty("tracks", out var tracksJson) && tracksJson.ValueKind == JsonValueKind.Array)
+                {
+                    // kind "tracks" (and its restore case): SetAnimation with a linear fade, then the entry's Additive and Alpha.
+                    var tracks = tracksJson.EnumerateArray().ToList();
+                    before = (i, t) =>
+                    {
+                        foreach (var a in tracks)
+                        {
+                            if (Math.Abs(a.GetProperty("t").GetDouble() - t) > Dt / 2) continue;
+                            var e = inst.AnimationState.SetAnimation(a.GetProperty("track").GetInt32(), a.GetProperty("animation").GetString(),
+                                a.GetProperty("loop").GetBoolean(), a.GetProperty("mix").GetDouble(), Curve.Linear);
+                            e.Additive = a.GetProperty("additive").GetBoolean();
+                            if (a.TryGetProperty("alpha", out var alpha)) e.Alpha = alpha.GetDouble();
                         }
                     };
                 }

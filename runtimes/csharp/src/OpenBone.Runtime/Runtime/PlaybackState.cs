@@ -164,9 +164,7 @@ namespace OpenBone
             if (st == null || !st.IsObject) throw new FormatException("Not an OpenBone skeleton state");
             SkinData SkinOf(string id)
             {
-                if (id == null) return null;
-                foreach (var k in Doc.Skeleton.Skins) if (k.Id == id) return k;
-                return null;
+                return id == null ? null : Doc.FindSkin(id);
             }
             X = st.Num("x");
             Y = st.Num("y");
@@ -278,6 +276,7 @@ namespace OpenBone
             o.Set("mixDuration", PlaybackState.Num(e.MixDuration));
             o.Set("mixCurve", PlaybackState.CurveJson(e.MixCurve));
             o.Set("completedLoops", PlaybackState.Num(e.CompletedLoops));
+            if (e.Additive) o.Set("additive", JsonValue.Bool(true));
             o.Set("mixingFrom", e.MixingFrom != null ? SaveEntry(e.MixingFrom) : JsonValue.Null);
             return o;
         }
@@ -294,6 +293,7 @@ namespace OpenBone
                 MixDuration = s.Num("mixDuration"),
                 MixCurve = PlaybackState.CurveFrom(s.Get("mixCurve")),
                 CompletedLoops = s.Num("completedLoops"),
+                Additive = s.Bool("additive"),
             };
             var from = PlaybackState.Obj(s, "mixingFrom");
             if (from != null) e.MixingFrom = RestoreEntry(from);

@@ -105,7 +105,12 @@ for (DrawItem it : inst.drawList()) { /* vertices, uvs, indices, color, dark, bl
 `setText`. `inst.animationState` queues and mixes animations on tracks (`setAnimation`, `addAnimation`); a fade
 eases with an optional `Curve` (`setAnimation(track, anim, loop, mix, Curve.bezier(0.42, 0, 0.58, 1))`, default
 `defaultMixCurve`, linear), state-machine transitions with their `curve`, and interrupting a fade keeps the older
-one fading out underneath instead of popping.
+one fading out underneath instead of popping. Additive tracks (spec §6): set `additive = true` on the `TrackEntry`
+`setAnimation` returns and the track adds its bones' change from the setup pose (times its `alpha`) on top of the
+tracks below instead of replacing their pose (breathing or a recoil over any walk); its other keys blend in by `alpha`.
+Skin sets (spec §8.1): `skeleton.setSkin("outfit")` takes a set's name or id like a skin's (`doc.skeleton.skinSets`)
+and shows its skins together, a later skin's attachment winning on the same slot and name; skin keys may switch to one,
+and `doc.findSkin(ref)` gives the combined skin.
 Draw item vertices are skeleton space (y up); uvs are in the item's texture (an image, or an atlas page when packed).
 Document fonts are in `doc.fonts` (`FontAsset`: family, `data:` URL or relative path, weight, style);
 `doc.findFont(family, weight)` picks the one a text of that family and weight uses (null: use an installed font).

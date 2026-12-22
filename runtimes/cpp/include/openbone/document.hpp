@@ -347,10 +347,23 @@ struct NestedSkeletonData {
   double speed = 1, offset = 0;
 };
 
+/** Skins shown together as one (spec §8.1 "Skin sets"): a later skin's attachment wins on the same slot and name. */
+struct SkinSetData {
+  Id id;
+  std::string name;
+  std::vector<Id> skins;
+};
+
 struct SkeletonData {
   std::vector<BoneData> bones;
   std::vector<SlotData> slots;
   std::vector<SkinData> skins;
+  std::vector<SkinSetData> skinSets;
+  /**
+   * Each skin set as one combined skin (parallel to `skinSets`, built at load): the set's id and name, its skins'
+   * attachments in order (non-owning: `list` is empty, use `keys` / `byName`), the union of their bones and constraints.
+   */
+  std::vector<SkinData> skinSetSkins;
   std::vector<IkConstraintData> ik;
   std::vector<TransformConstraintData> transform;
   std::vector<PathConstraintData> path;
@@ -567,6 +580,8 @@ struct Document {
   std::optional<AudioData> audio;
 
   const AnimationData* findAnimation(const std::string& idOrName) const;
+  /** A skin by id or name, else a skin set (as one combined skin, `skeleton.skinSetSkins`) by id or name; or nullptr. */
+  const SkinData* findSkin(const std::string& ref) const;
   /**
    * Sampling for an image or atlas page id: an atlas's own filterMin/filterMag/wrap win for its pages, then the
    * document's textureFilter, then linear + clamp. It never changes the pose or the draw list.
@@ -595,8 +610,8 @@ inline constexpr int MAX_FORMAT_VERSION = 2;
  * Features this runtime plays (`requires` of a version 2 document; core/requirements.ts:KNOWN_FEATURES). A document
  * that requires anything else is refused with an error naming it.
  */
-inline const std::array<const char*, 7> KNOWN_FEATURES = {"inverseClipping", "vertexColors", "skinKeys", "attachmentFades",
-                                                          "drawOrderFolders", "boundingCircles", "nestedSkeletons"};
+inline const std::array<const char*, 8> KNOWN_FEATURES = {"inverseClipping", "vertexColors", "skinKeys", "attachmentFades",
+                                                          "drawOrderFolders", "boundingCircles", "nestedSkeletons", "skinSets"};
 
 /** Parse a .obone JSON document. Throws std::runtime_error on invalid input. */
 std::shared_ptr<const Document> loadJson(const std::string& text);

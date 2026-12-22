@@ -99,6 +99,16 @@ import VectorSquare from "lucide-solid/icons/vector-square";
 import Volume1 from "lucide-solid/icons/volume-1";
 import Volume2 from "lucide-solid/icons/volume-2";
 import VolumeX from "lucide-solid/icons/volume-x";
+import Pin from "lucide-solid/icons/pin";
+import KeySquare from "lucide-solid/icons/key-square";
+import AlignStartVertical from "lucide-solid/icons/align-start-vertical";
+import AlignCenterVertical from "lucide-solid/icons/align-center-vertical";
+import AlignEndVertical from "lucide-solid/icons/align-end-vertical";
+import AlignStartHorizontal from "lucide-solid/icons/align-start-horizontal";
+import AlignCenterHorizontal from "lucide-solid/icons/align-center-horizontal";
+import AlignEndHorizontal from "lucide-solid/icons/align-end-horizontal";
+import DistributeX from "lucide-solid/icons/align-horizontal-distribute-center";
+import DistributeY from "lucide-solid/icons/align-vertical-distribute-center";
 import Wind from "lucide-solid/icons/wind";
 import Shirt from "lucide-solid/icons/shirt";
 import Workflow from "lucide-solid/icons/workflow";
@@ -163,6 +173,16 @@ const ICONS = {
   moveX: MoveHorizontal,
   moveY: MoveVertical,
   muted: VolumeX,
+  pin: Pin,
+  keyedOnly: KeySquare,
+  alignLeft: AlignStartVertical,
+  alignCenterX: AlignCenterVertical,
+  alignRight: AlignEndVertical,
+  alignTop: AlignStartHorizontal,
+  alignCenterY: AlignCenterHorizontal,
+  alignBottom: AlignEndHorizontal,
+  distributeX: DistributeX,
+  distributeY: DistributeY,
   number: Hash,
   onion: Ghost,
   particles: Sparkles,

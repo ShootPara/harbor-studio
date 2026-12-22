@@ -109,6 +109,56 @@ public final class Animations {
     return m == null ? null : new MixChain(java.util.Collections.singletonList(new MixLink(m.into, 1 - m.alpha)), 1);
   }
 
+  private static final java.util.Map<AnimationData, List<Timeline>[]> BONE_PARTS =
+      java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+  /** An animation's timelines split into its bone timelines ([0]) and the rest ([1]), cached per animation. */
+  @SuppressWarnings("unchecked")
+  public static List<Timeline>[] splitBoneTimelines(AnimationData anim) {
+    return BONE_PARTS.computeIfAbsent(anim, a -> {
+      List<Timeline> bones = new ArrayList<>(), rest = new ArrayList<>();
+      for (Timeline tl : a.timelines) (tl.target.equals("bone") ? bones : rest).add(tl);
+      return new List[] {bones, rest};
+    });
+  }
+
+  private static final String[] ADD_PROPS = {"x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"};
+
+  /**
+   * Add a pose on top of the current one: {@code poseBones} poses the bones from the setup pose, and each bone's change
+   * from the setup pose (x, y, rotation the short way, scale, shear) times {@code mix} is added to the pose that was there
+   * before. Inherit modes aren't added: a bone keeps the mode underneath unless {@code keysInherit} has it and {@code mix}
+   * is at least 0.5. Used by additive animation tracks and additive sliders.
+   */
+  public static void applyAdditive(Skeleton sk, double mix, Runnable poseBones, Set<String> keysInherit) {
+    if (mix <= 0) return;
+    List<Bone> bones = sk.bones;
+    double[][] before = new double[bones.size()][ADD_PROPS.length];
+    Inherit[] inherits = new Inherit[bones.size()];
+    for (int i = 0; i < bones.size(); i++) {
+      for (int k = 0; k < ADD_PROPS.length; k++) before[i][k] = bones.get(i).get(ADD_PROPS[k]);
+      inherits[i] = bones.get(i).inherit;
+    }
+    for (Bone b : bones) b.setToSetupPose();
+    poseBones.run();
+    for (int i = 0; i < bones.size(); i++) {
+      Bone b = bones.get(i);
+      for (int k = 0; k < ADD_PROPS.length; k++) {
+        String p = ADD_PROPS[k];
+        double d = b.get(p) - b.data.get(p);
+        b.set(p, before[i][k] + (p.equals("rotation") ? MathUtil.wrapDeg(d) : d) * mix);
+      }
+      if (mix < 0.5 || keysInherit == null || !keysInherit.contains(b.data.id)) b.inherit = inherits[i];
+    }
+  }
+
+  /** Ids of the bones an animation keys the inherit mode of. */
+  public static Set<String> inheritKeyed(AnimationData anim) {
+    Set<String> ids = new HashSet<>();
+    for (Timeline tl : anim.timelines) if (tl.target.equals("bone") && tl.property.equals("inherit")) ids.add(tl.id);
+    return ids;
+  }
+
   /** The lerp weight a chain member applies a blending timeline with (see {@link MixChain}). */
   public static double chainAlpha(MixChain chain, Timeline tl) {
     double remaining = 1;

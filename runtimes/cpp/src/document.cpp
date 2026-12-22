@@ -574,6 +574,43 @@ std::shared_ptr<const Document> build(const json& j) {
       x.constraints = strs(k, "constraints");
       s.skins.push_back(std::move(x));
     }
+  if (const json* ss = get(sk, "skinSets"))
+    for (const auto& k : *ss) {
+      SkinSetData x;
+      x.id = str(k, "id");
+      x.name = str(k, "name");
+      x.skins = strs(k, "skins");
+      s.skinSets.push_back(std::move(x));
+    }
+  // Each set as one combined skin: attachments of its skins in order (a later one wins, JS spread key order), the union
+  // of their bones and constraints in first-seen order; unknown skin ids skipped.
+  for (const auto& set : s.skinSets) {
+    SkinData c;
+    c.id = set.id;
+    c.name = set.name;
+    for (const Id& id : set.skins) {
+      const SkinData* m = nullptr;
+      for (const auto& k : s.skins)
+        if (k.id == id) {
+          m = &k;
+          break;
+        }
+      if (!m) continue;
+      for (const auto& [slot, sa] : m->attachments) {
+        SlotAttachments& out = c.attachments[slot];
+        for (size_t i = 0; i < sa.keys.size(); i++) {
+          const std::string& key = sa.keys[i];
+          if (!out.byName.count(key)) out.keys.push_back(key);
+          out.byName[key] = sa.list[i].get();
+        }
+      }
+      for (const Id& b : m->bones)
+        if (std::find(c.bones.begin(), c.bones.end(), b) == c.bones.end()) c.bones.push_back(b);
+      for (const Id& k : m->constraints)
+        if (std::find(c.constraints.begin(), c.constraints.end(), k) == c.constraints.end()) c.constraints.push_back(k);
+    }
+    s.skinSetSkins.push_back(std::move(c));
+  }
   if (const json* cs = get(sk, "ik"))
     for (const auto& c : *cs) {
       IkConstraintData x;
@@ -1046,6 +1083,14 @@ TextureSampling Document::textureSampling(const Id& textureId) const {
 const AnimationData* Document::findAnimation(const std::string& ref) const {
   for (const auto& a : animations)
     if (a.id == ref || a.name == ref) return &a;
+  return nullptr;
+}
+const SkinData* Document::findSkin(const std::string& ref) const {
+  if (ref.empty()) return nullptr;
+  for (const auto& k : skeleton.skins)
+    if (k.id == ref || k.name == ref) return &k;
+  for (size_t i = 0; i < skeleton.skinSets.size(); i++)
+    if (skeleton.skinSets[i].id == ref || skeleton.skinSets[i].name == ref) return &skeleton.skinSetSkins[i];
   return nullptr;
 }
 const AnimationData* Document::animationById(const Id& id) const {

@@ -307,8 +307,16 @@ private func runCase(_ doc: OpenBoneDocument, _ c: JSON, queries: JSON?, others:
         out.append(rec.sample(inst, t: 0, machine: machine))
     }
     let actions = c["actions"].array
+    // kind "tracks" (and its restore case): play with a linear fade, then the entry's additive flag and alpha.
+    let tracks = c["tracks"].array
     for i in first ... max(steps, first) where steps >= first {
         let t = Double(i - 1) * dt
+        for a in tracks where abs((a["t"].double ?? -1) - t) <= dt / 2 {
+            let track = Int(a["track"].double ?? 0)
+            try inst.play(a["animation"].string ?? "", loop: a["loop"] == .bool(true), track: track, mix: a["mix"].double ?? 0)
+            try inst.setTrackAdditive(track, a["additive"] == .bool(true))
+            if let alpha = a["alpha"].double { try inst.setTrackAlpha(track, alpha) }
+        }
         for a in actions where abs((a["t"].double ?? -1) - t) <= dt / 2 {
             do {
                 if let trigger = a["fire"].string { try inst.fire(trigger) }
@@ -341,7 +349,7 @@ final class ConformanceTests: XCTestCase {
         "atlas-knight", "atlas-polygons", "atlas-walker", "bounds", "clipping", "constraints", "dynamics", "easedMix", "example-button",
         "example-campfire", "example-crash", "example-fox", "example-knight", "example-robot", "example-rocket",
         "example-tail", "example-walker", "example-windswept", "foldersAndCircles", "interactive", "layers", "mapping", "meshes", "mixing",
-        "nested", "paths", "rigging", "skinsAndFades", "transforms", "vertexColors",
+        "nested", "paths", "rigging", "skinSets", "skinsAndFades", "transforms", "vertexColors",
     ]
 
     func testEveryFileIsListed() throws {
@@ -422,6 +430,7 @@ final class ConformanceTests: XCTestCase {
     func testNested() throws { try run("nested") }
     func testPaths() throws { try run("paths") }
     func testRigging() throws { try run("rigging") }
+    func testSkinSets() throws { try run("skinSets") }
     func testSkinsAndFades() throws { try run("skinsAndFades") }
     func testTransforms() throws { try run("transforms") }
     func testVertexColors() throws { try run("vertexColors") }

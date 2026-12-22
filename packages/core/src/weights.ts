@@ -1,3 +1,5 @@
+import { distToSegmentSq } from "./geometry.ts";
+
 /**
  * Weight-table helpers shared by the editor's weight tools and the weight ops. A vertex's influences are a
  * bone id → weight map that sums to 1. "Locked" bones (like Spine's weight locks) keep their weight exactly;
@@ -84,3 +86,38 @@ export function restoreLocked(m: Influences, before: Influences, locked: Readonl
   }
   renormalizeAround(m, locked);
 }
+
+/** A bone as a world-space segment for auto weights (origin to tip). */
+export interface BoneSegment {
+  id: string;
+  ax: number;
+  ay: number;
+  ex: number;
+  ey: number;
+}
+
+/**
+ * Auto weights for one world point: each bone scores `1 / (d + 1)^falloff` by its distance d to the point, the best
+ * `maxInfluences` share the weight in proportion to their scores. With `maxDistance`, bones farther than that from
+ * the point get no weight (the nearest bone always keeps it, so every point stays bound).
+ */
+export function autoWeightsAt(
+  x: number,
+  y: number,
+  bones: readonly BoneSegment[],
+  maxInfluences: number,
+  falloff: number,
+  maxDistance?: number,
+): { id: string; weight: number }[] {
+  if (!bones.length) return [];
+  const scored = bones.map((s) => {
+    const d = Math.sqrt(distToSegmentSq(x, y, s.ax, s.ay, s.ex, s.ey));
+    return { id: s.id, d, score: 1 / Math.pow(d + 1, falloff) };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  let top = scored.slice(0, maxInfluences);
+  if (maxDistance !== undefined && maxDistance > 0) top = top.filter((s, i) => i === 0 || s.d <= maxDistance);
+  const total = top.reduce((s, t) => s + t.score, 0) || 1;
+  return top.map((t) => ({ id: t.id, weight: t.score / total }));
+}
+

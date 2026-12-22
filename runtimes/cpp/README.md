@@ -78,6 +78,14 @@ Main types (`include/openbone/runtime.hpp`): `Document` (immutable, shareable be
 Cross-fades ease with a curve: `setAnimation`/`addAnimation` take an optional `Curve` (default `defaultMixCurve`,
 linear), and state-machine transitions use their `curve`. Interrupting a fade keeps the older one fading out
 underneath (up to 8 deep) instead of popping.
+Additive tracks (spec §6): set `entry->additive = true` on what `setAnimation` returns and the track adds its bones'
+change from the setup pose (times `entry->alpha`) on top of the tracks below instead of replacing their pose, e.g.
+breathing or a recoil over any walk; its other keys (colours, attachments, constraint values) blend in by `alpha` as on
+any track. Saved in the playback state.
+Skin sets (spec §8.1): `setSkin("outfit")` takes a set's name or id like a skin's (`doc.skeleton.skinSets`) and shows
+its skins together, a later skin's attachment winning on the same slot and name; skin keys may switch to one, and
+`Document::findSkin(ref)` gives the combined skin. C API: `ob_instance_set_skin` takes a set too;
+`ob_document_skin_set_count` / `ob_document_skin_set_name` list them.
 Playback state (spec §13): `Instance::saveState()` returns JSON text (tracks or state machine, physics, particles, skin,
 placement) and `restoreState(json)` puts it back, also from any other OpenBone runtime; `clone()` copies an instance at the
 same point. Atlas per skin: `AtlasPage::skin`, `AtlasData::perSkin` and `Document::atlasPagesForSkins({"red"})`.
@@ -110,6 +118,7 @@ ob_document_free(doc);
 ```
 
 Also: animation / skin / state machine / input / texture listings on the document, `ob_instance_play` / `queue`,
+`ob_instance_play_mix` (fade length), `ob_instance_set_track_additive` / `set_track_alpha` (additive tracks),
 `ob_document_font` (fonts the document ships), `set_bool` / `set_number` / `set_string` / `fire` / `get_input`, `active_state`, `set_text`, `set_transform`, bones, slots,
 clipping masks (`ob_instance_clip`), bounds, playback state (`ob_instance_save_state` → JSON, `ob_instance_restore_state`,
 `ob_instance_clone`), atlas per skin (`ob_document_atlas_page_skin`, `ob_document_atlas_pages_for_skins`), nested
@@ -131,7 +140,7 @@ a bone out of the pose (the bone stays at its setup position on the axes taken, 
 `advance`, `take()` returns the movement since the last call in the bone's parent space, `takeInSkeleton(skeleton)` in
 skeleton space (y up, flips applied); move your game object by it. Each animation that keys the bone adds its own
 movement over the time step, loop wraps included, mixed in the order the tracks and state machine layers apply, each
-at its weight over what came before. The Godot node uses it.
+at its weight over what came before (additive tracks are left out). The Godot node uses it.
 
 ## Bounding boxes and path constant speed
 

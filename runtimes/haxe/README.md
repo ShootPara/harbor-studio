@@ -9,11 +9,11 @@ events and audio commands. It does no rendering: draw the `DrawItem`s with your 
 
 ## Status
 
-| Target | Command | Conformance (192 cases in 30 files, 50 of them `restore`) |
+| Target | Command | Conformance (207 cases in 31 files, 52 of them `restore`) |
 |---|---|---|
-| JS (node) | `haxe test-js.hxml` | **192/192** (scripts run on node's JavaScript engine) |
-| eval (interpreter) | `haxe test.hxml` | **180/192**, 12 scripted cases skipped |
-| Python 3 | `haxe test-python.hxml` | **180/192**, 12 scripted cases skipped |
+| JS (node) | `haxe test-js.hxml` | **207/207** (scripts run on node's JavaScript engine) |
+| eval (interpreter) | `haxe test.hxml` | **195/207**, 12 scripted cases skipped |
+| Python 3 | `haxe test-python.hxml` | **195/207**, 12 scripted cases skipped |
 
 Each command also runs the unit tests (`test/UnitTest.hx`: JS number strings, `toFixed` ties, `Math.fround`,
 templates, mulberry32, FNV-1a, earcut, `.obonb` decoding against the TypeScript decoder's output, document fonts,
@@ -81,7 +81,11 @@ class Main {
 `setText`. `inst.animationState` queues and mixes animations on tracks (`setAnimation`, `addAnimation`); a fade
 eases with an optional `Curve` (`setAnimationData(track, anim, loop, mix, Curve.makeBezier(0.42, 0, 0.58, 1))`,
 default `defaultMixCurve`, linear), state-machine transitions with their `curve`, and interrupting a fade keeps the
-older one fading out underneath instead of popping. Draw item
+older one fading out underneath instead of popping. Additive tracks (spec §6): set `additive = true` on the `TrackEntry`
+`setAnimation(track, anim, loop, ?mix, ?curve)` returns and the track adds its bones' change from the setup pose (times
+its `alpha`) on top of the tracks below instead of replacing their pose; its other keys blend in by `alpha`. Skin sets
+(spec §8.1): `skeleton.setSkin("outfit")` takes a set's name or id like a skin's and shows its skins together (a later
+skin's attachment wins on the same slot and name); `doc.findSkin(ref)` gives the combined skin. Draw item
 vertices are skeleton space (y up); uvs are in the item's texture (an image, or an atlas page when packed), v down.
 
 Playback state (docs/runtime-spec.md §13): `inst.saveState()` returns the snapshot as a `JObject` (`saveStateJson()`

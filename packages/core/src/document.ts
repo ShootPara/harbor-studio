@@ -1,4 +1,5 @@
 import type {
+  SkinSetData,
   AnimationData,
   Attachment,
   BoneData,
@@ -129,11 +130,43 @@ export const get = {
 
 export const defaultSkin = (d: OpenBoneDocument): SkinData => d.skeleton.skins[0];
 
+const combined = new WeakMap<SkinSetData, { skins: SkinData[]; skin: SkinData }>();
+/**
+ * A skin set as one skin: the attachments of its skins in order (a later skin wins on the same slot and name), the
+ * union of their skin bones and skin constraints, and the set's id and name. Cached while the set and its skins
+ * are unchanged.
+ */
+export function skinSetSkin(d: OpenBoneDocument, set: SkinSetData): SkinData {
+  const skins = set.skins.map((id) => d.skeleton.skins.find((s) => s.id === id)).filter((s): s is SkinData => !!s);
+  const hit = combined.get(set);
+  if (hit && hit.skins.length === skins.length && hit.skins.every((s, i) => s === skins[i])) return hit.skin;
+  const attachments: SkinData["attachments"] = {};
+  const bones = new Set<Id>();
+  const constraints = new Set<Id>();
+  for (const s of skins) {
+    for (const [slot, atts] of Object.entries(s.attachments)) attachments[slot] = { ...attachments[slot], ...atts };
+    for (const b of s.bones ?? []) bones.add(b);
+    for (const c of s.constraints ?? []) constraints.add(c);
+  }
+  const skin: SkinData = { id: set.id, name: set.name, attachments, ...(bones.size ? { bones: [...bones] } : {}), ...(constraints.size ? { constraints: [...constraints] } : {}) };
+  combined.set(set, { skins, skin });
+  return skin;
+}
+
+/** A skin by id or name, or a skin set (as one combined skin, see skinSetSkin) by id or name; null if neither. */
+export function findSkin(d: OpenBoneDocument, ref: string | null | undefined): SkinData | null {
+  if (!ref) return null;
+  const skin = d.skeleton.skins.find((s) => s.id === ref || s.name === ref);
+  if (skin) return skin;
+  const set = d.skeleton.skinSets?.find((s) => s.id === ref || s.name === ref);
+  return set ? skinSetSkin(d, set) : null;
+}
+
 /** Resolve the attachment a slot shows: active skin first, then default skin. */
 export function getAttachment(d: OpenBoneDocument, slotId: Id, name: string | null, skinId?: Id): Attachment | null {
   if (name == null) return null;
   if (skinId) {
-    const s = d.skeleton.skins.find((k) => k.id === skinId);
+    const s = d.skeleton.skins.find((k) => k.id === skinId) ?? findSkin(d, skinId);
     const a = s?.attachments[slotId]?.[name];
     if (a) return a;
   }
@@ -146,6 +179,12 @@ export function attachmentOwner(d: OpenBoneDocument, slotId: Id, name: string | 
   if (skinId) {
     const s = d.skeleton.skins.find((k) => k.id === skinId);
     if (s?.attachments[slotId]?.[name]) return s;
+    // A skin set: the last of its skins that has it.
+    const set = s ? undefined : d.skeleton.skinSets?.find((k) => k.id === skinId);
+    for (const id of [...(set?.skins ?? [])].reverse()) {
+      const m = d.skeleton.skins.find((k) => k.id === id);
+      if (m?.attachments[slotId]?.[name]) return m;
+    }
   }
   const def = defaultSkin(d);
   return def.attachments[slotId]?.[name] ? def : null;
@@ -161,13 +200,24 @@ export function slotAttachments(
   skinId?: Id | null,
 ): { name: string; attachment: Attachment; skin: SkinData; overrides: boolean }[] {
   const def = defaultSkin(d);
-  const active = skinId ? d.skeleton.skins.find((k) => k.id === skinId && k !== def) : undefined;
+  // The active skin's attachments for this slot, each with the skin it comes from (a skin set: its skins in order).
+  const members = skinId
+    ? (() => {
+        const s = d.skeleton.skins.find((k) => k.id === skinId);
+        if (s) return s === def ? [] : [s];
+        const set = d.skeleton.skinSets?.find((k) => k.id === skinId);
+        return (set?.skins ?? []).map((id) => d.skeleton.skins.find((k) => k.id === id)).filter((k): k is SkinData => !!k && k !== def);
+      })()
+    : [];
+  const over = new Map<string, { attachment: Attachment; skin: SkinData }>();
+  for (const m of members) for (const [name, attachment] of Object.entries(m.attachments[slotId] ?? {})) over.set(name, { attachment, skin: m });
   const base = def.attachments[slotId] ?? {};
-  const over = active?.attachments[slotId] ?? {};
   const out: { name: string; attachment: Attachment; skin: SkinData; overrides: boolean }[] = [];
-  for (const [name, attachment] of Object.entries(base))
-    out.push(over[name] ? { name, attachment: over[name], skin: active!, overrides: true } : { name, attachment, skin: def, overrides: false });
-  for (const [name, attachment] of Object.entries(over)) if (!base[name]) out.push({ name, attachment, skin: active!, overrides: false });
+  for (const [name, attachment] of Object.entries(base)) {
+    const o = over.get(name);
+    out.push(o ? { name, attachment: o.attachment, skin: o.skin, overrides: true } : { name, attachment, skin: def, overrides: false });
+  }
+  for (const [name, o] of over) if (!base[name]) out.push({ name, attachment: o.attachment, skin: o.skin, overrides: false });
   return out;
 }
 

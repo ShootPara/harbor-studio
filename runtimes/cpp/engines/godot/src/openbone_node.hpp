@@ -75,6 +75,10 @@ class OpenBoneSprite : public Node2D {
   bool is_loaded() const { return instance != nullptr; }
   bool play(const String& name, bool loop = true, int track = 0);
   bool queue(const String& name, bool loop = true, int track = 0, double delay = 0);
+  /** Make what plays on `track` additive (adds its pose on top of the tracks below; spec §6) or not. */
+  bool set_track_additive(int track, bool additive);
+  /** Weight (alpha, 0..1) of what plays on `track`. */
+  bool set_track_alpha(int track, double alpha);
   bool use_state_machine(const String& name);
   bool set_input(const String& name, const Variant& value);
   bool fire(const String& name);

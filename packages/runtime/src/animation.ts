@@ -380,3 +380,53 @@ export function seekAnimation(sk: Skeleton, anim: AnimationData | null, time: nu
   sk.seekParticles(time, pose);
   pose(time);
 }
+
+const boneParts = new WeakMap<AnimationData, [AnimationData, AnimationData]>();
+/** An animation split into its bone timelines and the rest (cached per animation). */
+export function splitBoneTimelines(anim: AnimationData): [bones: AnimationData, rest: AnimationData] {
+  let p = boneParts.get(anim);
+  if (!p) {
+    p = [
+      { ...anim, timelines: anim.timelines.filter((t) => t.target === "bone") },
+      { ...anim, timelines: anim.timelines.filter((t) => t.target !== "bone") },
+    ];
+    boneParts.set(anim, p);
+  }
+  return p;
+}
+
+const ADD_PROPS = ["x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"] as const;
+
+/**
+ * Add a pose on top of the current one: `poseBones` poses the bones from the setup pose, and each bone's change from
+ * the setup pose (x, y, rotation the short way, scale, shear) times `mix` is added to the pose that was there before.
+ * Inherit modes aren't added: a bone keeps the mode underneath unless `keysInherit` has it and `mix` is at least 0.5.
+ * Used by additive animation tracks and additive sliders.
+ */
+export function applyAdditive(sk: Skeleton, mix: number, poseBones: () => void, keysInherit?: ReadonlySet<string>) {
+  if (mix <= 0) return;
+  const bones = sk.bones;
+  const before = bones.map((b) => ADD_PROPS.map((p) => b[p]));
+  const inherits = bones.map((b) => b.inherit);
+  for (const b of bones) b.setToSetupPose();
+  poseBones();
+  bones.forEach((b, i) => {
+    ADD_PROPS.forEach((p, k) => {
+      const d = b[p] - b.data[p];
+      b[p] = before[i][k] + (p === "rotation" ? wrapAngle(d) : d) * mix;
+    });
+    if (mix < 0.5 || !keysInherit?.has(b.data.id)) b.inherit = inherits[i];
+  });
+}
+
+/** Ids of the bones an animation keys the inherit mode of. */
+export function inheritKeyed(anim: AnimationData): Set<string> {
+  return new Set(anim.timelines.filter((t) => t.target === "bone" && t.property === "inherit").map((t) => t.id));
+}
+
+function wrapAngle(d: number) {
+  d %= 360;
+  if (d > 180) d -= 360;
+  else if (d <= -180) d += 360;
+  return d;
+}

@@ -1,4 +1,4 @@
-import { newId } from "./document.ts";
+import { findSkin, newId } from "./document.ts";
 import type { AnimationData, Attachment, Id, NestedSkeletonData, OpenBoneDocument, Timeline } from "./types.ts";
 
 /**
@@ -111,8 +111,10 @@ export function nestSkeleton(doc: OpenBoneDocument, child: OpenBoneDocument, o: 
   sk.slots.splice(at, 0, ...newSlots);
 
   // Attachments: the child's default skin, with the chosen skin's on top, go into this document's default skin.
-  const chosen = o.skin ? csk.skins.find((x) => x.id === o.skin || x.name === o.skin) : undefined;
-  if (o.skin && !chosen) throw new Error(`Skin "${o.skin}" not found in the nested skeleton. Skins: ${csk.skins.map((x) => x.name).join(", ")}`);
+  // A skin or a skin set of the child.
+  const chosen = o.skin ? (findSkin(c, o.skin) ?? undefined) : undefined;
+  if (o.skin && !chosen)
+    throw new Error(`Skin "${o.skin}" not found in the nested skeleton. Skins: ${[...csk.skins, ...(csk.skinSets ?? [])].map((x) => x.name).join(", ")}`);
   const target = sk.skins.find((x) => x.name === "default") ?? sk.skins[0];
   for (const from of [csk.skins.find((x) => x.name === "default") ?? csk.skins[0], chosen])
     for (const [slotId, atts] of Object.entries(from?.attachments ?? {})) {

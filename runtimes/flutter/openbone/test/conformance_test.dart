@@ -405,8 +405,17 @@ List<Map<String, Object?>> runCase(OpenBoneDocument doc, Map<String, dynamic> c,
       out.add(rec.sample(inst, 0, machine));
     }
     final actions = (c['actions'] as List?) ?? const [];
+    // kind "tracks" (and its restore case): play with a linear fade, then the entry's additive flag and alpha.
+    final tracks = (c['tracks'] as List?) ?? const [];
     for (var i = first; i <= steps; i++) {
       final t = (i - 1) * dt;
+      for (final a in tracks.cast<Map<String, dynamic>>()) {
+        if (((a['t'] as num) - t).abs() > dt / 2) continue;
+        final track = (a['track'] as num).toInt();
+        inst.play(a['animation'] as String, loop: a['loop'] as bool, track: track, mix: (a['mix'] as num).toDouble());
+        inst.setTrackAdditive(track, a['additive'] as bool);
+        if (a['alpha'] != null) inst.setTrackAlpha(track, (a['alpha'] as num).toDouble());
+      }
       for (final a in actions.cast<Map<String, dynamic>>()) {
         if (((a['t'] as num) - t).abs() > dt / 2) continue;
         try {
@@ -485,8 +494,8 @@ void main() {
     });
   }
 
-  test('suite has 30 files / 192 cases', () {
-    expect(files.length, 30);
-    expect(total, 192);
+  test('suite has 31 files / 207 cases', () {
+    expect(files.length, 31);
+    expect(total, 207);
   });
 }

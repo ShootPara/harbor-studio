@@ -1,5 +1,5 @@
-import { type Key, type MeshAttachment, apply as applyM, ellipseMesh, gridMesh, invert, meshUvAffine, restoreLocked, setInfluence, setupWorld, stripMesh, triangulate } from "@openbone/core";
-import { apply, lockedBones, meshSel, rev, selectedAttachment, setMeshSel, store, toast } from "./state.ts";
+import { type Key, type MeshAttachment, apply as applyM, autoWeightsAt, ellipseMesh, gridMesh, invert, meshUvAffine, restoreLocked, setInfluence, setupWorld, stripMesh, triangulate } from "@openbone/core";
+import { type BrushShape, apply, autoReach, lockedBones, meshSel, rev, selectedAttachment, setMeshSel, store, toast } from "./state.ts";
 
 /**
  * Mesh vertex editing and weight painting. All edits work in the setup pose and are committed as ops
@@ -287,16 +287,56 @@ export function weightTable(t: MeshTarget): WeightTable {
 }
 
 /**
+ * How much a tool affects a point at `t` = distance / radius (0 at the centre, 1 at the edge; 0 beyond it):
+ * smooth (1 − t²)², a soft bell; dome 1 − t², round with a firm middle; linear 1 − t; sharp (1 − t)², a peak;
+ * constant 1, a hard edge.
+ */
+export function falloff(shape: BrushShape, t: number): number {
+  if (t >= 1) return 0;
+  if (t <= 0) return 1;
+  switch (shape) {
+    case "smooth":
+      return (1 - t * t) ** 2;
+    case "dome":
+      return 1 - t * t;
+    case "linear":
+      return 1 - t;
+    case "sharp":
+      return (1 - t) ** 2;
+    case "constant":
+      return 1;
+  }
+}
+
+export const BRUSH_SHAPES: { value: BrushShape; label: string }[] = [
+  { value: "smooth", label: "Smooth" },
+  { value: "dome", label: "Dome" },
+  { value: "linear", label: "Linear" },
+  { value: "sharp", label: "Sharp" },
+  { value: "constant", label: "Hard" },
+];
+
+/**
  * One brush dab at world (cx, cy). Adds (or removes) weight for `bone` with a smooth falloff and
  * renormalises the other influences. Returns the vertices it changed.
  */
-export function paintDab(table: WeightTable, world: number[], cx: number, cy: number, radius: number, strength: number, bone: string, mode: "add" | "subtract"): number[] {
+export function paintDab(
+  table: WeightTable,
+  world: number[],
+  cx: number,
+  cy: number,
+  radius: number,
+  strength: number,
+  bone: string,
+  mode: "add" | "subtract",
+  shape: BrushShape = "dome",
+): number[] {
   const changed: number[] = [];
   const locked = new Set(lockedBones());
   for (let v = 0; v < table.length; v++) {
     const d = Math.hypot(world[v * 2] - cx, world[v * 2 + 1] - cy);
     if (d > radius) continue;
-    const f = strength * (1 - (d / radius) ** 2);
+    const f = strength * falloff(shape, d / radius);
     if (f <= 0) continue;
     const old = table[v].get(bone) ?? 0;
     const next = mode === "add" ? old + f * (1 - old) : old - f * old;
@@ -424,9 +464,9 @@ function pruneFree(table: WeightTable, verts: number[], threshold: number, maxIn
 }
 
 /** Recompute weights from the nearest bone segments (like the autoWeights op), for some vertices only. */
-export const autoWeightsFor = (table: WeightTable, verts: number[], world: number[], bones: string[], maxInfluences = 2, falloff = 2) =>
-  keepingLocks(table, verts, () => autoFree(table, verts, world, bones, maxInfluences, falloff));
-function autoFree(table: WeightTable, verts: number[], world: number[], bones: string[], maxInfluences: number, falloff: number): number[] {
+export const autoWeightsFor = (table: WeightTable, verts: number[], world: number[], bones: string[], maxInfluences = 2, falloff = 2, maxDistance = autoReach() || undefined) =>
+  keepingLocks(table, verts, () => autoFree(table, verts, world, bones, maxInfluences, falloff, maxDistance));
+function autoFree(table: WeightTable, verts: number[], world: number[], bones: string[], maxInfluences: number, falloff: number, maxDistance?: number): number[] {
   const sw = setupWorld(store.doc);
   const segs = bones
     .map((id) => {
@@ -441,11 +481,7 @@ function autoFree(table: WeightTable, verts: number[], world: number[], bones: s
   for (const v of verts) {
     const x = world[v * 2];
     const y = world[v * 2 + 1];
-    const scored = segs.map((s) => ({ id: s.id, score: 1 / Math.pow(Math.sqrt(segDistSq(x, y, s.ax, s.ay, s.ex, s.ey)) + 1, falloff) }));
-    scored.sort((a, b) => b.score - a.score);
-    const top = scored.slice(0, maxInfluences);
-    const total = top.reduce((s, t) => s + t.score, 0) || 1;
-    table[v] = new Map(top.map((t) => [t.id, t.score / total]));
+    table[v] = new Map(autoWeightsAt(x, y, segs, maxInfluences, falloff, maxDistance).map((t) => [t.id, t.weight]));
   }
   return verts;
 }

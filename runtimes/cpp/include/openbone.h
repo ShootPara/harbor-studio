@@ -243,6 +243,9 @@ OB_API int ob_document_font(const ob_document* doc, int index, ob_font_asset* ou
 OB_API double ob_document_audio_master(const ob_document* doc);
 OB_API int ob_document_skin_count(const ob_document* doc);
 OB_API const char* ob_document_skin_name(const ob_document* doc, int index);
+/** Skin sets (skins shown together as one; ob_instance_set_skin takes a set's name like a skin's). */
+OB_API int ob_document_skin_set_count(const ob_document* doc);
+OB_API const char* ob_document_skin_set_name(const ob_document* doc, int index);
 OB_API int ob_document_state_machine_count(const ob_document* doc);
 OB_API const char* ob_document_state_machine_name(const ob_document* doc, int index);
 /** Number of inputs of a state machine, and each input's name/type (default value in *def). */
@@ -286,7 +289,7 @@ OB_API int ob_document_texture_filter_nearest(const ob_document* doc);
 /* ---------- Instances ---------- */
 OB_API ob_instance* ob_instance_create(ob_document* doc, int flags);
 OB_API void ob_instance_free(ob_instance* inst);
-/** Set the skin by name or id; NULL or "" = none (default skin attachments only). */
+/** Set the skin, or a skin set (its skins shown together), by name or id; NULL or "" = none (default skin attachments only). */
 OB_API int ob_instance_set_skin(ob_instance* inst, const char* skin);
 /** Skeleton placement (applied to root bones). Defaults: 0, 0, 1, 1. */
 OB_API void ob_instance_set_transform(ob_instance* inst, double x, double y, double scale_x, double scale_y);
@@ -296,6 +299,16 @@ OB_API int ob_instance_play(ob_instance* inst, const char* animation, int loop, 
 /** Queue an animation after the current one completes (or after `delay` seconds when > 0). */
 OB_API int ob_instance_queue(ob_instance* inst, const char* animation, int loop, int track, double delay);
 OB_API void ob_instance_clear_tracks(ob_instance* inst);
+/** ob_instance_play with the fade length given: `mix` seconds (linear; 0 = cut), or the default (0.2 s) when < 0. */
+OB_API int ob_instance_play_mix(ob_instance* inst, const char* animation, int loop, int track, double mix);
+/**
+ * Make the entry now on `track` additive (non-zero) or not: it adds its bones' change from the setup pose on top of
+ * the tracks below instead of replacing their pose; other keys blend in by its alpha (docs/runtime-spec.md §6). Call it
+ * right after ob_instance_play / ob_instance_play_mix. Returns 0 when the track is empty, else 1.
+ */
+OB_API int ob_instance_set_track_additive(ob_instance* inst, int track, int additive);
+/** Set the weight (alpha, 0..1; default 1) of the entry now on `track`. Returns 0 when the track is empty, else 1. */
+OB_API int ob_instance_set_track_alpha(ob_instance* inst, int track, double alpha);
 
 /** Start a state machine by name or id (NULL = the first). */
 OB_API int ob_instance_use_state_machine(ob_instance* inst, const char* name);
