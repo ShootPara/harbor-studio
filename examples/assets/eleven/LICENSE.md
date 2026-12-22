@@ -46,7 +46,7 @@ of this repository, so you can reuse them in your own OpenBone projects.
 | `aster/aster-boom_0001…0041.jpg` | `aster/aster.obone` | The Nova Strike explosion, cut from a generated video (Seedance 2.5 Flash in ElevenLabs Flows) on black, for an additive slot |
 | `aster/aster-osl-{impact,bolt,flame,slash}_NN.png` | `aster/aster.obone` | Hand-drawn impact, lightning, blue flame and blade-arc frames, drawn with [OpenSpriteLab](https://github.com/UXCentury/open-sprite-lab) from `aster/openspritelab/aster-fx.osl` (not generated with ElevenLabs) |
 | `aster/aster-fx-*.png` | `aster/aster.obone` | Glow, star, ring, slash, streak, burst, flash and orb sprites, drawn procedurally by `aster/make-fx.py` (not generated with ElevenLabs) |
-| `starcaller-{head,body,arm,scarf,lantern}.png` | `starcaller.obone` | The star-keeper girl cut from a parts sheet; the arm is one piece with the hand gripping the staff, so the grip stays right as she aims it |
+| `starcaller-{head,body,arm,scarf,lantern}.png` | `starcaller.obone` | The star-keeper girl cut from a parts sheet; the arm is one piece with the hand gripping the staff, so the grip stays right as she aims it; the sleeve's open shoulder end was repainted as plain fabric so it joins the cloak |
 | `starcaller-eyes-closed.png` | `starcaller.obone` | Blink overlay painted from `starcaller-head.png` (eyes filled in, lids drawn) |
 | `starcaller-mouth-{closed,small,open,wide,round}.png` | `starcaller.obone` | Mouth shapes for lip sync, made from `starcaller-head.png` by warping its lips open and shading the mouth inside |
 | `starcaller-hand.png` | `starcaller.obone` | Her right arm in its star sleeve, resting on her knee (generated separately, white background removed) |
