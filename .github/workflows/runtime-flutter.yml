@@ -61,9 +61,16 @@ jobs:
           def mirror = { handler -> handler.maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' } }
           beforeSettings { settings ->
             mirror(settings.pluginManagement.repositories)
+            // Declaring a plugin repository drops Gradle's default portal for builds that declare none (flutter_tools).
+            settings.pluginManagement.repositories.gradlePluginPortal()
             mirror(settings.dependencyResolutionManagement.repositories)
           }
-          allprojects { mirror(buildscript.repositories); mirror(repositories) }
+          // Project repositories only where the build allows them (Flutter's plugin loader prefers settings ones).
+          settingsEvaluated { settings ->
+            if (settings.dependencyResolutionManagement.repositoriesMode.get() == RepositoriesMode.PREFER_PROJECT) {
+              settings.gradle.beforeProject { p -> mirror(p.buildscript.repositories); mirror(p.repositories) }
+            }
+          }
           EOF
       # Plain apt (not a cached install): a failed download fails the job instead of caching an empty set.
       - name: Linux packages
