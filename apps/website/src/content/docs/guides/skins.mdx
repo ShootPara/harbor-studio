@@ -1,0 +1,78 @@
+---
+title: Skins
+description: Outfits and equipment as skins, skin sets that show several skins together, skin keys, and switching skins in a game.
+---
+
+import { Steps } from "@astrojs/starlight/components";
+import Shot from "../../../components/Shot.astro";
+
+A **skin** is a set of attachments that replaces or adds to the default ones: a red and a blue version of a character,
+a helmet, a different weapon. The **default** skin holds what every skin shares. A game shows one skin, or a **skin
+set** (several skins at once), and can switch at any time without reloading the file.
+
+## Make a skin
+
+<Steps>
+
+1. In the left panel's **Skins** list, press the **plus** button for a new empty skin, or **Duplicate** on a row to
+   start from a copy. Double-click a skin to rename it.
+2. Click the skin to show it. Attachments you add while it is shown go into that skin; with the default skin shown
+   they go into the default skin.
+3. Give the skin its own pictures: add images or meshes to the slots that change, with the same attachment names as
+   the default ones they replace.
+
+</Steps>
+
+The number after each skin is how many attachments it holds. Bones and constraints can belong to skins too: they are
+active only while one of their skins is shown (a cape's bones, a sword's IK). Folders keep a long list of skins in
+order.
+
+## Skin sets
+
+A character with a hat, a coat and boots in several versions would need a skin for every combination. Make one skin
+per item instead, and a **skin set** for each combination you want to show.
+
+<Steps>
+
+1. Under **Skin sets** in the Skins list, press the **plus** button and name the set. It starts with the skin that was
+   shown, or with the first skin.
+2. Click the set to show it. Its skins appear as buttons under it: click a skin to add it to the set or take it out.
+   The number on each is its place in the set.
+3. Where two skins of the set have an attachment for the same slot and name, the later one wins.
+
+</Steps>
+
+<Shot name="skins-sets" alt="The Knight with the skin set parade shown: gold-helmet, red-boots and blue-shield together, their buttons under the set in the Skins list, and the hint that new attachments go into the default skin" caption="The set “parade” shows gold-helmet, red-boots and blue-shield together. Click a skin under it to take it out or put it back." />
+
+While a set is shown, new attachments go into the default skin; click one of its skins to add to that skin. The skin
+bones and skin constraints of every skin in the set are active. Deleting a set keeps its skins. Play mode's skin list
+has the sets as well.
+
+## Switch skins in an animation
+
+In Animate mode every skin and skin set has a key button: it keys a switch at the playhead, for a costume change or
+picking up a weapon. See [Costume changes](/guides/animating/#costume-changes-and-fading-attachments).
+
+## Skins in a game
+
+Games set a skin, or a skin set, by name:
+
+| Runtime | Call |
+|---|---|
+| Web player | `player.setSkin("parade")`, or the `skin` attribute |
+| TypeScript runtime | `inst.skeleton.setSkin("parade")` |
+| Unity | `component.Skeleton.SetSkin("parade")` |
+| Godot | the `skin` property of `OpenBoneSprite` |
+| C# and MonoGame | `instance.Skeleton.SetSkin("parade")` |
+| C++ / C | `skeleton.setSkin("parade")` / `ob_instance_set_skin` |
+| Java and Android | `skeleton.setSkin("parade")`, `view.setSkin("parade")` |
+| Swift, Flutter | `try instance.setSkin("parade")`, `controller.setSkin("parade")` |
+
+`null` (or no skin) shows the default skin alone.
+
+With many skins, tick **Pages per skin** when you pack the atlas: images only one skin uses go on pages of that skin's
+own, so a game loads only the pages of the skins it shows. See
+[Runtime data for engines](/guides/exporting/#runtime-data-for-engines).
+
+An agent can do all of this too: `add_skin`, `duplicate_skin`, `add_to_skin`, `add_skin_set`, `update_skin_set` and
+`delete_skin_set` (see [MCP](/guides/mcp-agent/)).

@@ -4,6 +4,7 @@
  *  - the reference docs (docs/*.md), the native runtime READMEs and the package READMEs become pages under
  *    src/content/docs/{reference,runtimes,packages}/ (generated, git-ignored), with their links rewritten to site
  *    routes or to GitHub;
+ *  - images those documents show by a relative path are copied to public/repo-media/ (git-ignored);
  *  - the example projects (examples/*.obone and their art and sound) are copied to public/projects/;
  *  - the real web player (packages/player, the same build the editor's Web export ships) is bundled to
  *    public/player/, with its lazily loaded script sandbox.
@@ -97,6 +98,20 @@ export function rewriteLink(target: string, fromFile: string): string {
   return `${GITHUB}/${kind}/main/${repoPath}${hash}`;
 }
 
+/** Repository images shown by imported pages are copied to public/<MEDIA>/ under their repository path. */
+const MEDIA = "repo-media";
+const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
+const media = new Set<string>();
+
+/** The site URL for a relative image link in `fromFile` (and remember to copy it), or null if it isn't one. */
+export function mediaLink(target: string, fromFile: string): string | null {
+  if (/^([a-z]+:|\/|#)/i.test(target)) return null;
+  const repoPath = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), decodeURIComponent(target.split(/[?#]/)[0])));
+  if (!IMAGE.test(repoPath) || repoPath.startsWith("..") || !fs.existsSync(path.join(repo, repoPath))) return null;
+  media.add(repoPath);
+  return `/${MEDIA}/${repoPath}`;
+}
+
 /** A line made only of badge images (shields.io and friends), which the site shows elsewhere. */
 const badgeLine = (l: string) => /^\s*(\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)\s*)+$/.test(l);
 
@@ -184,6 +199,9 @@ export function toPage(doc: DocSource, md: string): string {
       return githubAlerts(part)
         // Bare dev-server URLs (http://localhost:5190/pixi/) are addresses to type, not links that work from the site.
         .replace(/(^|[\s(])(https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?[^\s)<>`]*)/g, (_m, pre: string, u: string) => `${pre}\`${u.replace(/[.,;:]$/, "")}\`${/[.,;:]$/.test(u) ? u.slice(-1) : ""}`)
+        // Relative images are served from public/ (see MEDIA); every other link goes through rewriteLink.
+        .replace(/(!\[[^\]]*\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g, (m, a: string, t: string, b: string) => ((u) => (u ? a + u + b : m))(mediaLink(t, doc.src)))
+        .replace(/(<img\b[^>]*\ssrc=")([^"]+)(")/g, (m, a: string, t: string, b: string) => ((u) => (u ? a + u + b : m))(mediaLink(t, doc.src)))
         .replace(/(\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g, (_m, a: string, t: string, b: string) => a + rewriteLink(t, doc.src) + b)
         .replace(/(\s(?:href|src)=")([^"]+)(")/g, (_m, a: string, t: string, b: string) => a + rewriteLink(t, doc.src) + b);
     })
@@ -223,6 +241,7 @@ export function syncDocs() {
     if (!fs.existsSync(src)) throw new Error(`sync: ${doc.src} is missing`);
     writeIfChanged(path.join(out, `${doc.slug}.md`), toPage(doc, fs.readFileSync(src, "utf8")));
   }
+  for (const m of media) writeIfChanged(path.join(site, "public", MEDIA, m), fs.readFileSync(path.join(repo, m)));
 }
 
 function copyTree(from: string, to: string) {

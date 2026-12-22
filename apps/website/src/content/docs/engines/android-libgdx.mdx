@@ -81,6 +81,19 @@ Put the exported `.obone` or `.obonb` file and its images in your app's assets (
   </TabItem>
 </Tabs>
 
+The view (`view.instance`) and the Compose state (`knight.instance`) give the Java runtime's `OpenBoneInstance`:
+
+```kotlin
+val inst = view.instance!!
+inst.animationState.setAnimation(1, "breathe", true).apply { additive = true; alpha = 0.6 } // over track 0
+view.setSkin("parade")                                 // a skin or a skin set, by name
+inst.skeleton.setNestedAnimation("lantern", "swing")
+
+val saved = inst.saveStateJson()                       // tracks or state machine, physics, particles, skin
+inst.restoreState(saved)                               // also a state saved by any other OpenBone runtime
+val copy = inst.clone()
+```
+
 <Aside type="tip">
   The Export dialog's **Android** engine pack is an alternative with no native rendering: a Kotlin `OpenBoneView` that
   wraps a `WebView` running the web player.

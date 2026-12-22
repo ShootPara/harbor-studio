@@ -76,6 +76,7 @@ export default defineConfig({
             "guides/first-rig",
             "guides/import-and-autorig",
             "guides/animating",
+            "guides/skins",
             "guides/state-machines",
             "guides/audio-lip-sync",
             "guides/video-to-animation",

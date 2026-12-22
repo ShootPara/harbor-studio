@@ -66,6 +66,17 @@ public class Hero : MonoBehaviour
 }
 ```
 
+The C# runtime is underneath: `Instance`, `Skeleton` and, on the state-machine component, `Machine`.
+
+```csharp
+anim.Play("breathe", track: 1).Additive = true;      // adds its change from the setup pose on top of track 0
+anim.Skeleton.SetSkin("parade");                     // a skin or a skin set, by name
+anim.Skeleton.SetNestedAnimation("lantern", "swing"); // what a nested skeleton plays
+
+string saved = anim.Instance.SaveState().ToString(); // tracks or state machine, physics, particles, skin
+anim.Instance.RestoreState(saved);                    // also a state saved by any other OpenBone runtime
+```
+
 Pointer listeners work through the **EventSystem** (the default): the scene needs an EventSystem and the camera a
 **Physics 2D Raycaster**; a `BoxCollider2D` is added at start if the object has none.
 

@@ -1,6 +1,6 @@
 ---
 title: Animating
-description: Keys, the dopesheet, the graph view, curves, free-form deformation, onion skin, motion paths, markers and events.
+description: Keys, the dopesheet, the graph view, curves, free-form deformation, onion skin, draw order, mirroring, motion paths, markers and additive tracks.
 ---
 
 import { Steps, Aside } from "@astrojs/starlight/components";
@@ -37,8 +37,14 @@ at the top, with the waveform of each sound.
 - **Event** keys an event (with int, float and string payloads) that game code and sounds can listen to.
 - **Mute** a row (the speaker button on hover) to preview the animation without that timeline; a group's button mutes
   all its rows. Muting is only for the editor's preview: it isn't saved, and Play and exports keep every timeline.
+- **Pin** a row to the top of the dopesheet with the pin on its bone's or part's row, so the head or a hand you keep
+  coming back to stays in view. Pins are remembered between sessions.
+- **Keyed only**, the button at the top of the Skeleton panel in Animate mode, shows just the bones and parts the
+  current animation keys, and their parents.
 - To see one part on its own while you work, select it and use **Show only the selected** (<kbd>Shift</kbd>+<kbd>H</kbd>)
   in the Skeleton panel.
+
+<Shot name="anim-pin-align-keyed" alt="Animate mode on the Knight: the head row pinned at the top of the dopesheet, Keyed only on in the Skeleton panel, and three bones selected with the Align 3 bones buttons at the top of the Inspector" caption="The head row pinned to the top of the dopesheet, Keyed only on, and three bones selected for Align (which sets keys in Animate mode)." />
 
 ## Curves and the graph view
 
@@ -69,12 +75,34 @@ ghost shows its last frame (or its first, or the same time, under **at**) over t
 ## Costume changes and fading attachments
 
 To switch outfits during an animation, go to the frame in Animate mode and click the key button on a skin in the
-**Skins** list; the key button on the default skin switches back to whatever skin the game set. Skin keys get their own
-**Skin** row in the dopesheet, and when the animation stops the skeleton goes back to the game's skin.
+**Skins** list, or on a skin set to switch to several skins at once (see [Skins](/guides/skins/)); the key button on the
+default skin switches back to whatever skin the game set. Skin keys get their own **Skin** row in the dopesheet, and
+when the animation stops the skeleton goes back to the game's skin.
 
 An attachment key switches pictures at once. To blend instead (eyes closing softly, a glow appearing), click the key
 and set **Fade in** to the seconds the change should take: the old picture fades out under the new one. The dopesheet
 draws the fade as a bar after the key.
+
+## Draw order in a folder
+
+A hand that goes in front of the body and back again only needs its own place changed, not the whole skeleton's order.
+Put the parts that swap places in one folder in the Skeleton panel (say `hands`). In Animate mode, the part's Inspector
+then shows **In “hands”** under **Draw order**: its buttons key the part one place further back or forward among the
+parts of that folder at the playhead. Those keys go on the folder's own **Draw order: hands** row in the dopesheet, and
+every other part keeps its place.
+
+## Mirror a pose or an animation
+
+**Mirror…** in the timeline bar flips a pose or a whole animation between bones named by side (`armL` ↔ `armR`,
+`left_leg` ↔ `right_leg`, `frontHand` ↔ `backHand`). Choose:
+
+- **What**: the pose at the playhead, or the whole animation (every bone key, plus the attachment and colour keys of
+  slots named by side).
+- **Sides**: **Swap left and right**, **Copy left onto right** or **Copy right onto left**.
+- **View**: **Front view: reflect** (turns and moves go the other way, so the other arm rises) or **Side view: copy as
+  is** (the far leg does what the near leg did).
+- **Shift copied keys** moves the copied keys in time, for a walk cycle where one leg follows the other half a cycle
+  later.
 
 ## Markers, loops and overlap
 
@@ -122,6 +150,12 @@ outgoing animation keyed ease back to the setup pose. A fade can follow a curve 
 "easeInOut")` in code, or a transition's **Fade curve**), and changing again mid-fade doesn't pop: the earlier
 animations keep fading out under the new one. State machines do all of this for you: see
 [State machines](/guides/state-machines/).
+
+A track can also be **additive**: it adds its animation's change from the setup pose on top of the tracks below,
+scaled by the entry's alpha, instead of replacing them. Breathing over a walk and a recoil over any pose work this way.
+In code, set `additive` on the track entry (`inst.play("breathe", true, 1).additive = true`; each engine's name is on
+its [quick start](/engines/web/) page). State machine layers have the same switch: see
+[Additive layers](/guides/state-machines/#additive-layers).
 
 <LivePlayer example="knight" />
 

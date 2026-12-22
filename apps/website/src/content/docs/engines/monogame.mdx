@@ -66,6 +66,20 @@ public class Game1 : Game
 }
 ```
 
+`knight.Instance` is the C# runtime's `OpenBoneInstance`:
+
+```csharp
+var breathe = knight.Instance.AnimationState.SetAnimation(1, "breathe");
+breathe.Additive = true;                              // adds its change from the setup pose on top of track 0
+breathe.Alpha = 0.6;
+knight.SetSkin("parade");                             // a skin or a skin set, by name
+knight.Skeleton.SetNestedAnimation("lantern", "swing");
+
+string saved = knight.Instance.SaveState().ToString(); // tracks or state machine, physics, particles, skin
+knight.Instance.RestoreState(saved);                    // also a state saved by any other OpenBone runtime
+var copy = knight.Instance.Clone();
+```
+
 <Aside>
   The repository has a DesktopGL sample in `runtimes/csharp/monogame`. For Unity, use the
   [Unity package](/engines/unity/) instead.

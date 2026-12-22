@@ -45,6 +45,18 @@ controller.setNumber('speed', 0.8);
 controller.setBool('armed', true);
 controller.fire('jump');
 controller.play('wave', loop: false, track: 1);
+controller.play('breathe', track: 2, additive: true, alpha: 0.6); // adds its change on top of the tracks below
+controller.setSkin('parade');                                     // a skin or a skin set, by name
+```
+
+`controller.instance` is the `OpenBoneInstance` underneath:
+
+```dart
+final inst = controller.instance!;
+inst.setNestedAnimation('lantern', 'swing');
+final saved = inst.saveState();   // JSON: tracks or state machine, physics, particles, skin
+inst.restoreState(saved);         // also a state saved by any other OpenBone runtime
+final copy = inst.clone();
 ```
 
 <Aside type="tip">
