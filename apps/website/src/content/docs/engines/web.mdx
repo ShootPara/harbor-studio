@@ -102,6 +102,31 @@ state machines, listeners, particles, text, audio commands and bounding-box quer
 in Node for headless work. [`@openbone/render-canvas`](/packages/render-canvas/) renders frames in Node (it is what the
 CLI uses).
 
+```ts
+import { OpenBoneInstance } from "@openbone/runtime";
+
+const hero = new OpenBoneInstance(doc);
+hero.play("walk");
+const breathe = hero.play("breathe", true, 1); // track 1
+breathe.additive = true;                       // adds its change from the setup pose on top of the walk
+breathe.alpha = 0.6;
+
+hero.skeleton.setSkin("parade");               // a skin or a skin set, by name
+hero.skeleton.setNestedAnimation("lantern", "swing"); // what a nested skeleton plays
+
+const saved = JSON.stringify(hero.saveState()); // tracks or state machine, physics, particles, skin, placement
+hero.restoreState(JSON.parse(saved));           // the next frames are the ones the original would have drawn
+const copy = hero.clone();                      // a second instance at the same point
+```
+
+A saved state restores in any OpenBone runtime, so it works for save games, rollback netcode and handing a character
+from one scene to another. Scripts start again on restore and sounds are not restarted. Bounding-box queries
+(`skeleton.boundingBoxes()`) and listeners test bounding circles exactly.
+
+With an atlas packed per skin, the PixiJS, Phaser, Three.js and CanvasKit loaders take `skins` to load only the pages
+those skins need (`OpenBone.from("/hero.obone", { skins: ["red"] })` in PixiJS), and `atlasPagesForSkins(doc, skins)`
+from `@openbone/core` lists them.
+
 <Aside type="tip">
   For production, export **Binary** with a packed atlas from the Export dialog: `.obonb` is about 40% of the JSON's
   size, and one atlas page loads faster than many images.

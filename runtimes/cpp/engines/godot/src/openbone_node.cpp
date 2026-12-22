@@ -237,6 +237,16 @@ void OpenBoneSprite::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_state_machine"), &OpenBoneSprite::get_state_machine);
   ClassDB::bind_method(D_METHOD("set_skin", "name"), &OpenBoneSprite::set_skin);
   ClassDB::bind_method(D_METHOD("get_skin"), &OpenBoneSprite::get_skin);
+  ClassDB::bind_method(D_METHOD("set_root_motion", "enabled"), &OpenBoneSprite::set_root_motion);
+  ClassDB::bind_method(D_METHOD("get_root_motion"), &OpenBoneSprite::get_root_motion);
+  ClassDB::bind_method(D_METHOD("set_root_motion_bone", "bone"), &OpenBoneSprite::set_root_motion_bone);
+  ClassDB::bind_method(D_METHOD("get_root_motion_bone"), &OpenBoneSprite::get_root_motion_bone);
+  ClassDB::bind_method(D_METHOD("set_root_motion_x", "enabled"), &OpenBoneSprite::set_root_motion_x);
+  ClassDB::bind_method(D_METHOD("get_root_motion_x"), &OpenBoneSprite::get_root_motion_x);
+  ClassDB::bind_method(D_METHOD("set_root_motion_y", "enabled"), &OpenBoneSprite::set_root_motion_y);
+  ClassDB::bind_method(D_METHOD("get_root_motion_y"), &OpenBoneSprite::get_root_motion_y);
+  ClassDB::bind_method(D_METHOD("set_root_motion_moves_node", "enabled"), &OpenBoneSprite::set_root_motion_moves_node);
+  ClassDB::bind_method(D_METHOD("get_root_motion_moves_node"), &OpenBoneSprite::get_root_motion_moves_node);
   ClassDB::bind_method(D_METHOD("set_looping", "loop"), &OpenBoneSprite::set_looping);
   ClassDB::bind_method(D_METHOD("get_looping"), &OpenBoneSprite::get_looping);
   ClassDB::bind_method(D_METHOD("set_playing", "playing"), &OpenBoneSprite::set_playing);
@@ -252,6 +262,8 @@ void OpenBoneSprite::_bind_methods() {
   ClassDB::bind_method(D_METHOD("is_loaded"), &OpenBoneSprite::is_loaded);
   ClassDB::bind_method(D_METHOD("play", "name", "loop", "track"), &OpenBoneSprite::play, DEFVAL(true), DEFVAL(0));
   ClassDB::bind_method(D_METHOD("queue", "name", "loop", "track", "delay"), &OpenBoneSprite::queue, DEFVAL(true), DEFVAL(0), DEFVAL(0.0));
+  ClassDB::bind_method(D_METHOD("set_track_additive", "track", "additive"), &OpenBoneSprite::set_track_additive, DEFVAL(true));
+  ClassDB::bind_method(D_METHOD("set_track_alpha", "track", "alpha"), &OpenBoneSprite::set_track_alpha);
   ClassDB::bind_method(D_METHOD("use_state_machine", "name"), &OpenBoneSprite::use_state_machine);
   ClassDB::bind_method(D_METHOD("set_input", "name", "value"), &OpenBoneSprite::set_input);
   ClassDB::bind_method(D_METHOD("fire", "name"), &OpenBoneSprite::fire);
@@ -286,6 +298,13 @@ void OpenBoneSprite::_bind_methods() {
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "handle_input"), "set_handle_input", "get_handle_input");
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "audio_enabled"), "set_audio_enabled", "get_audio_enabled");
   ADD_PROPERTY(PropertyInfo(Variant::STRING, "audio_bus"), "set_audio_bus", "get_audio_bus");
+  ADD_GROUP("Root motion", "root_motion");
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_motion"), "set_root_motion", "get_root_motion");
+  ADD_PROPERTY(PropertyInfo(Variant::STRING, "root_motion_bone"), "set_root_motion_bone", "get_root_motion_bone");
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_motion_x"), "set_root_motion_x", "get_root_motion_x");
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_motion_y"), "set_root_motion_y", "get_root_motion_y");
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "root_motion_moves_node"), "set_root_motion_moves_node", "get_root_motion_moves_node");
+  ADD_SIGNAL(MethodInfo("root_motion_moved", PropertyInfo(Variant::VECTOR2, "delta")));
 
   ADD_SIGNAL(MethodInfo("animation_event", PropertyInfo(Variant::STRING, "name"), PropertyInfo(Variant::FLOAT, "time"), PropertyInfo(Variant::INT, "int_value"),
                         PropertyInfo(Variant::FLOAT, "float_value"), PropertyInfo(Variant::STRING, "string_value")));
@@ -378,8 +397,51 @@ bool OpenBoneSprite::load(const String& path_ref) {
   return true;
 }
 
+void OpenBoneSprite::set_root_motion(bool v) {
+  root_motion = v;
+  set_up_root_motion();
+}
+void OpenBoneSprite::set_root_motion_bone(const String& v) {
+  root_motion_bone = v;
+  set_up_root_motion();
+}
+void OpenBoneSprite::set_root_motion_x(bool v) {
+  root_motion_x = v;
+  if (instance && instance->skeleton->rootMotion) instance->skeleton->rootMotion->takeX = v;
+}
+void OpenBoneSprite::set_root_motion_y(bool v) {
+  root_motion_y = v;
+  if (instance && instance->skeleton->rootMotion) instance->skeleton->rootMotion->takeY = v;
+}
+
+void OpenBoneSprite::set_up_root_motion() {
+  if (!instance) return;
+  instance->skeleton->rootMotion = nullptr;
+  if (!root_motion) return;
+  try {
+    auto rm = std::make_shared<ob::RootMotion>(*instance->skeleton, U(root_motion_bone));
+    rm->takeX = root_motion_x;
+    rm->takeY = root_motion_y;
+    instance->skeleton->rootMotion = rm;
+  } catch (const std::exception& e) {
+    UtilityFunctions::push_warning("OpenBone root motion: ", e.what());
+  }
+}
+
+/** Move the node by the frame's root motion (skeleton space is y up, the node's local space y down). */
+void OpenBoneSprite::apply_root_motion() {
+  const auto& rm = instance->skeleton->rootMotion;
+  if (!rm) return;
+  const auto [dx, dy] = rm->takeInSkeleton(*instance->skeleton);
+  if (dx == 0 && dy == 0) return;
+  const Vector2 delta = get_global_transform().basis_xform(Vector2((real_t)dx, (real_t)-dy));
+  if (root_motion_moves_node) set_global_position(get_global_position() + delta);
+  emit_signal("root_motion_moved", delta);
+}
+
 void OpenBoneSprite::start() {
   if (!instance) return;
+  set_up_root_motion();
   if (!skin.is_empty()) instance->skeleton->setSkin(U(skin));
   try {
     if (!state_machine.is_empty()) instance->useStateMachine(U(state_machine));
@@ -388,6 +450,7 @@ void OpenBoneSprite::start() {
     UtilityFunctions::push_error("OpenBone: ", e.what());
   }
   instance->advance(0);
+  if (instance->skeleton->rootMotion) instance->skeleton->rootMotion->reset();
   dirty = true;
   queue_redraw();
 }
@@ -422,6 +485,25 @@ bool OpenBoneSprite::queue(const String& name, bool loop, int track, double dela
     UtilityFunctions::push_error("OpenBone: ", e.what());
     return false;
   }
+}
+
+static openbone::TrackEntry* track_entry(openbone::Instance* instance, int track) {
+  if (!instance || track < 0 || (size_t)track >= instance->animationState->tracks.size()) return nullptr;
+  return instance->animationState->tracks[(size_t)track].get();
+}
+
+bool OpenBoneSprite::set_track_additive(int track, bool additive) {
+  openbone::TrackEntry* e = track_entry(instance.get(), track);
+  if (!e) return false;
+  e->additive = additive;
+  return true;
+}
+
+bool OpenBoneSprite::set_track_alpha(int track, double alpha) {
+  openbone::TrackEntry* e = track_entry(instance.get(), track);
+  if (!e) return false;
+  e->alpha = alpha;
+  return true;
 }
 
 bool OpenBoneSprite::use_state_machine(const String& name) {
@@ -497,6 +579,7 @@ void OpenBoneSprite::_unhandled_input(const Ref<InputEvent>& event) {
 void OpenBoneSprite::advance(double delta) {
   if (!instance) return;
   instance->advance(delta);
+  apply_root_motion();
   dirty = true;
   queue_redraw();
   redraw();
@@ -506,6 +589,7 @@ void OpenBoneSprite::_process(double delta) {
   if (!instance) return;
   if (playing && !Engine::get_singleton()->is_editor_hint()) {
     instance->advance(delta * speed);
+    apply_root_motion();
     dirty = true;
   }
   if (dirty) redraw();
@@ -551,6 +635,7 @@ Array OpenBoneSprite::get_draw_items() const {
     d["vertex_count"] = (int64_t)(it.vertices.size() / 2);
     d["triangle_count"] = (int64_t)(it.indices.size() / 3);
     d["clip"] = it.clip;
+    d["clip_inverse"] = it.clip >= 0 && list.clips[it.clip].inverse;
     if (it.text) d["text"] = S(it.text->content);
     out.push_back(d);
   }
@@ -787,10 +872,28 @@ void OpenBoneSprite::redraw() {
         rs->canvas_item_set_draw_index(group, order++);
         rs->canvas_item_set_material(group, RID());
         rs->canvas_item_set_canvas_group_mode(group, RenderingServer::CANVAS_GROUP_MODE_CLIP_ONLY);
+        // An inverse mask lets its items through only outside the polygon: the group draws a large rectangle with the
+        // polygon cut out instead.
+        std::vector<float> complement;
+        std::vector<uint16_t> holeIdx;
+        if (c.inverse) {
+          float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+          for (size_t i = 0; i + 1 < c.polygon.size(); i += 2) {
+            const float x = c.polygon[i], y = c.polygon[i + 1];
+            if (i == 0 || x < x0) x0 = x;
+            if (i == 0 || x > x1) x1 = x;
+            if (i == 0 || y < y0) y0 = y;
+            if (i == 0 || y > y1) y1 = y;
+          }
+          const double pad = 1e5;
+          ob::clipComplement(c.polygon, x0 - pad, y0 - pad, x1 + pad, y1 + pad, complement, holeIdx);
+        }
+        const std::vector<float>& poly = c.inverse ? complement : c.polygon;
+        const std::vector<uint16_t>& tris = c.inverse ? holeIdx : c.indices;
         PackedVector2Array pts;
-        for (size_t i = 0; i + 1 < c.polygon.size(); i += 2) pts.push_back(Vector2(c.polygon[i], -c.polygon[i + 1]));
+        for (size_t i = 0; i + 1 < poly.size(); i += 2) pts.push_back(Vector2(poly[i], -poly[i + 1]));
         PackedInt32Array idx;
-        for (uint16_t i : c.indices) idx.push_back(i);
+        for (uint16_t i : tris) idx.push_back(i);
         rs->canvas_item_add_triangle_array(group, idx, pts, PackedColorArray({Color(1, 1, 1, 1)}));
       }
     }
@@ -837,7 +940,7 @@ void OpenBoneSprite::redraw() {
     idx.resize(it.indices.size());
     for (size_t i = 0; i < it.indices.size(); i++) idx.set(i, it.indices[i]);
     PackedColorArray colors;
-    if (it.isParticles)
+    if (!it.colors.empty())  // particles and meshes with vertex colours
       for (size_t i = 0; i + 3 < it.colors.size(); i += 4) colors.push_back(Color(it.colors[i], it.colors[i + 1], it.colors[i + 2], it.colors[i + 3]));
     else
       colors.push_back(Color(it.color[0], it.color[1], it.color[2], it.color[3]));

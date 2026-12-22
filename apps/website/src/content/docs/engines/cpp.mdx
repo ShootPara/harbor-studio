@@ -59,6 +59,27 @@ Load `.obone` (JSON) or `.obonb` (binary) files; images are paths relative to th
   </TabItem>
 </Tabs>
 
+Tracks, skins and playback state:
+
+```cpp
+inst.play("walk");
+auto breathe = inst.play("breathe", true, 1);
+breathe->additive = true;                       // adds its change from the setup pose on top of the walk
+breathe->alpha = 0.6;
+inst.skeleton->setSkin("parade");               // a skin or a skin set, by name
+inst.skeleton->setNestedAnimation("lantern", "swing");
+
+std::string saved = inst.saveState();           // JSON: tracks or state machine, physics, particles, skin, placement
+inst.restoreState(saved);                       // also a state saved by any other OpenBone runtime
+std::unique_ptr<openbone::Instance> copy = inst.clone();
+```
+
+In C: `ob_instance_set_track_additive`, `ob_instance_set_track_alpha`, `ob_instance_set_skin`,
+`ob_instance_set_nested_animation`, `ob_instance_save_state`, `ob_instance_restore_state` and `ob_instance_clone`.
+Bounding circles are tested exactly by the hit-test queries and listeners (`ob_bounds_box_circle` gives one's centre
+and radius). The SDL2, SDL3, SFML and Cocos2d-x integrations cut clipping masks on the CPU with `clipDrawItem`, so they
+need no stencil buffer.
+
 The draw list is engine-neutral: triangles with UVs, colours, a blend mode and clipping, batched by texture. The
 [runtime reference](/runtimes/cpp/#drawing-the-draw-list) shows how to draw it, and the engine folders have complete
 integrations:

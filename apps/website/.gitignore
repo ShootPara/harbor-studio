@@ -6,6 +6,7 @@ src/content/docs/community/
 public/projects/
 public/player/
 public/posters/
+public/repo-media/
 
 dist/
 .astro/

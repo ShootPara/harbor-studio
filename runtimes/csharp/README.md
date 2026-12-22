@@ -7,7 +7,7 @@ and state-machine states, frame by frame, within the suite's tolerances.
 
 | Project | Target | What |
 |---|---|---|
-| `src/OpenBone.Runtime` | netstandard2.1, net8.0, net10.0 | Loading (`.obone` JSON and `.obonb` binary), skeleton, skins and skin bones, every attachment type, animations and mixing (`AnimationState`), IK / transform / path / physics constraints in custom order, reference scale, sliders, particles (same seeded RNG), sprite sequences, text templates, packed atlases (trimmed, rotated, polygon), the draw list (clipping, two-colour tint, blend modes), state machines (inputs, blend states, transitions, listeners, bindings), events and audio commands. No dependencies. |
+| `src/OpenBone.Runtime` | netstandard2.1, net8.0, net10.0 | Loading (`.obone` JSON and `.obonb` binary), skeleton, skins and skin bones, every attachment type, animations and mixing (`AnimationState`), IK / transform / path / physics constraints in custom order, reference scale, sliders, nested skeletons, draw order folders, bounding circles, the version / `requires` check, particles (same seeded RNG), sprite sequences, text templates, packed atlases (trimmed, rotated, polygon), the draw list (clipping, two-colour tint, blend modes), state machines (inputs, blend states, transitions, listeners, bindings), events and audio commands. No dependencies. |
 | `src/OpenBone.Scripting.Jint` | netstandard2.1, net8.0, net10.0 | Script host: state-machine scripts run in [Jint](https://github.com/sebastienros/jint) (BSD-2-Clause) with the same `ob` API, hooks and limits as the QuickJS host. |
 | `tests/OpenBone.Runtime.Tests` | net10.0 | xUnit: the conformance suite, `.obonb` decoding, JS number formatting, earcut. |
 | `unity/com.openbone.runtime` | Unity 2022.3+ | Unity package: importer, components, mesh generator, shader, audio bridge. See its [README](unity/com.openbone.runtime/README.md). |
@@ -60,6 +60,14 @@ hero.AudioCommand += c => audioBackend.Handle(c);                // play / stop 
 hero.Skeleton.SetSkin("armored");
 hero.Play("walk");                                                // or: var sm = hero.UseStateMachine("main");
 hero.AnimationState.AddAnimation(0, "jump", loop: false);
+// fades ease with an optional curve (default AnimationState.DefaultMixCurve, linear); transitions use their Curve
+hero.AnimationState.SetAnimation(0, "run", mix: 0.3, curve: new Curve { Kind = CurveKind.Bezier, X1 = 0.42, Y1 = 0, X2 = 0.58, Y2 = 1 });
+// additive track (spec §6): adds its bones' change from the setup pose on top of track 0, at Alpha; root motion skips it
+var breathe = hero.AnimationState.SetAnimation(1, "breathe");
+breathe.Additive = true;
+breathe.Alpha = 0.6;
+// skin sets (spec §8.1): a set's name or id works like a skin's; its skins show together, a later one winning
+hero.Skeleton.SetSkin("outfit");                                  // doc.Skeleton.SkinSets; doc.FindSkin(ref) = the combined skin
 
 // every frame
 hero.Advance(dt);
@@ -73,12 +81,26 @@ foreach (var item in hero.DrawList())
 State machines: `sm.SetInput("speed", 0.5)`, `sm.Fire("jump")`, `hero.Pointer("down", x, y)` (skeleton space, y up),
 `sm.ActiveStates`, events `StateChanged`, `InputChanged`, `Error`, `Log`.
 
+Nested skeletons (a whole skeleton in a slot, on its own clock; shown while its host slot has an attachment):
+`hero.Skeleton.SetNestedAnimation("sword", "glow")` (name or id; the animation by id, full name or without the
+`sword/` prefix; `null` holds the setup pose; restarts its clock unless `restart: false`), `GetNestedTime` /
+`SetNestedTime`. Draw order folders (`drawOrder` timelines with `slots`) need nothing from you. Version 2 files list
+the features they use in `requires`; `DocumentLoader` refuses one naming a feature not in `DocumentLoader.KnownFeatures`
+("This OpenBone runtime is too old for this file: it uses …").
+
+Playback state (docs/runtime-spec.md §13): `var snap = hero.SaveState()` (a `JsonValue`, `snap.ToString()` for text: the
+tracks or state machine, physics, particles, skin and placement), `other.RestoreState(snap)` (or the JSON text, from any
+runtime) to carry on with the same frames, `hero.Clone()` for a copy at the same point. `Skeleton`, `AnimationState` and
+`StateMachineInstance` have their own `SaveState` / `RestoreState`. Atlas per skin: `doc.AtlasPagesForSkins("red")` lists
+the pages to load for those skins (shared pages plus the skins' own; `AtlasPage.Skin`).
+
 ### Bounding-box queries
 
-`Skeleton.BoundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (like Spine's SkeletonBounds;
-docs/runtime-spec.md §8.10): `Boxes` (each a `BoundingBoxPolygon` with `Slot`, `Attachment` name, world `Vertices`
+`Skeleton.BoundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (see docs/runtime-spec.md §8.10): `Boxes` (each a `BoundingBoxPolygon` with `Slot`, `Attachment` name, world `Vertices`
 as float x,y pairs and its own `MinX`..`MaxY`) for every slot in draw order whose bone is active and whose current
-attachment is a bounding box, plus the overall `MinX`, `MinY`, `MaxX`, `MaxY` (all 0 with no box). Call
+attachment is a bounding box, plus the overall `MinX`, `MinY`, `MaxX`, `MaxY` (all 0 with no box). A bounding circle
+(`circle: {x, y, radius}`) is a box with empty `Vertices` and `Circle = [cx, cy, r]` in the world (radius scaled by
+√|det| of the bone); every query tests it exactly, as do listeners (`Skeleton.BoundingCircle(slot, att)`). Call
 `Update(skeleton)` on it, or take a new one, after the pose changes.
 
 ```csharp
@@ -94,11 +116,25 @@ Everything is in skeleton space (y up, the draw list's coordinates): convert eng
 (`OpenBoneBehaviour.WorldToSkeleton` in Unity, `OpenBoneMonoGame.ScreenToSkeleton` in MonoGame). Bounding boxes may
 carry `weights` and deform keys and are posed like meshes and paths.
 
+### Root motion
+
+```csharp
+var rm = new RootMotion(instance.Skeleton, "hip") { Y = false };   // null bone = the first root bone
+instance.Skeleton.RootMotion = rm;
+instance.Advance(dt);
+var (dx, dy) = rm.TakeInSkeleton(instance.Skeleton);              // skeleton space, y up; Take() = bone parent space
+hero.Position += new Vector2((float)dx, (float)-dy);
+```
+
+The bone is held at its setup position on the axes taken, and the translation animations key on it comes out of
+`Take()` instead: each animation adds its own movement over the time step (loop wraps included), mixed in the order
+the tracks and state machine layers apply, at their weights. The Unity components expose it as **Root Motion**.
+
 ### Path constant speed
 
 `PathConstraintData.ConstantSpeed` (file field `constantSpeed`, default true) keeps bones evenly spaced along each bezier
 segment by arc length. `false` finds the segment by arc length but places the point at the raw bezier parameter inside
-it (Spine with "constant speed" off), so bones bunch up where the handles are short; total length, `percent` positions
+it, so bones bunch up where the handles are short; total length, `percent` positions
 and spacing are unchanged. `Spline` takes it as an optional constructor argument.
 
 ## MonoGame
@@ -132,7 +168,8 @@ knight.Draw();
   without a device). Textures are premultiplied on load (`Texture2D.FromStream` with a colour processor; atlas pages
   packed with `premultipliedAlpha` are uploaded as they are) and vertex colours are premultiplied, so normal, additive,
   multiply and screen are each one `BlendState` (`RenderStates`). Clipping masks write the stencil buffer
-  (`DepthStencilState` replace → equal → zero), so the back buffer or render target needs a stencil format.
+  (`DepthStencilState` replace → equal → zero; inverse masks test equal 0, drawing only outside the polygon), so the
+  back buffer or render target needs a stencil format.
   `SkeletonView` maps skeleton space (y up) to screen pixels; `FitStage` frames the document's canvas.
 - **Two-colour tint.** MonoGame's effect compiler (mgfxc) needs Windows or Wine to compile HLSL, so the library ships
   the effect source (`Shaders/OpenBoneTint.fx`) and builds the OpenGL effect itself: `TintEffect` writes the MGFX

@@ -1,4 +1,4 @@
-# File format (`.obone` / `.obonb`, version 1)
+# File format (`.obone` / `.obonb`, version 1 and 2)
 
 ← [Docs](README.md)
 
@@ -8,7 +8,7 @@ in the [runtime specification](runtime-spec.md).
 
 - [The document at a glance](#the-document-at-a-glance)
 - [Skeleton](#skeleton): [bones and slots](#bones-and-slots), [skins](#skins), [constraints](#constraints),
-  [constraint order](#constraint-order), [reference scale](#reference-scale), [sliders](#sliders)
+  [constraint order](#constraint-order), [reference scale](#reference-scale), [sliders](#sliders), [nested skeletons](#nested-skeletons)
 - [Attachments](#attachments): [text](#text), [sequences](#sequences), [particles](#particles)
 - [Animations and timelines](#animations-and-timelines)
 - [State machines](#state-machines)
@@ -26,13 +26,14 @@ in the [runtime specification](runtime-spec.md).
   "images":   [{ "id": "img_…", "name": "cape", "src": "assets/cape.png", "width": 120, "height": 60 }],
   "fonts?":   [{ "id": "fnt_…", "name": "NotoSerifJP-Regular", "family": "Noto Serif JP", "src": "assets/fonts/NotoSerifJP-Regular.otf",
                  "weight?": 400, "style?": "normal" | "italic" }],
-  "atlas?":   { "pages": [{ "id", "name", "src", "width", "height" }],
+  "atlas?":   { "pages": [{ "id", "name", "src", "width", "height", "skin?" }],
                 "regions": [{ "image", "page", "x", "y", "width", "height", "offsetX", "offsetY", "originalWidth", "originalHeight" }],
                 "white?": { "page", "x", "y", "width", "height" }, "padding" },
   "skeleton": {
     "bones":  [{ "id", "name", "parent", "length", "x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY", "inherit" }],
     "slots":  [{ "id", "name", "bone", "color", "attachment", "blend" }],          // array order = draw order
     "skins":  [{ "id", "name", "attachments": { "<slotId>": { "<name>": Attachment } }, "bones?": [boneId], "constraints?": [constraintId] }],
+    "skinSets?": [{ "id", "name", "skins": [skinId] }],                            // skins shown together
     // Solved in one list each frame, sorted by "order?" (default: ik, transform, path, physics, each in array order).
     "ik":        [{ "id", "name", "order?", "bones": [parent, child], "target", "mix", "bendPositive", "softness", "stretch", "compress", "uniform"? }],
     "transform": [{ "id", "name", "bones", "target", "mixRotate", "mixTranslate", "mixScale", "mixShear",
@@ -61,6 +62,14 @@ artboard (`width × height`) is y-down pixels with the skeleton origin at `origi
 (hard pixel edges, for pixel art). It covers every image and every atlas page whose atlas sets no `filterMin` /
 `filterMag` of its own.
 
+### Version and requirements
+
+`version` is 1, or 2 when the document uses a feature that runtimes released before it would draw wrongly. A version 2
+document lists those features in `requires`: `inverseClipping`, `vertexColors`, `skinKeys`, `attachmentFades`,
+`drawOrderFolders`, `boundingCircles`, `nestedSkeletons`, `skinSets` (a skin key that switches to a skin set). The editor, CLI and MCP server work both out when they write
+a file. A runtime refuses a file whose `requires` names a feature it doesn't know, with an error that names it, rather
+than drawing part of it; runtimes from before version 2 refuse any version 2 file.
+
 ## Skeleton
 
 ### Bones and slots
@@ -82,6 +91,12 @@ skins that list them:
 - A constraint is skipped when some skin lists it and the current skin does not, or when any of its bones, its target
   bone, its path slot's bone or its physics bone is inactive.
 - The default (first) skin cannot list bones or constraints.
+
+**Skin sets** (`skeleton.skinSets`, optional): named groups of skins shown together, such as a hat skin with a coat
+skin. A game sets one by name like a skin, and a skin key can switch to one (its value is the set's id). A set shows the
+attachments of all its `skins` (a later skin wins where two have an attachment of the same slot and name) over the
+default skin, and the skin bones and skin constraints of every skin in it are active. Skin and skin set names are
+unique together; the default skin can't be in a set. Deleting a skin drops it from sets, and a set left empty is deleted.
 
 ### Constraints
 
@@ -149,19 +164,37 @@ A driver (a bone's local `property`, default rotation, or a number `input` id) s
 The pose is blended in by `mix`, or with `additive` the animation's change from the setup pose is added on top.
 Sliders apply in order, before IK and the other constraints.
 
+### Nested skeletons
+
+`skeleton.nested` (optional): `[{ id, name, slot, root, bones, slots, constraints, animations, animation, loop, speed,
+offset }]`. A whole skeleton put in a slot (a character holding an animated prop). Its bones, slots, attachments,
+constraints and animations are ordinary parts of this document: the editor merges them in from another project with
+names prefixed `name/` (`addNestedSkeleton`), the nested root bone under a bone of this skeleton and the nested slots
+after the host `slot` in the draw order. The record lists them (`bones` starts with `root`) and says what plays:
+
+| Field | Meaning |
+|---|---|
+| `slot` | Host slot. The nested skeleton is shown while it has an attachment (the editor gives it an invisible point); key the slot's attachment off to hide it. Hidden, its bones are inactive like skin bones: not posed, not drawn, its constraints skipped |
+| `animation` | One of `animations` it plays (or `null`: its setup pose), applied each frame before sliders and constraints |
+| `loop`, `speed`, `offset` | Its clock: starts at `offset` seconds and advances by the frame time × `speed`; wraps when looping, else stops at the end |
+
+Its animations are also in the document's list (marked `export: false`), so they can be edited and keyed like any
+other; a skeleton-wide draw order key of the nested project becomes a draw order folder over its slots. Its state
+machines, scripts, sounds and events are not brought in. Games can switch what it plays with `setNestedAnimation`.
+
 ## Attachments
 
 | `type` | What it is |
 |---|---|
 | `region` | An image quad |
-| `mesh` | `uvs`, `triangles`, `vertices` or per-vertex `weights: [{bone, x, y, weight}]`, and the `hull` |
+| `mesh` | `uvs`, `triangles`, `vertices` or per-vertex `weights: [{bone, x, y, weight}]`, and the `hull`. Optional `colors`: one `#rrggbb[aa]` per vertex, multiplied with the image, the attachment colour and the slot colour and blended across each triangle (gradients, shading, fades); ignored unless there is exactly one per vertex. Linked meshes use their parent's |
 | `shape` | A rect, ellipse or polygon with fill and stroke |
-| `boundingBox` | A hit polygon |
+| `boundingBox` | A hit polygon, or with `circle: {x, y, radius}` (slot-bone space) a bounding circle: `vertices` is then ignored (usually `[]`) and so are `weights`. In the world the centre goes through the slot bone's transform and the radius is scaled by √\|det\| of it (the bone's average scale). Circles are cheaper to test than polygons |
 | `point` | A position and rotation on a bone |
 | `text` | A text box whose content can be a template ([below](#text)) |
 | `sequence` | Frame-by-frame animation ([below](#sequences)) |
 | `particles` | A particle emitter ([below](#particles)) |
-| `clipping` | A mask polygon `vertices` plus `end`: the slots after it in draw order, through the `end` slot (or to the end when `null`), are drawn only inside the outline. The mask itself is not drawn, and one mask is active at a time |
+| `clipping` | A mask polygon `vertices` plus `end`: the slots after it in draw order, through the `end` slot (or to the end when `null`), are drawn only inside the outline. With `inverse: true` (optional, default false) they are drawn only *outside* it instead, for cut-outs and holes. The mask itself is not drawn, and one mask is active at a time |
 | `path` | A cubic bezier spline: `vertices` flat, three points per knot `[inX, inY, x, y, outX, outY]`, optional `weights` like a mesh, `closed`, `color` |
 
 ### Text
@@ -241,9 +274,16 @@ named points in time shown on the editor's timeline. Runtimes ignore `color` and
 | `sequence` (`id`: slot, `attachment`) | `frame` | The frame counter of a sequence |
 | `particles` (`id`: slot) | `emitting` (boolean keys), `rate` | For the emitter the slot shows; switching `emitting` on restarts its cycle, so bursts replay |
 | `deform` (`id`: slot, `attachment`) | `offsets` | Mesh or path vertex offsets |
-| `drawOrder` (`id`: `"skeleton"`) | `order` | |
+| `drawOrder` (`id`: `"skeleton"`) | `order` | Slots back to front. Slots a key doesn't list keep their setup places; the listed ones fill the rest in order |
+| `drawOrder` (`id`: a folder name, plus `slots`) | `order` | A **draw order folder**: reorders only `slots` (at least 2), among the places they hold after the skeleton-wide order, by the same rule within the folder. Lets layered parts (a hand in front of or behind the body) be keyed without fighting over one draw order key. Applies after the skeleton-wide draw order of the same animation; `id` is a label (the editor uses the folder path) |
+| `skin` (`id`: `"skeleton"`) | `skin` | Values are skin ids, or `null` for the skin the game set. Switches at keys (the first key's skin before it); in a mix the side with alpha ≥ 0.5 wins. The next setup pose puts back the skin from before the first skin key |
 
 Each key is `{time, value, curve}`, where `curve` is `"linear"`, `"stepped"` or bezier handles `[cx1, cy1, cx2, cy2]`.
+Attachment keys (`slot` / `attachment`) may also have `fade`: seconds over which the attachment shown before the key
+(the previous key's, or for a first key what the slot showed) fades into this key's attachment, starting at the key.
+The old one is drawn under the new one with alpha `min(1, 2(1 − p))` and the new one with `min(1, 2p)`, where `p` goes
+from 0 to 1 over the fade; fading from or to no attachment (null), the one that is there fades linearly (`p` or
+`1 − p`). Before a first key that has a fade, the slot keeps what it shows.
 
 ## State machines
 
@@ -254,6 +294,11 @@ transitions, `listeners` and `scripts`.
   change from the setup pose is added on top of the layers before it (breathing, a recoil or a head turn over any
   walk). Other keys (colours, attachments, constraint values) take over on either kind. See
   [runtime-spec.md §9.1](runtime-spec.md#91-advancedt-order).
+- **Cross-fades**: a transition's `duration` (seconds) cross-fades from the old state to the new one, and its optional
+  `curve` eases that fade like a key curve: `"linear"` (default), `"stepped"` (hold the old state, then switch) or
+  bezier handles `[cx1, cy1, cx2, cy2]`, e.g. `[0.42, 0, 0.58, 1]` for ease-in-out. A transition taken while another
+  fade is still running doesn't cut it short: the older states keep fading out under the new one. See
+  [runtime-spec.md §5.1a](runtime-spec.md#51a-mix-chains-applyanimationsk-anim-time-alpha-mix).
 - **Flow**: a state's `onComplete` names the state to go to once its animation has played through (after the first
   cycle when it loops). The state's own transitions are checked first, so a trigger can still interrupt it.
 - **Conditions** on `string` inputs compare with `==` / `!=`.
@@ -332,6 +377,7 @@ lives in a page:
 | **Filtering** (`atlas.filterMin`, `atlas.filterMag`) | Texture filter for the pages: `nearest`, `linear` (the default), `mipmap`, `mipmapNearestNearest`, `mipmapLinearNearest`, `mipmapNearestLinear`, `mipmapLinearLinear` (texel filter, then the filter between mip levels; `mipmap` is trilinear). Mipmap variants ask the renderer to generate mipmaps; as a mag filter they act as their texel filter |
 | **Wrap** (`atlas.wrapX`, `atlas.wrapY`) | `clamp` (the default), `repeat` or `mirroredRepeat` |
 | **Pixel format** (`atlas.pixelFormat`) | `RGBA8888` (the default), `RGB888`, `RGBA4444`, `RGB565` or `Alpha`: how a runtime may upload the pages to save memory. A hint only; the pages are always PNG or JPEG files |
+| **Pages per skin** (`atlas.perSkin`, informational; `pages[].skin`) | An image that exactly one skin other than the default uses goes on pages of that skin's own (`skin`: the skin's id); everything else, the white block and blank images included, goes on shared pages (no `skin`). A game loads the shared pages plus the pages of the skins it shows (`atlasPagesForSkins`). Draw items name the page as usual; a page the game did not load draws nothing. Deleting a skin makes its pages shared |
 
 The web renderers (`render-webgl`, Pixi, Three.js, CanvasKit) apply the filter and wrap settings to atlas pages;
 Phaser has one filter per texture and applies `nearest` when `filterMag` is `nearest`; Canvas 2D can only turn

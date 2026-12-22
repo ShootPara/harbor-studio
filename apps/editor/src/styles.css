@@ -109,6 +109,13 @@ input.tiny { width: 52px; }
 .skin-badge { margin-left: auto; font-size: 10px; padding: 0 5px; border-radius: 8px; background: #4b3a73; color: #e3d8ff; }
 .skin-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tree-row:hover .row-del, .input-row:hover .row-del, .track-row:hover .row-del, .cond .row-del { visibility: visible; }
+.row-mute { padding: 0 3px; border: none; background: transparent; color: var(--muted); visibility: hidden; }
+.track-row:hover .row-mute, .row-mute.on { visibility: visible; }
+.row-mute.on { color: var(--accent, #f08a4b); }
+.row-pin.on { color: var(--text); }
+.row-pin.on svg { transform: rotate(-30deg); }
+.track-row.muted-row .track { opacity: 0.35; }
+.track-row.muted-row .prop-label { text-decoration: line-through; color: var(--muted); }
 .field { display: flex; align-items: center; gap: 6px; }
 .field > span:first-child { width: 72px; color: var(--muted); flex-shrink: 0; }
 .field.col { flex-direction: column; align-items: stretch; }
@@ -162,6 +169,8 @@ input.tiny { width: 52px; }
 .key.summary { background: #e6e9ef; width: 9px; height: 9px; top: 7px; margin-left: -4px; }
 .key.summary.selected { background: var(--warn); }
 .key-box { position: absolute; z-index: 5; border: 1px solid var(--accent); background: #5b8cff22; pointer-events: none; }
+.track .fade-span { position: absolute; top: 9px; height: 6px; border-radius: 3px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--key-color, #c4ccdb)); opacity: 0.6; }
+.fade-field { display: flex; align-items: center; gap: 4px; margin-top: 8px; color: var(--text); }
 .track .hold { position: absolute; top: 10px; height: 4px; background: var(--key-color, #c4ccdb); opacity: 0.45; border-radius: 2px; pointer-events: auto; }
 .group-row .track { background: #20242c; }
 .group-row .row-label { background: #23272f; font-weight: 600; gap: 4px; align-items: center; }
@@ -879,3 +888,24 @@ button.link { background: none; border: none; padding: 0; color: var(--accent, #
 /* Icons (icons.tsx): Lucide, drawn in the surrounding text colour. */
 .ico { display: inline-block; flex: none; vertical-align: -3px; }
 .key-btn.keyed .ico { fill: currentColor; }
+
+/* Colour field eyedropper, and the pick mode it starts when the browser has no EyeDropper API. */
+.eyedropper-btn { padding: 0 4px; border: none; background: transparent; color: var(--muted); }
+.eyedropper-btn:hover { color: inherit; }
+body.eyedropper, body.eyedropper * { cursor: crosshair !important; }
+
+/* Timeline toolbar: the curve new keys get. */
+.new-curve { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.new-curve select { max-width: 92px; }
+
+/* Inspector: vertex colours (solid colour, gradient row). */
+.vertex-colors { gap: 4px; }
+.vertex-colors .gradient-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.vertex-colors .gradient-row .field { flex: 1 1 45%; }
+.shape-preview { flex: none; color: var(--muted); }
+/* Skin sets (Skins section). */
+.tree-subhead { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 2px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.tree-row.in-set { box-shadow: inset 2px 0 0 var(--accent); }
+.skin-set-members { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px 26px; }
+.skin-set-members .chip { padding: 1px 8px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--muted); font-size: 11px; }
+.skin-set-members .chip.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }

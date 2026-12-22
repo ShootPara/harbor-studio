@@ -1,6 +1,7 @@
 package openbone;
 
 import openbone.AudioDirector;
+import openbone.Json;
 import openbone.data.Model;
 
 /** An animation playing on a track of an `AnimationState`. */
@@ -19,10 +20,24 @@ class TrackEntry {
 	public var prevTime = -1e-6;
 	public var speed = 1.0;
 	public var alpha = 1.0;
+	/** The entry this one is fading in over (which may itself still be fading in over an older one). */
 	public var mixingFrom:TrackEntry;
+
 	public var mixTime = 0.0;
 	public var mixDuration = 0.0;
+
+	/** How the fade-in weight eases over `mixDuration`: linear or a bezier, like key curves. */
+	public var mixCurve:Curve = Curve.LINEAR;
+
 	public var completedLoops = 0.0;
+
+	/**
+	 * Add this entry's change from the setup pose on top of the tracks below instead of replacing their pose: bone x, y,
+	 * rotation, scale and shear add (times `alpha`); other keys (colours, attachments, constraint values) blend in by
+	 * `alpha` as on any track. A fade on the track mixes the additive poses of its entries; this entry's flag decides for
+	 * the whole fade.
+	 */
+	public var additive = false;
 
 	public function new(animation:AnimationData, loop:Bool) {
 		this.animation = animation;
@@ -40,6 +55,15 @@ class TrackEntry {
 
 	public function isComplete():Bool {
 		return !loop && time >= duration();
+	}
+
+	/** The eased fade-in weight, 0..1 (1 once the fade is over or when there is none). */
+	public function mixWeight():Float {
+		if (mixingFrom == null)
+			return 1;
+		var c = mixCurve != null ? mixCurve : Curve.LINEAR;
+		// Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+		return Math.min(1, Math.max(0, c.apply(Math.min(1, mixTime / MathUtil.orOne(mixDuration)))));
 	}
 }
 
@@ -78,7 +102,14 @@ class AnimationState {
 	final queue:Array<Queued> = [];
 
 	public var defaultMix = 0.2;
+
+	/** Curve new fades use unless one is given: linear or a bezier. */
+	public var defaultMixCurve:Curve = Curve.LINEAR;
+
 	public final audio:AudioDirector;
+
+	/** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+	static inline final MAX_MIX_CHAIN = 8;
 
 	final listeners:Array<AnimationStateListener> = [];
 
@@ -121,18 +152,36 @@ class AnimationState {
 	}
 
 	/** Play an animation (by id or name) now on a track, mixing from what played there. */
-	public function setAnimation(track:Int, anim:String, loop:Bool):TrackEntry {
-		return setAnimationData(track, resolve(anim), loop, defaultMix);
+	public function setAnimation(track:Int, anim:String, loop:Bool, ?mix:Float, ?curve:Curve):TrackEntry {
+		return setAnimationData(track, resolve(anim), loop, mix != null ? mix : defaultMix, curve);
 	}
 
-	public function setAnimationData(track:Int, anim:AnimationData, loop:Bool, mix:Float):TrackEntry {
+	static function trimChain(e:TrackEntry):Void {
+		var n = e;
+		var depth = 1;
+		while (n.mixingFrom != null) {
+			if (depth >= MAX_MIX_CHAIN) {
+				n.mixingFrom = null;
+				break;
+			}
+			depth++;
+			n = n.mixingFrom;
+		}
+	}
+
+	/**
+		Play an animation now on a track, fading from what it plays now over `mix` seconds with `curve` (null =
+		`defaultMixCurve`). A fade that is still running keeps fading out underneath, so interrupting a fade doesn't pop.
+	**/
+	public function setAnimationData(track:Int, anim:AnimationData, loop:Bool, mix:Float, ?curve:Curve):TrackEntry {
 		var entry = new TrackEntry(anim, loop);
 		var cur = get(track);
 		endEntry(cur, mix);
+		entry.mixCurve = curve != null ? curve : defaultMixCurve;
 		if (cur != null && mix > 0) {
 			entry.mixingFrom = cur;
-			cur.mixingFrom = null;
 			entry.mixDuration = mix;
+			trimChain(entry);
 		}
 		put(track, entry);
 		var i = queue.length;
@@ -149,8 +198,9 @@ class AnimationState {
 		return addAnimationData(track, resolve(anim), loop, delay, defaultMix);
 	}
 
-	public function addAnimationData(track:Int, anim:AnimationData, loop:Bool, delay:Float, mix:Float):TrackEntry {
+	public function addAnimationData(track:Int, anim:AnimationData, loop:Bool, delay:Float, mix:Float, ?curve:Curve):TrackEntry {
 		var entry = new TrackEntry(anim, loop);
+		entry.mixCurve = curve != null ? curve : defaultMixCurve;
 		if (get(track) == null) {
 			put(track, entry);
 			for (l in listeners.copy())
@@ -181,12 +231,16 @@ class AnimationState {
 				continue;
 			e.prevTime = e.time > 0 ? e.time : Math.min(e.prevTime, e.time);
 			e.time += dt * e.speed;
-			if (e.mixingFrom != null) {
-				e.mixingFrom.prevTime = e.mixingFrom.time;
-				e.mixingFrom.time += dt * e.mixingFrom.speed;
-				e.mixTime += dt;
-				if (e.mixTime >= e.mixDuration)
-					e.mixingFrom = null;
+			// Every fade in the chain keeps running; a finished fade lets go of everything under it.
+			var n = e;
+			while (n != null && n.mixingFrom != null) {
+				var from = n.mixingFrom;
+				from.prevTime = from.time;
+				from.time += dt * from.speed;
+				n.mixTime += dt;
+				if (n.mixTime >= n.mixDuration)
+					n.mixingFrom = null;
+				n = n.mixingFrom;
 			}
 			if (dt > 0) {
 				AudioDirector.playAudioKeys(audio, e.animation, e.prevTime, e.time, e.loop, e.uid);
@@ -224,11 +278,91 @@ class AnimationState {
 				endEntry(e, q.mix);
 				q.entry.mixingFrom = e;
 				q.entry.mixDuration = q.mix;
+				trimChain(q.entry);
 				tracks[track] = q.entry;
 				for (l in listeners.copy())
 					l.start(q.entry, track);
 			}
 		}
+	}
+
+	// ---------------- Playback state ----------------
+
+	static function saveEntry(e:TrackEntry):JObject {
+		var o = new JObject();
+		o.set("animation", e.animation.id);
+		o.set("loop", e.loop);
+		o.set("time", e.time);
+		o.set("prevTime", e.prevTime);
+		o.set("speed", e.speed);
+		o.set("alpha", e.alpha);
+		o.set("mixTime", e.mixTime);
+		o.set("mixDuration", e.mixDuration);
+		o.set("mixCurve", PlaybackState.curveToJson(e.mixCurve));
+		o.set("completedLoops", e.completedLoops);
+		if (e.additive)
+			o.set("additive", true);
+		o.set("mixingFrom", e.mixingFrom != null ? saveEntry(e.mixingFrom) : null);
+		return o;
+	}
+
+	function restoreEntry(s:JObject):TrackEntry {
+		var id = PlaybackState.getStr(s, "animation");
+		var e = new TrackEntry(resolve(id != null ? id : ""), PlaybackState.getBool(s, "loop"));
+		e.time = PlaybackState.getNum(s, "time");
+		e.prevTime = PlaybackState.getNum(s, "prevTime");
+		e.speed = PlaybackState.getNum(s, "speed", 1);
+		e.alpha = PlaybackState.getNum(s, "alpha", 1);
+		e.mixTime = PlaybackState.getNum(s, "mixTime");
+		e.mixDuration = PlaybackState.getNum(s, "mixDuration");
+		e.mixCurve = PlaybackState.curveFromJson(s.get("mixCurve"));
+		e.completedLoops = PlaybackState.getNum(s, "completedLoops");
+		e.additive = PlaybackState.getBool(s, "additive");
+		var from:Dynamic = s.get("mixingFrom");
+		e.mixingFrom = Std.isOfType(from, JObject) ? restoreEntry(from) : null;
+		return e;
+	}
+
+	/** A snapshot of the tracks, their fades and the queue (see `PlaybackState`). */
+	public function saveState():JObject {
+		var o = new JObject();
+		o.set("defaultMix", defaultMix);
+		o.set("defaultMixCurve", PlaybackState.curveToJson(defaultMixCurve));
+		o.set("tracks", [for (e in tracks) (e != null ? saveEntry(e) : null : Dynamic)]);
+		o.set("queue", [
+			for (q in queue) {
+				var x = new JObject();
+				x.set("track", q.track);
+				x.set("entry", saveEntry(q.entry));
+				x.set("delay", q.delay);
+				x.set("mix", q.mix);
+				(x : Dynamic);
+			}
+		]);
+		return o;
+	}
+
+	/** Put back a snapshot from `saveState`. Sounds already playing are left to the host; none are started, and no start events. */
+	public function restoreState(st:JObject):Void {
+		var ts = [
+			for (t in PlaybackState.arr(st.get("tracks")))
+				Std.isOfType(t, JObject) ? restoreEntry(t) : null
+		];
+		var qs = [
+			for (q in PlaybackState.arr(st.get("queue"))) {
+				var o = PlaybackState.obj(q);
+				new Queued(Std.int(PlaybackState.getNum(o, "track")), restoreEntry(PlaybackState.obj(o.get("entry"))), PlaybackState.getNum(o, "delay"),
+					PlaybackState.getNum(o, "mix"));
+			}
+		];
+		defaultMix = PlaybackState.getNum(st, "defaultMix", 0.2);
+		defaultMixCurve = PlaybackState.curveFromJson(st.get("defaultMixCurve"));
+		tracks.resize(0);
+		for (t in ts)
+			tracks.push(t);
+		queue.resize(0);
+		for (q in qs)
+			queue.push(q);
 	}
 
 	public function apply():Void {
@@ -239,14 +373,43 @@ class AnimationState {
 		for (e in tracks) {
 			if (e == null)
 				continue;
-			if (e.mixingFrom != null) {
-				var md = MathUtil.orOne(e.mixDuration);
-				var mix = Math.min(1, e.mixTime / md);
-				// What the new animation doesn't key fades from the old one's value to the pose underneath.
-				Animations.apply(sk, e.mixingFrom.animation, e.mixingFrom.localTime(), e.alpha, new MixOut([e.animation], e.alpha * (1 - mix)));
-				Animations.apply(sk, e.animation, e.localTime(), e.alpha * mix);
-			} else
-				Animations.apply(sk, e.animation, e.localTime(), e.alpha);
+			// The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
+			var chain:Array<TrackEntry> = [];
+			var n = e;
+			while (n != null) {
+				chain.push(n);
+				n = n.mixingFrom;
+			}
+			if (!e.additive) {
+				play(sk, e, chain, 0, e.alpha);
+				continue;
+			}
+			// Additive: the chain poses the bones from the setup pose and that change is added; the rest blends by alpha.
+			var inherit = new Map<String, Bool>();
+			for (c in chain)
+				for (id in Animations.inheritKeyed(c.animation).keys())
+					inherit.set(id, true);
+			Animations.applyAdditive(sk, e.alpha, () -> play(sk, e, chain, 1, 1), inherit);
+			play(sk, e, chain, 2, e.alpha);
 		}
+	}
+
+	/** Apply a track's chain of fades; part: 0 = every timeline, 1 = bone timelines only, 2 = the others. */
+	static function play(sk:Skeleton, e:TrackEntry, chain:Array<TrackEntry>, part:Int, alpha:Float):Void {
+		function timelines(a:AnimationData):Array<Timeline> {
+			if (part == 0)
+				return a.timelines;
+			var p = Animations.splitBoneTimelines(a);
+			return part == 1 ? p.bones : p.others;
+		}
+		if (chain.length == 1) {
+			Animations.applyTimelinesChain(sk, e.animation, timelines(e.animation), e.localTime(), alpha, null);
+			return;
+		}
+		var links = [for (c in chain) new MixLink([c.animation], c.mixWeight())];
+		var i = chain.length;
+		while (--i >= 0)
+			Animations.applyTimelinesChain(sk, chain[i].animation, timelines(chain[i].animation), chain[i].localTime(), alpha,
+				new MixChain(links.slice(0, i), links[i].weight));
 	}
 }

@@ -5,8 +5,8 @@ The reference OpenBone runtime: poses skeletons, mixes animations and runs state
 [![npm](https://img.shields.io/npm/v/@openbone/runtime)](https://www.npmjs.com/package/@openbone/runtime)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package takes a document loaded with
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package takes a document loaded with
 [`@openbone/core`](https://www.npmjs.com/package/@openbone/core) and turns it into a pose every frame: bones,
 constraints (IK, transform, path, physics), animation tracks with cross-fades, state machines with inputs and pointer
 listeners, events, particles, text and audio commands. The result is a renderer-agnostic **draw list**. Draw it with
@@ -88,6 +88,8 @@ new OpenBoneInstance(doc: OpenBoneDocument, options?: { scriptHost?: ScriptHost 
 | `artboardToSkeleton(px, py)` | Convert artboard pixels (y-down, top-left origin) to skeleton space (y-up) |
 | `drawList()` | The `DrawItem[]` for the current pose |
 | `on(type, fn)` | Subscribe to `"event"`, `"stateChange"` or `"audio"`; returns an unsubscribe function |
+| `saveState()` / `restoreState(state)` | The whole playback as plain JSON, and putting it back (here or in any other runtime); the following frames match exactly |
+| `clone()` | A new instance of the same document at the same point of its playback |
 | `dispose()` | Stop every sound and release the state machine's scripts |
 | `skeleton`, `animationState`, `stateMachine`, `doc` | The parts it drives |
 
@@ -97,6 +99,18 @@ Call `advance(dt)` once per frame with the elapsed seconds. Each frame the runti
 the animation tracks or state-machine layers, then script overrides and input bindings, solves bones and constraints,
 and builds the draw list. Physics constraints and particles run at fixed steps inside `advance`, so the same
 sequence of `dt` values always gives the same result.
+
+### Saving and restoring playback
+
+```ts
+const saved = JSON.stringify(inst.saveState()); // tracks or state machine, physics, particles, skin, placement
+// later, or in another process, another runtime:
+const again = new OpenBoneInstance(doc);
+again.restoreState(JSON.parse(saved)); // posed at once; advance(dt) carries on exactly where it was
+```
+
+Scripts start again on restore (their `onStart` runs; their own variables are not saved) and no sounds are started.
+The format is in the runtime spec, §13.
 
 ### Animations and mixing
 
@@ -117,11 +131,13 @@ state.addAnimation(0, "idle"); // once attack completes
 for (let i = 0; i < 180; i++) inst.advance(1 / 60);
 ```
 
-- `setAnimation(track, anim, loop = true, mix = defaultMix)` replaces what a track plays, cross-fading over `mix` seconds.
-- `addAnimation(track, anim, loop = true, delay = 0, mix = defaultMix)` queues an animation. It starts after `delay`
+- `setAnimation(track, anim, loop = true, mix = defaultMix, curve = defaultMixCurve)` replaces what a track plays,
+  cross-fading over `mix` seconds. `curve` eases the fade like a key curve (`"linear"`, `"stepped"` or bezier handles
+  such as `[0.42, 0, 0.58, 1]`). Changing again mid-fade keeps the earlier animations fading out (no pop).
+- `addAnimation(track, anim, loop = true, delay = 0, mix = defaultMix, curve = defaultMixCurve)` queues an animation. It starts after `delay`
   seconds, or when the current one completes (or finishes a loop) if `delay` is 0.
 - Higher tracks are applied on top of lower ones. `clearTrack(track)` and `clearTracks()` stop them.
-- `TrackEntry` has `speed`, `alpha`, `time`, `localTime`, `duration` and `isComplete`.
+- `TrackEntry` has `speed`, `alpha`, `time`, `localTime`, `duration`, `isComplete`, `mixCurve` and `mixWeight`.
 - `AnimationState` events: `start`, `complete`, `event` and `audio`.
 
 ### State machines and inputs

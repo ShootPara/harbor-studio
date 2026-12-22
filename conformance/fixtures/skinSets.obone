@@ -1,0 +1,348 @@
+{
+  "format": "openbone",
+  "version": 2,
+  "name": "skinSets",
+  "width": 400,
+  "height": 400,
+  "originX": 200,
+  "originY": 300,
+  "background": null,
+  "fps": 30,
+  "images": [
+    {
+      "id": "img_head",
+      "name": "head",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 60,
+      "height": 60
+    },
+    {
+      "id": "img_helmet",
+      "name": "helmet",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 70,
+      "height": 64
+    },
+    {
+      "id": "img_crown",
+      "name": "crown",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 66,
+      "height": 50
+    },
+    {
+      "id": "img_feather",
+      "name": "feather",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 20,
+      "height": 50
+    },
+    {
+      "id": "img_cloak",
+      "name": "cloak",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 80,
+      "height": 120
+    },
+    {
+      "id": "img_cloak-red",
+      "name": "cloak-red",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 80,
+      "height": 120
+    }
+  ],
+  "skeleton": {
+    "bones": [
+      {
+        "id": "bone_g655xah",
+        "name": "root",
+        "parent": null,
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_cjdgwai",
+        "name": "body",
+        "parent": "bone_g655xah",
+        "length": 80,
+        "x": 0,
+        "y": 60,
+        "rotation": 90,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_iyugtaj",
+        "name": "head",
+        "parent": "bone_cjdgwai",
+        "length": 40,
+        "x": 90,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_h21izak",
+        "name": "plume",
+        "parent": "bone_iyugtaj",
+        "length": 30,
+        "x": 50,
+        "y": 0,
+        "rotation": 20,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      }
+    ],
+    "slots": [
+      {
+        "id": "slot_kljd2al",
+        "name": "cloak",
+        "bone": "bone_cjdgwai",
+        "color": "#ffffff",
+        "attachment": "cloak",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_deb05am",
+        "name": "head",
+        "bone": "bone_iyugtaj",
+        "color": "#ffffff",
+        "attachment": "head",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_kyzsdan",
+        "name": "plume",
+        "bone": "bone_h21izak",
+        "color": "#ffffff",
+        "attachment": "feather",
+        "blend": "normal"
+      }
+    ],
+    "skins": [
+      {
+        "id": "skin_default",
+        "name": "default",
+        "attachments": {
+          "slot_kljd2al": {
+            "cloak": {
+              "type": "region",
+              "name": "cloak",
+              "image": "img_cloak",
+              "x": 40,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 80,
+              "height": 120,
+              "color": "#ffffff"
+            }
+          },
+          "slot_deb05am": {
+            "head": {
+              "type": "region",
+              "name": "head",
+              "image": "img_head",
+              "x": 20,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 60,
+              "height": 60,
+              "color": "#ffffff"
+            }
+          }
+        }
+      },
+      {
+        "id": "skin_pzmgkao",
+        "name": "hat",
+        "attachments": {
+          "slot_deb05am": {
+            "head": {
+              "type": "region",
+              "name": "head",
+              "image": "img_helmet",
+              "x": 22,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 70,
+              "height": 64,
+              "color": "#ffffff"
+            }
+          },
+          "slot_kyzsdan": {
+            "feather": {
+              "type": "region",
+              "name": "feather",
+              "image": "img_feather",
+              "x": 15,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 20,
+              "height": 50,
+              "color": "#ffffff"
+            }
+          }
+        },
+        "bones": [
+          "bone_h21izak"
+        ]
+      },
+      {
+        "id": "skin_3tg0vap",
+        "name": "coat",
+        "attachments": {
+          "slot_kljd2al": {
+            "cloak": {
+              "type": "region",
+              "name": "cloak",
+              "image": "img_cloak-red",
+              "x": 40,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 80,
+              "height": 120,
+              "color": "#ffffff"
+            }
+          }
+        }
+      },
+      {
+        "id": "skin_8neelaq",
+        "name": "gold",
+        "attachments": {
+          "slot_deb05am": {
+            "head": {
+              "type": "region",
+              "name": "head",
+              "image": "img_crown",
+              "x": 24,
+              "y": 0,
+              "rotation": -8,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 66,
+              "height": 50,
+              "color": "#ffffff"
+            }
+          }
+        }
+      }
+    ],
+    "ik": [],
+    "transform": [],
+    "path": [],
+    "physics": [],
+    "skinSets": [
+      {
+        "id": "skinset_j2yz9ar",
+        "name": "outfit",
+        "skins": [
+          "skin_pzmgkao",
+          "skin_3tg0vap"
+        ]
+      },
+      {
+        "id": "skinset_x0bjaas",
+        "name": "parade",
+        "skins": [
+          "skin_pzmgkao",
+          "skin_8neelaq"
+        ]
+      }
+    ]
+  },
+  "events": [],
+  "animations": [
+    {
+      "id": "anim_vj2wvat",
+      "name": "dressUp",
+      "duration": 2,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_iyugtaj",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": -10,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": 12,
+              "curve": "linear"
+            },
+            {
+              "time": 2,
+              "value": -10,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "skin",
+          "id": "skeleton",
+          "property": "skin",
+          "keys": [
+            {
+              "time": 0.3,
+              "value": "skinset_j2yz9ar",
+              "curve": "linear"
+            },
+            {
+              "time": 0.8,
+              "value": "skin_pzmgkao",
+              "curve": "linear"
+            },
+            {
+              "time": 1.2,
+              "value": "skinset_x0bjaas",
+              "curve": "linear"
+            },
+            {
+              "time": 1.6,
+              "value": null,
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": []
+    }
+  ],
+  "stateMachines": [],
+  "scripts": [],
+  "requires": [
+    "skinKeys",
+    "skinSets"
+  ]
+}

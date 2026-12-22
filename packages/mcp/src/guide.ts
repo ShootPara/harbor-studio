@@ -18,10 +18,13 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    says where the result sat in the input picture, so a layer cut from a full scene can be placed exactly where it was.
    Attachments are positioned in the slot BONE's local frame (x along the bone).
    Draw order = slot order (first is back). Use update_slot {index} to reorder.
-4. Deformation: add_mesh {cols, rows} (or trace_mesh on a region) then auto_weights {bones:[...]} so the mesh bends with bones.
+4. Deformation: add_mesh {cols, rows} (or trace_mesh on a region) then auto_weights {bones:[...], maxDistance?} so the mesh bends with bones (maxDistance: bones farther than that from a vertex leave it alone).
    trace_mesh on a mesh re-traces it in place and rebinds the same bones (tolerance 1–2 for detailed edges such as feet).
    set_weights_in_area {slot, attachment, area:{yMax:...} | polygon, influences, blend} pins every vertex in an area
    to bones (e.g. everything below the knees to the legs bone) without listing vertex indices.
+   auto_weights, smooth_weights and prune_weights take more:[{slot, attachment}] to do several meshes in one step.
+   set_vertex_colors {slot, attachment, color | gradient:{from, to, colors:[a, b]} | clear} tints mesh vertices
+   (shading, glows, fades); gradient points are in skeleton (world) coordinates.
 5. Constraints (solved every frame in one list; default order IK, transform, path, physics — set_constraint_order
    {constraints:[every constraint, first applied first]} changes it, [] restores the default):
    add_ik_constraint {bones:["thigh","shin"], target:"foot-target"} (target must not be a child of the chain);
@@ -37,7 +40,7 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    set_keys {animation:"walk", target:"bone", id:"thigh", property:"rotation", keys:[{time:0,value:-20},{time:0.5,value:20,curve:"easeInOut"},{time:1,value:-20}]}
    Properties: bone rotation|x|y|scaleX|scaleY|shearX|shearY|inherit (stepped string: normal|onlyTranslation|noRotation|noScale), slot color ("#rrggbbaa") | dark (two-colour tint "#rrggbb") | attachment (name or null),
    ik mix|softness, transform mix|mixRotate|mixTranslate|mixScale|mixShear, path position|spacing|mixRotate|mixX|mixY,
-   physics mix|inertia|strength|damping|mass|gravity|wind, deform offsets (mesh or path), sequence frame (with attachment), drawOrder. Curves: linear, stepped, easeIn, easeOut, easeInOut, backOut or [cx1,cy1,cx2,cy2].
+   physics mix|inertia|strength|damping|mass|gravity|wind, deform offsets (mesh or path), sequence frame (with attachment), drawOrder (id "skeleton", or a slot folder name to reorder only that folder's slots), skin (target "skin", value a skin name or null = the game's skin). Attachment keys take fade (seconds) to fade from the previous attachment. Curves: linear, stepped, easeIn, easeOut, easeInOut, backOut or [cx1,cy1,cx2,cy2].
    set_keys merges into the timeline; pass replace:true to set the whole timeline (e.g. when redoing a motion path).
    Loop cleanly by making the last key equal the first. add_event_key fires events (footsteps, sounds).
    From a video of a person: animate_from_video {path} (the editor must be open and connected: it tracks the body)
@@ -46,13 +49,19 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    rootMotion "inPlace" for a cycle). saveTrack keeps the tracking; animate_from_pose_track maps it again without the editor.
    Another rig's animations: retarget_animations {document: "other.obone", animations} (bones matched by name, then
    body part; moves scaled by the rigs' size ratio). Reusable poses: save_pose {name, bones?, animation?, time?}, then
-   apply_pose {pose, animation, time} keys it (mix < 1 for in-betweens).
-7. Interactivity (Rive-style): create_state_machine → add_input (bool/number/trigger) → add_state {animation}
-   (first state = entry) → add_transition {from, to, conditions:[{input, op, value}], duration, exitTime}.
+   apply_pose {pose, animation, time} keys it (mix < 1 for in-betweens; mirror {sides} applies it mirrored).
+   Mirror: mirror_keys {animation, sides:"swap"|"leftToRight"|"rightToLeft", flip} pairs bones by name (armL/armR,
+   left_leg/right_leg, frontHand/backHand); flip:true reflects for front views, false copies for side views; time mirrors
+   one pose; offset (e.g. half a walk cycle) shifts the copied keys.
+   A prop with its own animation: add_nested_skeleton {document:"prop.obone", name, slot, animation, speed?, loop?, scale?}
+   merges that project in (parts named "name/…") and plays its animation on its own clock while the slot has an
+   attachment; update_nested_skeleton changes what it plays, delete_nested_skeleton removes it.
+7. Interactivity: create_state_machine → add_input (bool/number/trigger) → add_state {animation}
+   (first state = entry) → add_transition {from, to, conditions:[{input, op, value}], duration, curve, exitTime} (curve eases the cross-fade: "easeInOut" etc.).
    Transition with no conditions waits for the source animation to finish (exitTime 1).
    from:"@any" fires from any state. blend1d states blend animations by a number input.
    add_layer {name, blend:"add"} runs alongside and adds its bone changes on top (breathing or recoil over any walk).
-   Pointer: add_bounding_box on a slot, then add_listener {slot, event:"click"|"down"|"up"|"enter"|"exit"|"move", actions:[...]}.
+   Pointer: add_bounding_box on a slot (radius:r makes a hit circle), then add_listener {slot, event:"click"|"down"|"up"|"enter"|"exit"|"move", actions:[...]}.
    Staged flows: add_state {..., loop:false, onComplete:"next"} plays once then moves on (its own transitions can still interrupt).
    Live data: add_input {type:"string"} or number inputs; add_text {slot, text:"{multiplier:0.00}x", size, weight, color, outline}
    shows inputs (number patterns: 0.00, #,##0, +0, 0%); add_binding {input, target:"bone"|"slot"|"ik"|..., object, property,
@@ -71,6 +80,8 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    default attachment under the same name. rename_skin, duplicate_skin, delete_skin manage them; render_frame {skin} previews one.
    Skin bones/constraints: add_to_skin {skin, bones?, constraints?} makes them skin-only (active only while a skin listing
    them is set; inactive bones and their children aren't posed and their slots aren't drawn); remove_from_skin undoes it.
+   Skin sets: add_skin_set {name, skins:[...]} shows several skins together (later skins win on the same attachment);
+   set it by name like a skin (render_frame {skin}, set_keys target:"skin"); update_skin_set / delete_skin_set.
 10. Audio: import_audio {path} (or add_audio {name, src:data:/path, duration}) creates an asset and a same-named sound on the
    sfx bus. Play it with add_audio_key {animation, sound, time, volume?, rate?, loop?}, set_event_sound {event, sound} (plays
    whenever the event fires), set_state_sound {stateMachine, state, sound, on:"enter"|"exit", action:"play"|"stop"} or a

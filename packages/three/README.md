@@ -5,8 +5,8 @@ OpenBone runtime for Three.js: an OpenBone document as an `Object3D`, with one m
 [![npm](https://img.shields.io/npm/v/@openbone/three)](https://www.npmjs.com/package/@openbone/three)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package puts an OpenBone document into a Three.js
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package puts an OpenBone document into a Three.js
 scene as a `Group` of meshes in its XY plane, with state machines, raycast pointer listeners, events, skins, scripts
 and sound. Playback comes from [`@openbone/engine-kit`](https://www.npmjs.com/package/@openbone/engine-kit); each mesh
 is one batch of the reference renderer, [`@openbone/render-webgl`](https://www.npmjs.com/package/@openbone/render-webgl),

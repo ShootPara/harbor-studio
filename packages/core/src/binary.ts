@@ -1,3 +1,4 @@
+import { stampRequirements } from "./requirements.ts";
 import { deserialize } from "./document.ts";
 import type { OpenBoneDocument } from "./types.ts";
 
@@ -99,6 +100,7 @@ export function serializeBinary(doc: OpenBoneDocument, opts: BinaryOptions = {})
     return i;
   };
   const body = new Writer();
+  doc = stampRequirements(doc);
   const value = (v: unknown): void => {
     if (v === null || v === undefined) return body.byte(T.null);
     if (v === false) return body.byte(T.false);

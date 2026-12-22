@@ -5,8 +5,8 @@ Batched WebGL2 renderer for OpenBone skeletons, with stencil clipping, blend mod
 [![npm](https://img.shields.io/npm/v/@openbone/render-webgl)](https://www.npmjs.com/package/@openbone/render-webgl)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package draws a skeleton posed by
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package draws a skeleton posed by
 [`@openbone/runtime`](https://www.npmjs.com/package/@openbone/runtime) on a WebGL2 canvas. It is the reference
 renderer: the editor viewport and [`@openbone/player`](https://www.npmjs.com/package/@openbone/player) use it, and the
 engine packages ([`@openbone/pixi`](https://www.npmjs.com/package/@openbone/pixi),

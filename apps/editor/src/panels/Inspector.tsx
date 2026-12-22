@@ -1,12 +1,14 @@
 import { animationDuration, type Attachment, type TransformChannel, type TransformMapping, TRANSFORM_CHANNELS, attachmentOwner, constraintOrder, INHERIT_MODES, type BindingTarget, type BoneProperty, type ClippingAttachment, CONSTRAINT_PROPERTIES, defaultSkin, descendantIds, estimateTextBox, getAttachment, type SequenceAttachment, shapeOutline, type SkinData, slotAttachments, splitFontFamilies, templateInputs } from "@openbone/core";
+import { pickNestedSkeleton } from "../nested-ui.ts";
 import { gridRegion, retraceMesh, traceRegion } from "../mesh-trace.ts";
 import { lastBackground, setBackground } from "../background.ts";
 import { reorderSlot } from "../visibility.ts";
 import { kbd, tip } from "../shortcuts/index.ts";
 import { For, Match, Show, Switch, createSignal } from "solid-js";
-import { commitBone, keyBoneInherit, keyBoneProperty, keyConstraint, keySlot } from "../edit.ts";
+import { commitBone, keyBoneInherit, keyBoneProperty, keyConstraint, keyFolderOrder, keySlot } from "../edit.ts";
 import { imageFor } from "../images.ts";
-import { activeSkin, apply, currentAnimation, doc, mode, selection, setSelection, setTool, skinArg, store, time, transaction } from "../state.ts";
+import { activeSkin, activeSkinSet, apply, autoReach, currentAnimation, doc, mode, selectedBoneIds, selectedSlotIds, selection, setSelection, setTool, shownSkinId, skinArg, store, time, transaction } from "../state.ts";
+import { AutoReachField, MultiMeshTools, VertexColorTools } from "./MeshTools.tsx";
 import { askConfirm, askForm, confirmDelete } from "../dialogs.tsx";
 import { deleteAttachmentAsk, deleteBoneAsk, deleteConstraintAsk, deleteSlotAsk } from "../destructive.ts";
 import { ColorField, NumberField, Section, SelectField, TextField } from "./fields.tsx";
@@ -18,9 +20,36 @@ import { PRESET_NAMES, ParticlesEditor } from "./ParticlesInspector.tsx";
 import { presetSettings, userPresetNames } from "../particle-presets.ts";
 import { BindingList } from "./Bindings.tsx";
 import { BoundingBoxTools, PathKnotWeights } from "../tools/PenInspector.tsx";
-import { CONSTRAINT_ICON, Icon } from "../icons.tsx";
+import { CONSTRAINT_ICON, Icon, type IconName } from "../icons.tsx";
+import { ALIGN_LABEL, type AlignHow, alignBones, alignParts } from "../align.ts";
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
+
+/** Align / distribute buttons for several selected bones or parts. */
+function AlignSection(p: { kind: "bone" | "slot"; count: number }) {
+  const run = (how: AlignHow) => (p.kind === "bone" ? alignBones(how) : alignParts(how));
+  const btn = (how: AlignHow, icon: IconName) => (
+    <button title={`${ALIGN_LABEL[how]} (${p.count} ${p.kind === "bone" ? "bones, by their origins" : "parts, by what they draw"})`} onClick={() => run(how)}>
+      <Icon name={icon} />
+    </button>
+  );
+  return (
+    <Section title={`Align ${p.count} ${p.kind === "bone" ? "bones" : "parts"}`}>
+      <div class="btn-row">
+        {btn("left", "alignLeft")}
+        {btn("centerX", "alignCenterX")}
+        {btn("right", "alignRight")}
+        {btn("distributeX", "distributeX")}
+      </div>
+      <div class="btn-row">
+        {btn("top", "alignTop")}
+        {btn("centerY", "alignCenterY")}
+        {btn("bottom", "alignBottom")}
+        {btn("distributeY", "distributeY")}
+      </div>
+    </Section>
+  );
+}
 
 function isKeyed(target: string, id: string, property: string) {
   const a = currentAnimation();
@@ -44,6 +73,9 @@ function BoneInspector(p: { id: string }) {
   );
   return (
     <Show when={bone()}>
+      <Show when={selectedBoneIds().length > 1}>
+        <AlignSection kind="bone" count={selectedBoneIds().length} />
+      </Show>
       <Section title="Bone">
         <TextField label="Name" value={bone()!.name} onCommit={(v) => apply("updateBone", { bone: p.id, name: v })} />
         <SelectField
@@ -317,9 +349,10 @@ function BindBones(p: { slotId: string; attachment: string; skin?: string }) {
           <For each={doc().skeleton.bones}>{(b) => <option value={b.id}>{b.name}</option>}</For>
         </select>
       </div>
-      <button disabled={weightBones().length === 0} onClick={() => apply("autoWeights", { slot: p.slotId, attachment: p.attachment, skin: p.skin, bones: weightBones(), maxInfluences: 2 })}>
+      <button disabled={weightBones().length === 0} onClick={() => apply("autoWeights", { slot: p.slotId, attachment: p.attachment, skin: p.skin, bones: weightBones(), maxInfluences: 2, ...(autoReach() > 0 ? { maxDistance: autoReach() } : {}) })}>
         Auto weights
       </button>
+      <AutoReachField />
     </>
   );
 }
@@ -452,6 +485,9 @@ function AttachmentEditor(p: { slotId: string; att: Attachment; owner: SkinData 
                 </Show>
                 <Show when={!m().linked}>
                   <BindBones slotId={p.slotId} attachment={m().name} skin={p.owner.id} />
+                  <Show when={selectedSlotIds().length <= 1}>
+                    <VertexColorTools />
+                  </Show>
                 </Show>
                 <button
                   disabled={!!m().linked}
@@ -551,16 +587,51 @@ async function addCustomParticles(slotId: string) {
   addAttachment(slotId, "particles", "addParticles", { ...base, ...(image ? { look: "image", image } : {}), name: String(r.name).trim(), ...skinArg() });
 }
 
+/** A nested skeleton hosted by the selected slot: what it plays, its clock, and removing it. */
+function NestedSection(p: { id: string }) {
+  const n = () => doc().skeleton.nested?.find((x) => x.id === p.id);
+  const anims = () => n()!.animations.map((id) => doc().animations.find((a) => a.id === id)).filter((a) => !!a);
+  return (
+    <Show when={n()}>
+      <Section title={`Nested skeleton · ${n()!.name}`}>
+        <div class="hint">Shown while this slot has an attachment; its parts are named “{n()!.name}/…”. It plays on its own clock, so Animate mode shows it at the playhead.</div>
+        <TextField label="Name" value={n()!.name} onCommit={(v) => apply("updateNestedSkeleton", { nested: p.id, name: v })} />
+        <SelectField
+          label="Plays"
+          value={n()!.animation ?? ""}
+          options={[...anims().map((a) => ({ value: a!.id, label: a!.name.slice(n()!.name.length + 1) })), { value: "", label: "Nothing (setup pose)" }]}
+          onCommit={(v) => apply("updateNestedSkeleton", { nested: p.id, animation: v || null })}
+        />
+        <div class="btn-row">
+          <NumberField label="Speed" value={n()!.speed} onCommit={(v) => apply("updateNestedSkeleton", { nested: p.id, speed: v })} />
+          <NumberField label="Start (s)" value={n()!.offset} onCommit={(v) => apply("updateNestedSkeleton", { nested: p.id, offset: v })} />
+          <label class="check">
+            <input type="checkbox" checked={n()!.loop} onChange={(e) => apply("updateNestedSkeleton", { nested: p.id, loop: e.currentTarget.checked })} /> Loop
+          </label>
+        </div>
+        <button class="danger" title="Remove its bones, parts, constraints and animations" onClick={() => apply("deleteNestedSkeleton", { nested: p.id })}>
+          Remove nested skeleton
+        </button>
+      </Section>
+    </Show>
+  );
+}
+
 function SlotInspector(p: { id: string; attachment?: string }) {
   const slot = () => doc().skeleton.slots.find((s) => s.id === p.id);
-  const atts = () => slotAttachments(doc(), p.id, activeSkin()?.id).map((e) => e.name);
+  const atts = () => slotAttachments(doc(), p.id, shownSkinId()).map((e) => e.name);
   const attName = () => p.attachment ?? slot()?.attachment ?? null;
-  const att = () => getAttachment(doc(), p.id, attName(), activeSkin()?.id);
-  const owner = () => attachmentOwner(doc(), p.id, attName(), activeSkin()?.id);
+  const att = () => getAttachment(doc(), p.id, attName(), shownSkinId());
+  const owner = () => attachmentOwner(doc(), p.id, attName(), shownSkinId());
   const index = () => doc().skeleton.slots.findIndex((s) => s.id === p.id);
   const animate = () => mode() === "animate";
   return (
     <Show when={slot()}>
+      <Show when={selectedSlotIds().length > 1}>
+        <AlignSection kind="slot" count={selectedSlotIds().length} />
+        <MultiMeshTools />
+      </Show>
+      <For each={(doc().skeleton.nested ?? []).filter((n) => n.slot === p.id)}>{(n) => <NestedSection id={n.id} />}</For>
       <Section title="Slot">
         <TextField label="Name" value={slot()!.name} onCommit={(v) => apply("updateSlot", { slot: p.id, name: v })} />
         <SelectField label="Bone" value={slot()!.bone} options={doc().skeleton.bones.map((b) => ({ value: b.id, label: b.name }))} onCommit={(v) => apply("updateSlot", { slot: p.id, bone: v })} />
@@ -592,6 +663,14 @@ function SlotInspector(p: { id: string; attachment?: string }) {
           <button title={tip("Bring to front", "edit.bringToFront")} onClick={() => reorderSlot(p.id, "front")} disabled={index() === doc().skeleton.slots.length - 1}><Icon name="toFront" /></button>
           <span class="muted small">{index() + 1} / {doc().skeleton.slots.length}</span>
         </div>
+        <Show when={animate() && slot()!.folder}>
+          <div class="field draw-order" title="Key this part's place among the parts of its folder at the playhead, on the folder's own draw order timeline (other parts keep their order)">
+            <span>In “{slot()!.folder}”</span>
+            <button title="Key it one place further back in its folder" onClick={() => keyFolderOrder(p.id, "backward")}><Icon name="down" /></button>
+            <button title="Key it one place further forward in its folder" onClick={() => keyFolderOrder(p.id, "forward")}><Icon name="up" /></button>
+            <span class="muted small">key</span>
+          </div>
+        </Show>
         <div class="btn-row">
           <button class="danger" onClick={() => void deleteSlotAsk(p.id)}>
             Delete
@@ -606,7 +685,11 @@ function SlotInspector(p: { id: string; attachment?: string }) {
             <Icon name="add" /> Text
           </button>
           <button onClick={() => addAttachment(p.id, "hit box", "addBoundingBox", { width: 100, height: 100, ...skinArg() })}><Icon name="add" /> Hit box</button>
+          <button title="A bounding circle: one centre and a radius, cheaper to test in games" onClick={() => addAttachment(p.id, "hit circle", "addBoundingBox", { radius: 50, ...skinArg() })}><Icon name="add" /> Hit circle</button>
           <button onClick={() => addAttachment(p.id, "point", "addPoint", { ...skinArg() })}><Icon name="add" /> Point</button>
+          <button title="Put a whole skeleton from another project in this slot, playing its own animation (a prop, a pet, a vehicle)" onClick={() => pickNestedSkeleton(p.id)}>
+            <Icon name="add" /> Nested skeleton…
+          </button>
           <button
             title="Add a clipping mask: slots after this one in draw order are drawn only inside its outline"
             onClick={() => addAttachment(p.id, "mask", "addClipping", { name: atts().includes("mask") ? `mask${atts().length + 1}` : "mask", width: 120, height: 60, radius: 12, ...skinArg() })}
@@ -1178,8 +1261,15 @@ function ClippingEditor(p: { slotId: string; att: ClippingAttachment; set: (prop
   return (
     <>
       <div class="hint">
-        Not drawn. Clips {clippedCount()} slot{clippedCount() === 1 ? "" : "s"} drawn after this one (draw order) to its outline.
+        Not drawn. {att().inverse ? "Cuts" : "Clips"} {clippedCount()} slot{clippedCount() === 1 ? "" : "s"} drawn after this one (draw order){" "}
+        {att().inverse ? "where they overlap its outline: only the parts outside it are drawn." : "to its outline."}
       </div>
+      <Check
+        label="Inverse"
+        title="Hide what is inside the outline instead of outside it: cut-outs, holes and reveal wipes"
+        checked={!!att().inverse}
+        onChange={(v) => p.set({ inverse: v })}
+      />
       <SelectField
         label="Clip until"
         value={att().end ?? ""}
@@ -1265,7 +1355,7 @@ function SkinMembership(p: { kind: "bones" | "constraints"; id: string }) {
     <div class="field col skin-membership" title={`Listed in a skin, this ${what} is active only while one of its skins is shown${p.kind === "bones" ? " (with the bones below it and their slots)" : ""}.`}>
       <span>
         Only in skins{" "}
-        <span class="muted">{listed().length ? (listed().some((k) => k.id === activeSkin()?.id) ? "· active now" : "· inactive now") : "· always active"}</span>
+        <span class="muted">{listed().length ? (listed().some((k) => k.id === shownSkinId() || !!activeSkinSet()?.skins.includes(k.id)) ? "· active now" : "· inactive now") : "· always active"}</span>
       </span>
       <Show when={skins().length} fallback={<span class="muted small">Add a skin (Skins list) to make this {what} skin-only.</span>}>
         <div class="chips">

@@ -26,6 +26,8 @@ export const polygonColor = (a: PolygonAttachment) => (a.type === "boundingBox" 
 export function polygonTarget(): PolygonTarget | null {
   const sel = selectedAttachment();
   if (!sel || (sel.att.type !== "boundingBox" && sel.att.type !== "clipping")) return null;
+  // A bounding circle has no points to edit (its Inspector fields set it).
+  if (sel.att.type === "boundingBox" && sel.att.circle) return null;
   const slot = store.doc.skeleton.slots.find((s) => s.id === sel.slotId)!;
   return { slotId: sel.slotId, slotBone: slot.bone, name: sel.att.name, att: sel.att };
 }
@@ -108,6 +110,13 @@ function frame(att: PolygonAttachment): { cx: number; cy: number; w: number; h: 
 export function rectPreset(t: PolygonTarget) {
   const f = frame(t.att);
   if (polygonsSetupOnly()) setPolygon(t, rectPolygon(f.cx, f.cy, f.w, f.h).map(r3), "rectangle");
+}
+
+/** Turn a bounding box into a bounding circle over its outline (largest circle across its narrow side). */
+export function circlePreset(t: PolygonTarget) {
+  const f = frame(t.att);
+  if (polygonsSetupOnly())
+    apply("updateAttachment", { slot: t.slotId, attachment: t.name, ...ownerSkinArg(t.slotId, t.name), props: { circle: { x: r3(f.cx), y: r3(f.cy), radius: r3(Math.min(f.w, f.h) / 2) } } });
 }
 
 export function ellipsePreset(t: PolygonTarget, points: number) {

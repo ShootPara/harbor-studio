@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type OpenBoneDocument, animationDuration, applyOp, deserialize, layoutAtlas, serialize } from "@openbone/core";
-import { type AudioCommand, type DrawItem, type FiredEvent, OpenBoneInstance, type ScriptHost, type Skeleton, SkeletonBounds } from "@openbone/runtime";
+import { type AudioCommand, type DrawItem, type FiredEvent, OpenBoneInstance, type PlaybackState, type ScriptHost, type Skeleton, SkeletonBounds } from "@openbone/runtime";
 import { createQuickJsHost } from "@openbone/scripting";
 import { BOUNDS_QUERIES, type BoundsQueries, FIXTURES } from "./fixtures.ts";
 
@@ -42,6 +42,8 @@ export interface DrawRecord {
   colors?: number[];
   /** Index of the clipping mask (per sample, in draw order) this item is drawn inside. */
   clip?: number;
+  /** Set when that mask is inverse (the item is drawn only outside the mask's outline). */
+  clipInverse?: true;
   text?: string;
 }
 export interface Sample {
@@ -63,7 +65,7 @@ export interface Sample {
 }
 export interface BoundsRecord {
   /** Active bounding boxes in draw order: slot name, attachment name, world vertices. */
-  boxes: { slot: string; attachment: string; vertices: number[] }[];
+  boxes: { slot: string; attachment: string; vertices: number[]; circle?: number[] }[];
   /** Overall [minX, minY, maxX, maxY], or null with no active box. */
   aabb: number[] | null;
   /** Per query point: indices (into `boxes`) of every box containing it, in order. */
@@ -80,15 +82,38 @@ export type Action =
   | { t: number; input: string; value: number | boolean | string }
   | { t: number; fire: string }
   | { t: number; pointer: "down" | "up" | "move"; x: number; y: number };
+/**
+ * One scripted track change in a "tracks" case, applied before the step that starts at `t`:
+ * `setAnimation(track, animation, loop, mix)` with the default (linear) mix curve, then on the new entry
+ * `additive` and, when given, `alpha`.
+ */
+export interface TrackAction {
+  t: number;
+  track: number;
+  animation: string;
+  loop: boolean;
+  mix: number;
+  additive: boolean;
+  alpha?: number;
+}
 export interface Case {
   name: string;
-  kind: "setup" | "animation" | "stateMachine";
+  kind: "setup" | "animation" | "stateMachine" | "tracks" | "restore";
   skin: string | null;
   animation?: string;
   stateMachine?: string;
   /** Seconds simulated. */
   duration: number;
   actions?: Action[];
+  /** kind "tracks" (and its restore case): the track changes, in order. */
+  tracks?: TrackAction[];
+  /**
+   * kind "restore": a playback state the reference saved at `at` seconds (playing `animation` on `skin`, or running
+   * `stateMachine` with `actions`). Restore it into a fresh instance, sample right away (at `at`), then keep stepping
+   * to `duration`, applying the actions after `at`; samples are taken on the same step grid as the other cases.
+   */
+  at?: number;
+  state?: PlaybackState;
   samples: Sample[];
 }
 export interface Expected {
@@ -124,6 +149,7 @@ function drawRecords(items: DrawItem[]): DrawRecord[] {
       ...(it.dark ? { dark: arr(it.dark).slice(0, 3) } : {}),
       ...(it.colors ? { colors: arr(it.colors) } : {}),
       ...(clip !== undefined ? { clip } : {}),
+      ...(it.clip?.inverse ? { clipInverse: true as const } : {}),
       ...(it.text ? { text: it.text.content } : {}),
     };
   });
@@ -233,7 +259,7 @@ class BoundsProbe {
       return r;
     });
     return {
-      boxes: b.boxes.map((x) => ({ slot: x.slot.data.name, attachment: x.attachment, vertices: arr(x.vertices) })),
+      boxes: b.boxes.map((x) => ({ slot: x.slot.data.name, attachment: x.attachment, vertices: arr(x.vertices), ...(x.circle ? { circle: arr(x.circle) } : {}) })),
       aabb: b.boxes.length ? arr([b.minX, b.minY, b.maxX, b.maxY]) : null,
       points,
       segments,
@@ -307,7 +333,8 @@ export async function expectedFor(name: string, doc: OpenBoneDocument, docPath: 
   const cases: Case[] = [];
   const queries = BOUNDS_QUERIES[name]?.();
   const probe = queries && new BoundsProbe(doc, host, queries);
-  const skins = doc.skeleton.skins.map((k) => k.name);
+  // Skins and skin sets (a set is set by name like a skin).
+  const skins = [...doc.skeleton.skins.map((k) => k.name), ...(doc.skeleton.skinSets ?? []).map((k) => k.name)];
   for (const skin of skins) {
     const inst = new OpenBoneInstance(doc, { scriptHost: host });
     inst.skeleton.setSkin(skin);
@@ -348,7 +375,89 @@ export async function expectedFor(name: string, doc: OpenBoneDocument, docPath: 
     run2.dispose();
     cases.push({ name: `stateMachine:${sm.name}`, kind: "stateMachine", skin: null, stateMachine: sm.name, duration: r4(steps * DT), actions, samples });
   }
+  const plan = TRACK_PLANS[name];
+  if (plan) {
+    const inst = new OpenBoneInstance(doc, { scriptHost: host });
+    const rec = new Recorder(inst, probe);
+    const steps = Math.round(plan.duration / DT);
+    const samples = run(inst, rec, steps, (_i, t) => applyTracks(inst, plan.tracks, t));
+    inst.dispose();
+    cases.push({ name: `tracks:${plan.name}`, kind: "tracks", skin: null, duration: r4(steps * DT), tracks: plan.tracks, samples });
+  }
+  // Save halfway, restore into a fresh instance and carry on: each state machine, the tracks case and the first
+  // animation.
+  for (const c of [...cases]) {
+    const first = c.kind === "animation" && cases.find((x) => x.kind === "animation") === c;
+    if (c.kind !== "stateMachine" && c.kind !== "tracks" && !first) continue;
+    const steps = Math.round(c.duration / DT);
+    const mid = Math.floor(steps / 2 / SAMPLE_EVERY) * SAMPLE_EVERY;
+    if (mid <= 0) continue;
+    const start = (inst: OpenBoneInstance) => {
+      if (c.stateMachine) return inst.useStateMachine(c.stateMachine);
+      if (c.tracks) return null;
+      inst.skeleton.setSkin(c.skin);
+      inst.play(c.animation!, true);
+      return null;
+    };
+    const act = (inst: OpenBoneInstance, t: number) => {
+      if (c.tracks) applyTracks(inst, c.tracks, t);
+      const machine = inst.stateMachine;
+      for (const a of c.actions ?? []) {
+        if (Math.abs(a.t - t) > DT / 2 || !machine) continue;
+        if ("fire" in a) machine.fire(a.fire);
+        else if ("input" in a) machine.setInput(a.input, a.value);
+        else inst.pointer(a.pointer, a.x, a.y);
+      }
+    };
+    const a = new OpenBoneInstance(doc, { scriptHost: host });
+    start(a);
+    a.advance(0);
+    for (let i = 1; i <= mid; i++) {
+      act(a, (i - 1) * DT);
+      a.advance(DT);
+    }
+    const state = JSON.parse(JSON.stringify(a.saveState())) as PlaybackState;
+    a.dispose();
+    const b = new OpenBoneInstance(doc, { scriptHost: host });
+    const rec = new Recorder(b, probe);
+    b.restoreState(state);
+    const samples = [rec.sample(b, mid * DT)];
+    for (let i = mid + 1; i <= steps; i++) {
+      act(b, (i - 1) * DT);
+      b.advance(DT);
+      if (i % SAMPLE_EVERY === 0) samples.push(rec.sample(b, i * DT));
+    }
+    b.dispose();
+    const what = c.stateMachine ? { stateMachine: c.stateMachine, actions: c.actions } : c.tracks ? { tracks: c.tracks } : { animation: c.animation };
+    cases.push({ name: `restore:${c.name.slice(c.name.indexOf(":") + 1)}`, kind: "restore", skin: c.skin, ...what, duration: c.duration, at: r4(mid * DT), state, samples });
+  }
   return { format: FORMAT, fixture: name, document: docPath, dt: r4(DT), sampleEvery: SAMPLE_EVERY, ...(probe ? { queries: probe.finish(cases) } : {}), cases };
+}
+
+/** Track scripts for "tracks" cases, by fixture. */
+const TRACK_PLANS: Record<string, { name: string; duration: number; tracks: TrackAction[] }> = {
+  // Additive tracks over a base walk: breathing added on track 1, a recoil fading in over it and back, and a
+  // half-weight breath on track 2 on top of both.
+  layers: {
+    name: "additive",
+    duration: 3,
+    tracks: [
+      { t: 0, track: 0, animation: "walk", loop: true, mix: 0, additive: false },
+      { t: 0, track: 1, animation: "breathe", loop: true, mix: 0, additive: true },
+      { t: 1, track: 1, animation: "recoil", loop: false, mix: 0.15, additive: true },
+      { t: 1.6, track: 1, animation: "breathe", loop: true, mix: 0.2, additive: true },
+      { t: 2.2, track: 2, animation: "breathe", loop: true, mix: 0, additive: true, alpha: 0.5 },
+    ],
+  },
+};
+
+function applyTracks(inst: OpenBoneInstance, tracks: readonly TrackAction[], t: number) {
+  for (const a of tracks) {
+    if (Math.abs(a.t - t) > DT / 2) continue;
+    const e = inst.animationState.setAnimation(a.track, a.animation, a.loop, a.mix, "linear");
+    e.additive = a.additive;
+    if (a.alpha !== undefined) e.alpha = a.alpha;
+  }
 }
 
 /** Build with a seeded Math.random, so generated ids (and so the fixture files) are the same on every run. */

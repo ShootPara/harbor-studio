@@ -1,0 +1,650 @@
+{
+  "format": "openbone",
+  "version": 2,
+  "name": "foldersAndCircles",
+  "width": 400,
+  "height": 400,
+  "originX": 200,
+  "originY": 300,
+  "background": null,
+  "fps": 30,
+  "images": [
+    {
+      "id": "img_torso",
+      "name": "torso",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 40,
+      "height": 80
+    },
+    {
+      "id": "img_arm",
+      "name": "arm",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 16,
+      "height": 60
+    },
+    {
+      "id": "img_head",
+      "name": "head",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 36,
+      "height": 36
+    },
+    {
+      "id": "img_prop",
+      "name": "prop",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 20,
+      "height": 20
+    }
+  ],
+  "skeleton": {
+    "bones": [
+      {
+        "id": "bone_gify371",
+        "name": "root",
+        "parent": null,
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_pyy9e72",
+        "name": "body",
+        "parent": "bone_gify371",
+        "length": 80,
+        "x": 0,
+        "y": 120,
+        "rotation": 90,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_6g4vk73",
+        "name": "armL",
+        "parent": "bone_pyy9e72",
+        "length": 60,
+        "x": 70,
+        "y": 0,
+        "rotation": 120,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_rztj274",
+        "name": "armR",
+        "parent": "bone_pyy9e72",
+        "length": 60,
+        "x": 70,
+        "y": 0,
+        "rotation": -120,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_t1dxu75",
+        "name": "neck",
+        "parent": "bone_pyy9e72",
+        "length": 30,
+        "x": 85,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1.5,
+        "scaleY": 0.8,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_16ktg76",
+        "name": "ball",
+        "parent": "bone_gify371",
+        "length": 50,
+        "x": -90,
+        "y": 60,
+        "rotation": 0,
+        "scaleX": 2,
+        "scaleY": 2,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      }
+    ],
+    "slots": [
+      {
+        "id": "slot_li65x77",
+        "name": "armL",
+        "bone": "bone_6g4vk73",
+        "color": "#ffffff",
+        "attachment": "arm",
+        "blend": "normal",
+        "folder": "body/arms"
+      },
+      {
+        "id": "slot_9wzi278",
+        "name": "torso",
+        "bone": "bone_pyy9e72",
+        "color": "#ffffff",
+        "attachment": "torso",
+        "blend": "normal",
+        "folder": "body/arms"
+      },
+      {
+        "id": "slot_o28lj79",
+        "name": "prop",
+        "bone": "bone_rztj274",
+        "color": "#ffffff",
+        "attachment": "prop",
+        "blend": "normal",
+        "folder": "body/arms"
+      },
+      {
+        "id": "slot_02xax7a",
+        "name": "armR",
+        "bone": "bone_rztj274",
+        "color": "#ffffff",
+        "attachment": "arm",
+        "blend": "normal",
+        "folder": "body/arms"
+      },
+      {
+        "id": "slot_iiqe37b",
+        "name": "head",
+        "bone": "bone_t1dxu75",
+        "color": "#ffffff",
+        "attachment": "head",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_o1em27c",
+        "name": "headHit",
+        "bone": "bone_t1dxu75",
+        "color": "#ffffff",
+        "attachment": "headHit",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_biaav7d",
+        "name": "ballHit",
+        "bone": "bone_16ktg76",
+        "color": "#ffffff",
+        "attachment": "ballHit",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_t7o2l7e",
+        "name": "fistHit",
+        "bone": "bone_rztj274",
+        "color": "#ffffff",
+        "attachment": "fistHit",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_98ted7f",
+        "name": "torsoHit",
+        "bone": "bone_pyy9e72",
+        "color": "#ffffff",
+        "attachment": "torsoHit",
+        "blend": "normal"
+      }
+    ],
+    "skins": [
+      {
+        "id": "skin_default",
+        "name": "default",
+        "attachments": {
+          "slot_li65x77": {
+            "arm": {
+              "type": "region",
+              "name": "arm",
+              "image": "img_arm",
+              "x": 30,
+              "y": 0,
+              "rotation": -90,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 16,
+              "height": 60,
+              "color": "#ffffff"
+            }
+          },
+          "slot_9wzi278": {
+            "torso": {
+              "type": "region",
+              "name": "torso",
+              "image": "img_torso",
+              "x": 40,
+              "y": 0,
+              "rotation": -90,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 40,
+              "height": 80,
+              "color": "#ffffff"
+            }
+          },
+          "slot_o28lj79": {
+            "prop": {
+              "type": "region",
+              "name": "prop",
+              "image": "img_prop",
+              "x": 60,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 20,
+              "height": 20,
+              "color": "#ffffff"
+            }
+          },
+          "slot_02xax7a": {
+            "arm": {
+              "type": "region",
+              "name": "arm",
+              "image": "img_arm",
+              "x": 30,
+              "y": 0,
+              "rotation": -90,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 16,
+              "height": 60,
+              "color": "#ffffff"
+            }
+          },
+          "slot_iiqe37b": {
+            "head": {
+              "type": "region",
+              "name": "head",
+              "image": "img_head",
+              "x": 15,
+              "y": 0,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 36,
+              "height": 36,
+              "color": "#ffffff"
+            }
+          },
+          "slot_o1em27c": {
+            "headHit": {
+              "type": "boundingBox",
+              "name": "headHit",
+              "vertices": [],
+              "circle": {
+                "x": 15,
+                "y": 0,
+                "radius": 20
+              }
+            }
+          },
+          "slot_biaav7d": {
+            "ballHit": {
+              "type": "boundingBox",
+              "name": "ballHit",
+              "vertices": [],
+              "circle": {
+                "x": 3,
+                "y": -2,
+                "radius": 12
+              }
+            }
+          },
+          "slot_t7o2l7e": {
+            "fistHit": {
+              "type": "boundingBox",
+              "name": "fistHit",
+              "vertices": [],
+              "circle": {
+                "x": 60,
+                "y": 0,
+                "radius": 10
+              }
+            }
+          },
+          "slot_98ted7f": {
+            "torsoHit": {
+              "type": "boundingBox",
+              "name": "torsoHit",
+              "vertices": [
+                0,
+                -20,
+                80,
+                -20,
+                80,
+                20,
+                0,
+                20
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "ik": [],
+    "transform": [],
+    "path": [],
+    "physics": []
+  },
+  "events": [],
+  "animations": [
+    {
+      "id": "anim_q17b07g",
+      "name": "swap",
+      "duration": 2,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_6g4vk73",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": 120,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": 60,
+              "curve": "linear"
+            },
+            {
+              "time": 2,
+              "value": 120,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "bone",
+          "id": "bone_rztj274",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": -120,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": -40,
+              "curve": "linear"
+            },
+            {
+              "time": 2,
+              "value": -120,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "bone",
+          "id": "bone_t1dxu75",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": 0,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": 25,
+              "curve": "linear"
+            },
+            {
+              "time": 2,
+              "value": 0,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "bone",
+          "id": "bone_16ktg76",
+          "property": "x",
+          "keys": [
+            {
+              "time": 0,
+              "value": -90,
+              "curve": "linear"
+            },
+            {
+              "time": 2,
+              "value": 60,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "bone",
+          "id": "bone_16ktg76",
+          "property": "scaleY",
+          "keys": [
+            {
+              "time": 0,
+              "value": 2,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": 1,
+              "curve": "linear"
+            },
+            {
+              "time": 2,
+              "value": 2,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "drawOrder",
+          "id": "skeleton",
+          "property": "order",
+          "keys": [
+            {
+              "time": 0,
+              "value": [
+                "slot_li65x77",
+                "slot_9wzi278",
+                "slot_o28lj79",
+                "slot_02xax7a",
+                "slot_iiqe37b"
+              ],
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": [
+                "slot_iiqe37b",
+                "slot_li65x77",
+                "slot_9wzi278",
+                "slot_o28lj79",
+                "slot_02xax7a"
+              ],
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "drawOrder",
+          "id": "body/arms",
+          "property": "order",
+          "keys": [
+            {
+              "time": 0.5,
+              "value": [
+                "slot_li65x77",
+                "slot_02xax7a",
+                "slot_o28lj79",
+                "slot_9wzi278"
+              ],
+              "curve": "linear"
+            },
+            {
+              "time": 1.25,
+              "value": [
+                "slot_02xax7a",
+                "slot_o28lj79",
+                "slot_9wzi278",
+                "slot_li65x77"
+              ],
+              "curve": "linear"
+            },
+            {
+              "time": 1.75,
+              "value": [
+                "slot_o28lj79",
+                "slot_li65x77"
+              ],
+              "curve": "linear"
+            }
+          ],
+          "slots": [
+            "slot_li65x77",
+            "slot_9wzi278",
+            "slot_o28lj79",
+            "slot_02xax7a"
+          ]
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "anim_o71477h",
+      "name": "folderOnly",
+      "duration": 1,
+      "timelines": [
+        {
+          "target": "drawOrder",
+          "id": "body/arms",
+          "property": "order",
+          "keys": [
+            {
+              "time": 0,
+              "value": [
+                "slot_02xax7a",
+                "slot_9wzi278",
+                "slot_li65x77"
+              ],
+              "curve": "linear"
+            },
+            {
+              "time": 0.5,
+              "value": [
+                "slot_9wzi278"
+              ],
+              "curve": "linear"
+            }
+          ],
+          "slots": [
+            "slot_li65x77",
+            "slot_9wzi278",
+            "slot_o28lj79",
+            "slot_02xax7a"
+          ]
+        }
+      ],
+      "events": []
+    }
+  ],
+  "stateMachines": [
+    {
+      "id": "sm_i8fh77i",
+      "name": "hits",
+      "inputs": [
+        {
+          "id": "in_b4e7p7j",
+          "name": "go",
+          "type": "bool",
+          "default": false
+        }
+      ],
+      "bindings": [],
+      "layers": [
+        {
+          "id": "sm_i8fh77i_layer1",
+          "name": "Layer 1",
+          "entry": "st_bg6j17k",
+          "states": [
+            {
+              "id": "st_bg6j17k",
+              "name": "idle",
+              "type": "animation",
+              "animation": "anim_o71477h",
+              "loop": true,
+              "speed": 1,
+              "x": 160,
+              "y": 80
+            },
+            {
+              "id": "st_ptis37l",
+              "name": "swap",
+              "type": "animation",
+              "animation": "anim_q17b07g",
+              "loop": true,
+              "speed": 1,
+              "x": 340,
+              "y": 80
+            }
+          ],
+          "transitions": [
+            {
+              "id": "tr_rncif7m",
+              "from": "st_bg6j17k",
+              "to": "st_ptis37l",
+              "conditions": [
+                {
+                  "input": "in_b4e7p7j",
+                  "op": "==",
+                  "value": true
+                }
+              ],
+              "duration": 0.2,
+              "exitTime": null
+            }
+          ]
+        }
+      ],
+      "listeners": [
+        {
+          "id": "lis_p9s2j7n",
+          "name": "down",
+          "slot": "slot_biaav7d",
+          "event": "down",
+          "actions": [
+            {
+              "type": "setInput",
+              "input": "in_b4e7p7j",
+              "value": true
+            }
+          ]
+        }
+      ],
+      "scripts": []
+    }
+  ],
+  "scripts": [],
+  "requires": [
+    "drawOrderFolders",
+    "boundingCircles"
+  ]
+}

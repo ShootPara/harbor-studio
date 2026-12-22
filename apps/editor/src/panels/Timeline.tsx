@@ -1,13 +1,16 @@
-import { type AnimationMarker, type Curve, EASINGS, type Key, type Timeline as TL, animationDuration } from "@openbone/core";
+import { type AnimationMarker, type Curve, EASINGS, type Key, type Timeline as TL, animationDuration, findSkin } from "@openbone/core";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { isMac, tip } from "../shortcuts/index.ts";
 import { bakeConstraintsAsk } from "../bake.ts";
-import { enterAnimate } from "../edit.ts";
+import { mirrorAsk } from "../mirror-ui.ts";
+import { enterAnimate, lastCurve, setLastCurve } from "../edit.ts";
 import { apply, currentAnimation, doc, mode, playing, selection, setMode, setPlaying, setTime, time, setAnimationId, autoKey, setAutoKey, toast, transaction } from "../state.ts";
 import { askForm, askText, confirmDelete } from "../dialogs.tsx";
 import { AudioTrack, addSoundKey } from "./AudioPanel.tsx";
 import { GraphView, timelineColor, timelineKey } from "./GraphView.tsx";
+import { isMuted, setTimelinesMuted, toggleMuted } from "../mute.ts";
 import { lipSyncDialog } from "../lipsync-ui.ts";
+import { orderGroups, pinnedGroups, togglePinned } from "../pinned-rows.ts";
 import { setVideoAnimOpen } from "../mocap/VideoToAnimationDialog.tsx";
 import { scrubAudio, scrubSound, setScrubSound } from "../audio.ts";
 import { openMenu } from "../menu.tsx";
@@ -25,7 +28,7 @@ const refId = (r: KeyRef) => ("tl" in r ? `${timelineKey(r.tl)}@${r.time.toFixed
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 /** Copied keys, with times relative to the earliest one. Kept while the editor is open, so keys paste into other animations. */
-type CopiedKey = { target: TL["target"]; id: string; property: string; attachment?: string; time: number; value: unknown; curve: Curve };
+type CopiedKey = { target: TL["target"]; id: string; property: string; attachment?: string; slots?: string[]; time: number; value: unknown; curve: Curve; fade?: number };
 type CopiedEvent = { event: string; time: number; int?: number; float?: number; string?: string };
 const [keyClipboard, setKeyClipboard] = createSignal<{ keys: CopiedKey[]; events: CopiedEvent[] } | null>(null);
 
@@ -43,7 +46,13 @@ function label(t: TL): string {
     const list: { id: string; name: string }[] = d.skeleton[t.target];
     return `${prefix} ${list.find((c) => c.id === t.id)?.name ?? t.id} · ${t.property}`;
   }
+  if (t.target === "skin") return "skin";
   return "draw order";
+}
+
+/** A skin key's value as shown: the skin's name, or "game's skin" for null. */
+export function skinLabel(v: unknown): string {
+  return v === null ? "game's skin" : (findSkin(doc(), String(v))?.name ?? String(v));
 }
 
 const keyArgs = (tl: TL) => ({
@@ -51,6 +60,7 @@ const keyArgs = (tl: TL) => ({
   id: tl.id,
   property: tl.property,
   ...(tl.target === "deform" || tl.target === "sequence" ? { attachment: tl.attachment } : {}),
+  ...(tl.target === "drawOrder" && "slots" in tl ? { slots: tl.slots } : {}),
 });
 
 /** The live timeline matching a (possibly stale, e.g. after undo) timeline reference. */
@@ -60,7 +70,8 @@ function liveTimeline(tl: TL): TL | undefined {
   );
 }
 
-function curveName(c: Curve): string {
+/** "linear", "stepped", an EASINGS name, or "custom" for other bezier handles. */
+export function curveName(c: Curve): string {
   if (typeof c === "string") return c;
   const hit = Object.entries(EASINGS).find(([, v]) => v.every((x, i) => Math.abs(x - c[i]) < 1e-6));
   return hit ? hit[0] : "custom";
@@ -69,6 +80,7 @@ function curveName(c: Curve): string {
 type Group = { key: string; name: string; icon: IconName; timelines: TL[] };
 
 const [collapsedGroups, setCollapsedGroups] = createSignal<Set<string>>(new Set());
+
 function toggleGroup(key: string) {
   const s = new Set(collapsedGroups());
   if (s.has(key)) s.delete(key);
@@ -87,12 +99,15 @@ function groupInfo(tl: TL): { key: string; name: string; icon: IconName } {
     const list: { id: string; name: string }[] = d.skeleton[tl.target];
     return { key: `${tl.target}:${tl.id}`, name: `${prefix} ${list.find((c) => c.id === tl.id)?.name ?? tl.id}`, icon: CONSTRAINT_ICON[tl.target] };
   }
+  if (tl.target === "skin") return { key: "skin", name: "Skin", icon: "skin" };
+  if (tl.target === "drawOrder" && "slots" in tl) return { key: `drawOrder:${tl.id}`, name: `Draw order: ${tl.id}`, icon: "drawOrder" };
   return { key: "drawOrder", name: "Draw order", icon: "drawOrder" };
 }
 function propName(tl: TL): string {
   if (tl.target === "deform") return `deform ${tl.attachment}`;
   if (tl.target === "sequence") return `frame ${tl.attachment}`;
   if (tl.target === "drawOrder") return "order";
+  if (tl.target === "skin") return "skin";
   return tl.property;
 }
 const PROP_ICONS: Record<string, IconName> = { inherit: "inherit", rotation: "rotate", x: "moveX", y: "moveY", scaleX: "scale", scaleY: "scale", shearX: "shear", shearY: "shear", color: "color", dark: "dark", attachment: "image", emitting: "particles", rate: "particles" };
@@ -100,6 +115,7 @@ function propIcon(tl: TL): IconName {
   if (tl.target === "deform") return "mesh";
   if (tl.target === "sequence") return "sequence";
   if (tl.target === "drawOrder") return "drawOrder";
+  if (tl.target === "skin") return "skin";
   if (tl.target === "ik" || tl.target === "transform" || tl.target === "path" || tl.target === "physics") return CONSTRAINT_ICON[tl.target];
   return PROP_ICONS[tl.property] ?? "dot";
 }
@@ -263,7 +279,7 @@ export function Timeline() {
     for (const r of sel()) {
       if ("tl" in r) {
         const k = (liveTimeline(r.tl)?.keys as Key<unknown>[] | undefined)?.find((x) => same(x.time, r.time));
-        if (k) keys.push({ ...keyArgs(r.tl), time: r.time - t0, value: structuredClone(k.value), curve: k.curve } as CopiedKey);
+        if (k) keys.push({ ...keyArgs(r.tl), time: r.time - t0, value: structuredClone(k.value), curve: k.curve, ...(k.fade ? { fade: k.fade } : {}) } as CopiedKey);
       } else {
         const k = a.events.find((x) => x.event === r.event && same(x.time, r.time));
         if (k) events.push({ event: k.event, time: r.time - t0, int: k.int, float: k.float, string: k.string });
@@ -283,6 +299,7 @@ export function Timeline() {
       const sk = doc().skeleton;
       if (k.target === "bone") return sk.bones.some((b) => b.id === k.id);
       if (k.target === "drawOrder") return true;
+      if (k.target === "skin") return k.value === null || sk.skins.some((x) => x.id === k.value);
       if (k.target === "ik" || k.target === "transform" || k.target === "path" || k.target === "physics") return (sk[k.target] as { id: string }[]).some((x) => x.id === k.id);
       return sk.slots.some((x) => x.id === k.id);
     };
@@ -446,7 +463,7 @@ export function Timeline() {
       if (!g) map.set(info.key, (g = { ...info, timelines: [] }));
       g.timelines.push(tl);
     }
-    return [...map.values()];
+    return orderGroups([...map.values()], pinnedGroups());
   });
   const rowCount = () => groups().reduce((n, g) => n + 1 + (collapsedGroups().has(g.key) ? 0 : g.timelines.length), 0);
   const summaryTimes = (g: Group) => {
@@ -516,6 +533,9 @@ export function Timeline() {
           >
             Bake…
           </button>
+          <button title="Mirror the pose at the playhead or the whole animation by bone names (armL ↔ armR): swap sides or copy one onto the other" onClick={() => void mirrorAsk(anim()!.id)}>
+            Mirror…
+          </button>
           <label class="check" title="Export this animation (untick for helper or work-in-progress animations; they can still be picked in the export dialog)">
             <input type="checkbox" checked={anim()!.export !== false} onChange={(e) => apply("updateAnimation", { animation: anim()!.id, export: e.currentTarget.checked })} /> Export
           </label>
@@ -571,6 +591,8 @@ export function Timeline() {
                 onChange={(e) => {
                   const a = anim();
                   const curve = e.currentTarget.value;
+                  // New keys take this curve from now on.
+                  setLastCurve(curve);
                   // Every selected key gets the curve (one undo step).
                   if (a)
                     transaction("Set curve", () => {
@@ -598,6 +620,15 @@ export function Timeline() {
             Graph
           </button>
         </div>
+        <label class="new-curve" title="Curve new keys get (picking a curve for keys also sets it). Keying over an existing key keeps that key's curve.">
+          New keys
+          <select value={curveName(lastCurve())} onChange={(e) => setLastCurve(e.currentTarget.value)}>
+            <For each={["linear", "stepped", ...Object.keys(EASINGS)]}>{(c) => <option value={c} selected={c === curveName(lastCurve())}>{c}</option>}</For>
+            <option value="custom" disabled selected={curveName(lastCurve()) === "custom"}>
+              custom
+            </option>
+          </select>
+        </label>
         <Show when={timelineView() === "dopesheet"}>
           <label class="check" title="Show the ease editor for the selected key beside the dopesheet">
             <input type="checkbox" checked={showGraph()} onChange={(e) => setShowGraph(e.currentTarget.checked)} /> Key curve
@@ -786,6 +817,22 @@ export function Timeline() {
                       <span class="group-icon"><Icon name={g.icon} /></span>
                       <span class="group-name">{g.name}</span>
                       <span class="muted group-count">{g.timelines.length}</span>
+                      <button
+                        class="row-mute row-pin"
+                        classList={{ on: pinnedGroups().includes(g.key) }}
+                        title={pinnedGroups().includes(g.key) ? `Unpin ${g.name}` : `Pin ${g.name} to the top of the dopesheet`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          togglePinned(g.key);
+                        }}
+                      >
+                        <Icon name="pin" size={12} />
+                      </button>
+                      <MuteButton
+                        on={g.timelines.every((tl) => isMuted(anim()!.id, tl))}
+                        title={`every timeline of ${g.name}`}
+                        onToggle={(on) => setTimelinesMuted(anim()!.id, g.timelines, on)}
+                      />
                     </div>
                     <div class="track" onPointerDown={trackDown}>
                       <For each={summaryTimes(g)}>
@@ -804,19 +851,23 @@ export function Timeline() {
                   <Show when={open()}>
                     <For each={g.timelines}>
                       {(tl) => (
-                        <div class="track-row" style={{ width: width() }}>
+                        <div class="track-row" classList={{ "muted-row": isMuted(anim()!.id, tl) }} style={{ width: width() }}>
                           <div class="row-label prop-label" title={label(tl)}>
                             <span class="prop-icon" style={{ color: timelineColor(tl) }}>
                               <Icon name={propIcon(tl)} size={12} />
                             </span>
                             {propName(tl)}
+                            <MuteButton on={isMuted(anim()!.id, tl)} title={propName(tl)} onToggle={() => toggleMuted(anim()!.id, tl)} />
                             <button class="row-del" title="Delete timeline" onClick={() => void confirmDelete(`all ${tl.keys.length} keys of ${propName(tl)}`, `The whole “${label(tl)}” timeline is removed from this animation.`, () => apply("deleteTimeline", { animation: anim()!.id, ...keyArgs(tl) }))}>
                               <Icon name="trash" />
                             </button>
                           </div>
                           <div class="track" onPointerDown={trackDown} style={{ "--key-color": timelineColor(tl) }}>
                             <For each={holds(tl)}>{(h) => <div class="hold" style={{ left: `${h[0] * pps()}px`, width: `${(h[1] - h[0]) * pps()}px` }} title="Same value: holds" />}</For>
-                            <For each={tl.keys as { time: number; curve: Curve; value: unknown }[]}>
+                            <For each={(tl.keys as { time: number; fade?: number }[]).filter((k) => k.fade)}>
+                              {(k) => <div class="fade-span" style={{ left: `${k.time * pps()}px`, width: `${k.fade! * pps()}px` }} title={`Fades in over ${k.fade}s`} />}
+                            </For>
+                            <For each={tl.keys as { time: number; curve: Curve; value: unknown; fade?: number }[]}>
                               {(k) => {
                                 const on = () => isSel({ tl, time: k.time });
                                 return (
@@ -827,7 +878,7 @@ export function Timeline() {
                                     data-tl={timelineKey(tl)}
                                     data-time={k.time}
                                     style={{ left: `${(k.time + (on() ? dragDt() : 0)) * pps()}px` }}
-                                    title={`${k.time}s = ${JSON.stringify(k.value)} (${curveName(k.curve)})`}
+                                    title={`${k.time}s = ${tl.target === "skin" ? skinLabel(k.value) : JSON.stringify(k.value)}${k.fade ? `, fades in over ${k.fade}s` : ` (${curveName(k.curve)})`}`}
                                     onPointerDown={(e) => dragKey(e, { tl, time: k.time })}
                                   />
                                 );
@@ -885,6 +936,23 @@ export function Timeline() {
 
 // ---------------- curve graph editor ----------------
 
+/** Mute toggle on a dopesheet row: a muted timeline is skipped in the editor's preview only (see mute.ts). */
+function MuteButton(p: { on: boolean; title: string; onToggle: (on: boolean) => void }) {
+  return (
+    <button
+      class="row-mute"
+      classList={{ on: p.on }}
+      title={p.on ? `Unmute ${p.title}` : `Mute ${p.title}: skip it while previewing here (not saved; Play and exports keep it)`}
+      onClick={(e) => {
+        e.stopPropagation();
+        p.onToggle(!p.on);
+      }}
+    >
+      <Icon name={p.on ? "muted" : "speaker"} size={12} />
+    </button>
+  );
+}
+
 const GW = 260;
 const GH = 180;
 const PAD = 14;
@@ -904,7 +972,7 @@ function CurveEditor(props: { tl: TL; time: number }) {
   const key = () => keys()[index()];
   const next = () => keys()[index() + 1];
   const discrete = () =>
-    props.tl.target === "drawOrder" || (props.tl.target === "slot" && props.tl.property === "attachment") || (props.tl.target === "particles" && props.tl.property === "emitting");
+    props.tl.target === "drawOrder" || props.tl.target === "skin" || (props.tl.target === "slot" && props.tl.property === "attachment") || (props.tl.target === "particles" && props.tl.property === "emitting");
   const handles = (): [number, number, number, number] => {
     const d = draft();
     if (d) return d;
@@ -912,7 +980,7 @@ function CurveEditor(props: { tl: TL; time: number }) {
     return Array.isArray(c) ? c : [1 / 3, 1 / 3, 2 / 3, 2 / 3];
   };
   const stepped = () => !draft() && key()?.curve === "stepped";
-  const fmt = (v: unknown) => (typeof v === "number" ? `${Math.round(v * 100) / 100}` : typeof v === "string" ? v : Array.isArray(v) ? `[${v.length}]` : String(v));
+  const fmt = (v: unknown) => (props.tl.target === "skin" ? skinLabel(v) : typeof v === "number" ? `${Math.round(v * 100) / 100}` : typeof v === "string" ? v : Array.isArray(v) ? `[${v.length}]` : String(v));
 
   const startDrag = (e: PointerEvent, which: 0 | 1) => {
     e.preventDefault();
@@ -941,6 +1009,7 @@ function CurveEditor(props: { tl: TL; time: number }) {
       setDraft(null);
       const a = currentAnimation();
       if (!a || !c || c.every((v, i) => v === start[i])) return;
+      setLastCurve(c);
       apply("moveKey", { animation: a.id, ...keyArgs(props.tl), time: props.time, curve: c });
     };
     el.addEventListener("pointermove", move as EventListener);
@@ -948,6 +1017,7 @@ function CurveEditor(props: { tl: TL; time: number }) {
   };
 
   const preset = (c: Curve | string) => {
+    setLastCurve(c);
     const a = currentAnimation();
     if (a) apply("moveKey", { animation: a.id, ...keyArgs(props.tl), time: props.time, curve: c });
   };
@@ -966,6 +1036,27 @@ function CurveEditor(props: { tl: TL; time: number }) {
           fallback={
             <div class="muted pad">
               {discrete() ? "This property switches values and has no curve." : "Last key: its curve shapes the motion to the next key. Add a later key to edit it."}
+              <Show when={props.tl.target === "slot" && props.tl.property === "attachment"}>
+                <label class="fade-field" title="Seconds over which the attachment before this key fades into this one (0: a hard switch)">
+                  Fade in
+                  <input
+                    class="tiny"
+                    type="number"
+                    min="0"
+                    step="0.05"
+                    value={key()!.fade ?? 0}
+                    onChange={(e) => {
+                      const a = currentAnimation();
+                      const v = Math.max(0, Number(e.currentTarget.value) || 0);
+                      const k = key();
+                      if (!a || !k) return;
+                      const fade = Math.round(v * 1000) / 1000;
+                      apply("setKeys", { animation: a.id, ...keyArgs(props.tl), keys: [{ time: k.time, value: k.value, curve: k.curve, ...(fade ? { fade } : {}) }] });
+                    }}
+                  />
+                  s
+                </label>
+              </Show>
             </div>
           }
         >

@@ -11,8 +11,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Region
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
 import com.openbone.runtime.DrawItem
 import com.openbone.runtime.data.FontAsset
 import com.openbone.runtime.data.OpenBoneDocument
@@ -22,7 +24,7 @@ import kotlin.math.sqrt
 
 /**
  * Draws an OpenBone draw list on an Android [Canvas]: textured triangles (`drawVertices`), the two-colour tint as a
- * per-item colour matrix (`dark + (light − dark) × texture`), blend modes, clipping masks (`clipPath`), particles
+ * per-item colour matrix (`dark + (light − dark) × texture`), blend modes, clipping masks (`clipPath`, `clipOutPath` for inverse masks), particles
  * (per-vertex colours), shape strokes and text.
  *
  * Text walks its CSS family list ("Brand Sans, Georgia, serif"): a family the document carries (`doc.fonts`, read
@@ -136,7 +138,12 @@ class CanvasRenderer(
         clip?.let { c ->
           clipSave = canvas.save()
           polygon(c.polygon)
-          canvas.clipPath(path)
+          // Inverse masks keep only what lies outside the polygon.
+          when {
+            !c.inverse -> canvas.clipPath(path)
+            Build.VERSION.SDK_INT >= 26 -> canvas.clipOutPath(path)
+            else -> clipOutLegacy(canvas)
+          }
         }
       }
       when {
@@ -155,6 +162,11 @@ class CanvasRenderer(
     }
     if (clipSave >= 0) canvas.restoreToCount(clipSave)
     canvas.restore()
+  }
+
+  @Suppress("DEPRECATION")
+  private fun clipOutLegacy(canvas: Canvas) {
+    canvas.clipPath(path, Region.Op.DIFFERENCE)
   }
 
   private fun polygon(p: DoubleArray) {
@@ -195,13 +207,50 @@ class CanvasRenderer(
       }
     }
     val cs = it.colors
+    val c = it.color
     if (cs != null) {
-      // Particles: per-vertex colours modulate the texture (or are the fill for untextured squares).
+      // Particles and meshes with vertex colours: per-vertex colours modulate the texture (or are the fill for
+      // untextured squares).
       for (i in 0 until n) colors[i] = argb(cs[i * 4], cs[i * 4 + 1], cs[i * 4 + 2], cs[i * 4 + 3])
+      val d = it.dark
+      val hasDark = paint.shader != null && d != null && (d[0] > 0 || d[1] > 0 || d[2] > 0)
+      if (hasDark && d != null && (it.blend == "normal" || it.blend == "additive")) {
+        // Two-colour tint, exact: dark + (light − dark) × texture = light × texture + dark × (1 − texture). The first
+        // pass draws light × texture with the item's blend; the second adds dark × (1 − texture) with the same
+        // per-vertex alpha, so over the backdrop the sum is the full formula.
+        canvas.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, verts, 0, texs, 0, colors, 0, idx, 0, it.indices.size, paint)
+        for (i in 0 until n) colors[i] = argb(1.0, 1.0, 1.0, cs[i * 4 + 3])
+        colorMatrix.set(
+          floatArrayOf(
+            -d[0].toFloat(), 0f, 0f, 0f, d[0].toFloat() * 255,
+            0f, -d[1].toFloat(), 0f, 0f, d[1].toFloat() * 255,
+            0f, 0f, -d[2].toFloat(), 0f, d[2].toFloat() * 255,
+            0f, 0f, 0f, 1f, 0f,
+          ),
+        )
+        paint.colorFilter = ColorMatrixColorFilter(colorMatrix)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+        canvas.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, verts, 0, texs, 0, colors, 0, idx, 0, it.indices.size, paint)
+        return
+      }
+      if (hasDark && d != null) {
+        // Multiply and screen can't be split into two passes: the colour filter sees m = vertex colour × texture, so
+        // rgb' = dark + m × (1 − dark / tint) (tint = the item colour without vertex colours). Exact where a vertex
+        // colour is white; close otherwise.
+        fun k(t: Double, dk: Double) = if (t > 0) (1 - dk / t).toFloat() else 1f
+        colorMatrix.set(
+          floatArrayOf(
+            k(c[0], d[0]), 0f, 0f, 0f, d[0].toFloat() * 255,
+            0f, k(c[1], d[1]), 0f, 0f, d[1].toFloat() * 255,
+            0f, 0f, k(c[2], d[2]), 0f, d[2].toFloat() * 255,
+            0f, 0f, 0f, 1f, 0f,
+          ),
+        )
+        paint.colorFilter = ColorMatrixColorFilter(colorMatrix)
+      }
       canvas.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, verts, 0, if (paint.shader != null) texs else null, 0, colors, 0, idx, 0, it.indices.size, paint)
       return
     }
-    val c = it.color
     if (paint.shader == null) {
       // Solid fill (shapes): every vertex the item colour.
       val col = argb(c)

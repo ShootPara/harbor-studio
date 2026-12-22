@@ -1,12 +1,14 @@
 import { For, Show, createSignal } from "solid-js";
-import { ColorField } from "../panels/fields.tsx";
+import { ColorField, NumberField } from "../panels/fields.tsx";
 import { autoWeightsFor, averageWeights, setBoneWeight } from "../mesh-edit.ts";
 import { doc, ownerSkinArg, apply, setTool, tool, toast } from "../state.ts";
 import { kbd } from "../shortcuts/index.ts";
 import { knotCount } from "./knots.ts";
 import { anchorSetupWorld, commitKnotWeights, pathTargetFor, pathWeightTable, unbindPath } from "./path-edit.ts";
 import { penSel } from "./pen.ts";
-import { BOX_COLOR, type PolygonTarget, ellipsePreset, rectPreset, traceFromImage } from "./polygon-edit.ts";
+import { BOX_COLOR, type PolygonTarget, circlePreset, ellipsePreset, rectPreset, traceFromImage } from "./polygon-edit.ts";
+import { ellipsePolygon } from "./knots.ts";
+import { r3 } from "./pen-host.ts";
 
 /**
  * Inspector parts for paths and bounding boxes: binding path knots to bones, and the bounding-box presets / trace.
@@ -90,12 +92,41 @@ export function PathKnotWeights(p: { slotId: string; name: string }) {
 export function BoundingBoxTools(p: { t: PolygonTarget }) {
   const [points, setPoints] = createSignal(12);
   const color = () => (p.t.att.type === "boundingBox" ? (p.t.att.color ?? BOX_COLOR) : BOX_COLOR);
+  const update = (props: Record<string, unknown>) => apply("updateAttachment", { slot: p.t.slotId, attachment: p.t.name, ...ownerSkinArg(p.t.slotId, p.t.name), props });
+  const circle = () => (p.t.att.type === "boundingBox" ? p.t.att.circle : undefined);
+  return (
+    <>
+      <Show when={p.t.att.type === "boundingBox"}>
+        <ColorField label="Color" value={color()} onCommit={(v) => update({ color: v })} />
+      </Show>
+      <Show
+        when={circle()}
+        fallback={<BoxPolygonTools t={p.t} points={points()} setPoints={setPoints} />}
+      >
+        {(c) => (
+          <>
+            <div class="hint">Bounding circle: a hit area for listeners and collision queries, cheaper to test than a polygon.</div>
+            <NumberField label="X" value={c().x} onCommit={(v) => update({ circle: { ...c(), x: v } })} />
+            <NumberField label="Y" value={c().y} onCommit={(v) => update({ circle: { ...c(), y: v } })} />
+            <NumberField label="Radius" value={c().radius} onCommit={(v) => v > 0 && update({ circle: { ...c(), radius: v } })} />
+            <div class="btn-row">
+              <button title="Turn the circle into a polygon you can edit point by point" onClick={() => update({ circle: null, vertices: ellipsePolygon(c().x, c().y, c().radius, c().radius, 16).map(r3) })}>
+                Make polygon
+              </button>
+            </div>
+          </>
+        )}
+      </Show>
+    </>
+  );
+}
+
+function BoxPolygonTools(p: { t: PolygonTarget; points: number; setPoints: (n: number) => void }) {
+  const points = () => p.points;
+  const setPoints = p.setPoints;
   return (
     <>
       <div class="hint">Hit area for state-machine listeners · {p.t.att.vertices.length / 2} points.</div>
-      <Show when={p.t.att.type === "boundingBox"}>
-        <ColorField label="Color" value={color()} onCommit={(v) => apply("updateAttachment", { slot: p.t.slotId, attachment: p.t.name, ...ownerSkinArg(p.t.slotId, p.t.name), props: { color: v } })} />
-      </Show>
       <div class="btn-row">
         <button classList={{ active: tool() === "pen" }} title={`Drag, add and delete points in the viewport (Pen tool, ${kbd("tool.pen")})`} onClick={() => setTool("pen")}>
           Edit points
@@ -111,6 +142,11 @@ export function BoundingBoxTools(p: { t: PolygonTarget }) {
         <button title="An ellipse inside the current outline's bounds" onClick={() => ellipsePreset(p.t, points())}>
           Ellipse
         </button>
+        <Show when={p.t.att.type === "boundingBox"}>
+          <button title="A bounding circle over the current outline: one centre and a radius, cheaper to test in games" onClick={() => circlePreset(p.t)}>
+            Circle
+          </button>
+        </Show>
         <label class="check" title="Ellipse points">
           <input class="tiny" type="number" min="3" max="64" value={points()} onChange={(e) => setPoints(Math.min(64, Math.max(3, Math.round(Number(e.currentTarget.value) || 12))))} /> pts
         </label>

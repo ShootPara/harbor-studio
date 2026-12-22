@@ -55,7 +55,7 @@ namespace OpenBone.Tests
         public void RejectsOtherFormats()
         {
             Assert.Throws<OpenBoneFormatException>(() => DocumentLoader.FromJson("{\"format\":\"spine\"}"));
-            Assert.Throws<OpenBoneFormatException>(() => DocumentLoader.FromJson("{\"format\":\"openbone\",\"version\":2}"));
+            Assert.Throws<OpenBoneFormatException>(() => DocumentLoader.FromJson("{\"format\":\"openbone\",\"version\":3}"));
         }
     }
 

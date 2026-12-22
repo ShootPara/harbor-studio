@@ -8,4 +8,6 @@ public class Key {
   public double time;
   public Object value;
   public Curve curve = Curve.LINEAR;
+  /** Attachment keys: seconds over which the attachment shown before the key fades into this one (0 = none). */
+  public double fade;
 }

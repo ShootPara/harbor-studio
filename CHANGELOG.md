@@ -2,6 +2,157 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
+## Unreleased
+
+### Format and runtimes
+- **Inverse clipping masks.** A clipping attachment with `inverse: true` hides the slots it clips where they overlap its
+  outline and keeps the rest (holes, cut-outs, reveal wipes). Every runtime and renderer supports it: WebGL, canvas,
+  PixiJS (8.4+, `setMask({ inverse })`), Phaser 3 and 4, Three.js, CanvasKit, and the C++, C#, Java, Swift, Flutter and
+  Haxe runtimes with their engine samples. Draw lists carry `clip.inverse`, and the conformance suite has a new
+  `clipping` fixture (`clipInverse: true` in its expected output). Files without the field draw as before.
+- MCP and ops: `add_clipping` takes `inverse`, and `update_attachment` can turn it on or off.
+- **Eased cross-fades.** A state machine transition's optional `curve` (`"linear"` default, `"stepped"` or bezier
+  handles, like key curves) eases its cross-fade, and `AnimationState.setAnimation` / `addAnimation` take a mix curve
+  (`TrackEntry.mixCurve`, `AnimationState.defaultMixCurve`). Every runtime supports it; the format change is additive.
+- **Interrupted fades no longer pop.** Changing state or animation while a cross-fade is still running keeps the older
+  animations fading out under the new one (a chain of up to 8), instead of dropping them. Values only older animations
+  key ease back to the pose underneath through the whole chain (runtime spec §5.1a). Uninterrupted fades give the
+  same results as before; the `example-knight`, `example-walker`, `example-crash` and atlas conformance outputs
+  changed only where a fade was interrupted, and a new `easedMix` fixture covers curves and interruptions.
+- MCP and ops: `add_transition` / `update_transition` take `curve` (also `"easeIn"`, `"easeOut"`, `"easeInOut"`).
+- **Vertex colours.** A mesh's optional `colors` gives each vertex a colour (`#rrggbb[aa]`), blended across its triangles
+  and multiplied with the image, the attachment colour and the slot colour; two-colour tint still applies. Linked meshes
+  use their parent's. Draw lists carry them as per-vertex `colors` (runtime spec §8.4). Every runtime and renderer draws
+  them, the canvas renderer included, and the conformance suite has a new `vertexColors` fixture. Files without the field
+  draw as before.
+- MCP and ops: `set_vertex_colors` (one colour for some or all vertices, a two-colour gradient in skeleton coordinates,
+  or clear); `add_mesh` / `update_attachment` take `colors`, and changing a mesh's vertices keeps its colours on the
+  nearest vertices. `auto_weights`, `smooth_weights` and `prune_weights` take `more` to do several meshes in one step.
+- **Skin keys.** A new `skin` timeline switches the skeleton's skin at keys, for costume changes and equipment swaps.
+  A key's value is a skin id, or `null` for the skin the game set; the next setup pose puts back the skin from before
+  the first skin key, so an animation never leaves its skin behind. In a cross-fade the stronger side wins, like
+  attachment keys. Deleting a skin turns its keys into `null`; Import data maps them to skins of the same name.
+- **Attachment fades.** An attachment key's optional `fade` (seconds) fades the attachment shown before it into the
+  key's one instead of switching at once: the old one is drawn under the new one, with alphas chosen so the background
+  never shows through where both cover it (runtime spec §8.4); fading from or to no attachment is linear. A
+  state machine script that sets the slot's attachment ends the fade at once.
+- Every runtime supports both: the C++, C#, Java, Swift, Flutter and Haxe runtimes and every engine on them; renderers
+  need no change, since faded items come with their alpha already applied. The conformance suite has a new
+  `skinsAndFades` fixture. Files without either draw as before.
+- MCP and ops: `set_keys` and `paste_keys` take `target: "skin"` (skin names or ids, or null) and `fade` on attachment
+  keys.
+- **Atlas per skin.** Packing with "pages per skin" puts the images only one skin uses on pages of that skin's own
+  (`pages[].skin`, `atlas.perSkin`); the rest stay on shared pages. `atlasPagesForSkins(doc, skins)` lists the pages a
+  game needs for the skins it shows, and the Pixi, Phaser, Three.js and CanvasKit loaders take `skins` to load only
+  those. Every native runtime reads the page skin and has the same lookup. CLI `--per-skin`, MCP `pack_atlas` /
+  `export_file` `perSkin`.
+- **Save and restore playback.** `instance.saveState()` returns the whole playback as plain JSON (animation tracks and
+  their fades and queue, or the state machine's inputs, states and fades, plus physics, particles with their random
+  sequence, skin and placement); `restoreState(state)` puts it back, in the same runtime or any other, and the next
+  frames are exactly those the original would have drawn. For save games, rollback netcode and handing a character from
+  one scene to another. `instance.clone()` copies an instance at the same point. Scripts start again on restore;
+  sounds are the host's (runtime spec §13). Every runtime supports it, and the conformance suite has new `restore`
+  cases: a snapshot saved halfway through each state machine case (and one animation) that every runtime restores and
+  continues.
+
+- **Draw order folders.** A draw order timeline can key just the slots of one folder (`id`: the folder, `slots`: its
+  slots): they are reordered among the places they hold, separately from the skeleton-wide draw order and from other
+  folders, so a hand going in front of or behind the body doesn't need a key for the whole skeleton. Applied after the
+  skeleton-wide order. The conformance suite has a new `foldersAndCircles` fixture.
+- **Bounding circles.** A bounding box with `circle: {x, y, radius}` is a circle (scaled by the bone's average scale),
+  cheaper to test than a polygon. Point, segment and skeleton-overlap queries and listeners test it exactly; every
+  runtime supports it.
+- MCP and ops: `set_keys` / `paste_keys` take a draw order folder (`id` and `slots`, which default to the slots in that
+  editor folder); `add_bounding_box` takes `radius`, and `update_attachment` sets or clears `circle`.
+- **Clipping masks in the SDL2, SDL3, SFML and Cocos2d-x integrations**, which used to draw masked parts whole (a
+  campfire's logs covered its flames). They cut masked items on the CPU with the C++ runtime's new `clipDrawItem`,
+  inverse masks included, so no stencil buffer is needed.
+- **Root motion** in Unity and Godot: tick *Root Motion* (Unity components) or set `root_motion` (Godot
+  `OpenBoneSprite`) and the object moves by what the animations key on the root bone (or a bone you pick), with the
+  bone held in place; loops keep going forward, fades and blend states mix the movement, flips apply. Each frame's
+  movement is also sent as an event / signal, to drive a rigid body or character controller instead. Underneath is
+  `RootMotion` in the C# and C++ runtimes.
+- **Jetpack Compose** for Android: the new `io.openbone:openbone-compose` library has an `OpenBone(...)` composable
+  (document, sources, state machine or animation, inputs, skin, fit, speed) and an `OpenBoneState` handle for inputs,
+  triggers and animations, next to the existing `OpenBoneView`.
+- **Runtime version check.** A file that uses a feature older runtimes can't draw (inverse masks, vertex colours,
+  skin keys, attachment fades, draw order folders, bounding circles, nested skeletons) is written as version 2 and
+  lists what it `requires`. Every runtime refuses such a file with an error that names the missing feature, instead
+  of drawing part of it; runtimes from before this reject version 2 outright. Files without them stay version 1.
+- **Nested skeletons.** Put a whole skeleton from another project in a slot (a character holding an animated prop):
+  its bones, parts and animations come in named `name/…`, under the slot's bone, and it plays its own animation on
+  its own clock (speed, start, loop). It shows while the slot has an attachment, so keying the slot hides it. Every
+  runtime plays it; games switch what it plays with `setNestedAnimation`. Inspector: **+ Nested skeleton…** on a slot.
+  MCP: `add_nested_skeleton` (a project path), `update_nested_skeleton`, `delete_nested_skeleton`. New conformance
+  fixture `nested`.
+- **Mirror a pose or animation** by bone names (armL ↔ armR, left_leg ↔ right_leg, frontHand ↔ backHand): swap the
+  sides or copy one onto the other, reflected for front views or as is for side views, with a time shift for walk
+  cycles. Timeline **Mirror…** button; ops `mirrorKeys` and `applyPose` `mirror`; MCP `mirror_keys`.
+- **Mesh shapes.** Remesh a mesh as a rectangle grid, an ellipse or a strip (for tails and ropes) laid over its image,
+  keeping its weights; `addMesh` takes `shape`. Rotate and scale the selected vertices, and add vertices mirrored
+  (Ctrl-click adds both sides, or copy the selected ones across).
+- **Motion blur** in image and video exports: each frame averages several renders over the time the shutter is open
+  before it (colour weighted by coverage, so transparent backgrounds stay clean). Export dialog, CLI
+  `--motion-blur 8 --shutter 0.5`, MCP `export_file` `motionBlur`.
+- **Additive animation tracks.** A track entry with `additive: true` adds its animation's change from the setup pose on
+  top of the tracks below it, scaled by the entry's alpha, instead of replacing them: breathing over a walk, a recoil
+  over any pose. Fades between additive entries blend their changes, so they don't pop. `saveState` keeps the flag.
+  In every runtime (`TrackEntry.additive`; C API `ob_instance_set_track_additive` and `ob_instance_set_track_alpha`; Godot `set_track_additive`); the conformance suite has
+  new `tracks` cases.
+- **Skin sets.** Named groups of skins shown together (`skeleton.skinSets`): a hat skin with a coat skin, set by name
+  like a skin, from skin keys too. Later skins win where two have the same attachment, and the skin bones and skin
+  constraints of all of them are active. Every runtime supports them; a new `skinSets` conformance fixture covers them.
+  MCP and ops: `add_skin_set`, `update_skin_set`, `delete_skin_set`.
+- **Auto weights reach.** `autoWeights` takes `maxDistance`: bones farther than that from a vertex don't weight it (its
+  nearest bone always does), so a mesh near several limbs binds only to the ones it touches.
+
+### Editor
+- **Pin rows** to the top of the dopesheet (the pin on a bone's or part's row; remembered between sessions).
+- **Keyed only**: in Animate mode, a Skeleton list filter that shows just the bones and parts the current animation
+  keys (and their parents).
+- **Align and distribute** bones (two or more selected: left, centre, right, top, middle, bottom, and even spacing) and
+  parts (in Setup mode, by their bounds), from the Inspector or the command palette, as one undo step. In Animate mode
+  aligning bones sets keys (with auto-key on).
+- **Brush shapes**: the weight brush and soft selection get a **Shape** (smooth, dome, linear, sharp, hard) with a
+  curve preview, and soft selection gets a **Strength**.
+- **Reach** for auto weights, next to every Auto weights button.
+- **Skin sets** in the Skins list: click a set to show its skins together, toggle skins in or out of it, key it in
+  Animate mode. Play mode's skin list includes them.
+
+  ![Skin set "parade" showing three skins together](docs/changelog/week-9/skin-sets.webp)
+  ![Animate mode: "head" pinned in the dopesheet, Keyed only on, Align 3 bones](docs/changelog/week-9/pin-align-keyed.webp)
+  ![Weights tool: brush Shape with its curve, and Reach for Auto](docs/changelog/week-9/weight-brush.webp)
+- Mask Inspector: an **Inverse** checkbox.
+- Animate mode, part Inspector: **In "folder"** buttons key the part one place back or forward among the parts of its
+  folder, on that folder's draw order timeline. The dopesheet shows it as **Draw order: folder**.
+- **Hit circle** button for parts, and a **Circle** preset on bounding boxes; a circle's Inspector has X, Y and Radius
+  and **Make polygon**.
+- **Mute timelines** in the dopesheet: a row's speaker button (or a group's, for all its rows) skips that timeline in
+  the editor's preview. Not saved; Play and exports always use every timeline.
+- **Eyedropper** in colour fields: picks a colour from the screen where the browser supports it (Chromium, the Windows
+  app), otherwise from the viewport or any other canvas in the editor.
+- Transition Inspector: a **Fade curve** list (linear, ease in, ease out, ease in-out, stepped).
+- **Last-used curve**: new keys take the curve picked last (in the key curve list, the Key curve panel or the
+  timeline's new **New keys** list), remembered between sessions. Keying over an existing key keeps its curve.
+- **Frame selection** (<kbd>Shift</kbd>+<kbd>2</kbd>) now fits every selected bone and part, not just the primary bone.
+- **Rotate and flip the view**: <kbd>[</kbd> / <kbd>]</kbd> turn the viewport 15° at a time, <kbd>X</kbd> mirrors it and
+  <kbd>\\</kbd> resets both (also in the View menu). Tools, picking and snapping work as usual in a turned view;
+  rulers hide while it's turned.
+- **Several meshes at once.** With more than one part selected, the Inspector's **Meshes** section traces every selected
+  image, binds them all to the same bones (**Auto weights**), and smooths or prunes their weights, each as one undo step.
+  The **Weights** tool shows every selected mesh and one brush stroke paints them all.
+- **Vertex colours** in the mesh Inspector: a colour for the selected vertices (or all), a two-colour **Gradient** in a
+  chosen direction (across all selected meshes), and **Clear vertex colours**. Editing or re-tracing the mesh keeps them.
+- **Skin keys**: in Animate mode each row of the Skins list has a key button that switches to that skin at the playhead
+  (on the default skin: back to the game's skin). Skin keys get their own **Skin** row in the dopesheet.
+- **Attachment fades**: an attachment key's panel has a **Fade in** field; the dopesheet draws the fade as a bar after
+  the key.
+- **Onion skin from another animation**: the onion skin's new **from** list ghosts a pose of another animation in blue,
+  at its end, its start or the same time, to line up a transition.
+
+### C#
+- Fixed the ambiguous `cref` warning on `OpenBoneRenderer.SamplerState`.
+
 ## 0.4.21 (2026-12-19)
 
 ### CanvasKit
@@ -13,6 +164,9 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - The **SDL2** sample builds SDL 2.32.10 (was 2.30.9). It stays for projects still on SDL2.
 - The **GLFW** sample builds GLFW 3.5.1 (was 3.4).
 - **Cocos2d-x** is marked legacy: Cocos2d-x 4.0 is no longer maintained; Axmol (MIT fork) has a near-identical API.
+- **Cocos2d-x:** `OpenBoneNode` now sets its vertex layout, without which a scene showing nothing else could draw no
+  OpenBone images or meshes at all, and draws the two-colour tint (slot `dark`) with a small shader of its own; it was
+  ignored before.
 - The **Unreal** plugin is now described everywhere as what it is: source only, never compiled or tested.
 
 ### Packages
@@ -296,7 +450,7 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - **Your own layouts**: Menu → Layout → "Save current layout as…" keeps where every panel is docked, its tabs, splits and sizes under a name; your layouts are listed at the top of Menu → Layout (the current one ticked) and switch in one click, with Rename and Delete. They are kept by the editor, so they work in every project, and are in the command palette too.
 - The toolbar stays on one row from 1280 px up: the pick filter and the view options (Bones, Mesh, Attachments, Order, 3D) are compact drop-downs (**Pick ▾**, **View ▾**, whose labels show anything unusual, like "Pick: Parts" or "View: 3D"); on narrower windows the add buttons fold into **+ Add ▾**, "Connect MCP" shortens to "MCP", and the file name and ⌨ button make room.
 - **Your own particle presets**: "★ Save as preset…" in the particles Inspector keeps an emitter's settings under a name (in the editor, so in every project); they appear with a ★ in "+ Particles…" and "Apply preset…", and "Delete a preset…" removes one. A preset that uses an image as its particle uses the image of the same name in the open project (round particles if there isn't one). **+ Particles… → Custom…** starts an emitter from nothing, a built-in or your own preset, with any project image as the particle, in one step.
-- **Weights tool view** (like Spine's Pies / Overlay / Selected, remembered): each bone gets its own colour, shown as a swatch on the mesh's bone chips (click it to paint that bone). **Overlay** tints the mesh with every bone's colour blended by the weights as a smooth gradient (off: the painted bone's weights as a smooth heat map, blue 0 → red 1); **Pies** draws a pie of every bone's share on each vertex; **Selected** limits the pies to the selected vertices. With vertices selected, each bone chip shows its average share of them.
+- **Weights tool view** (Pies / Overlay / Selected, remembered): each bone gets its own colour, shown as a swatch on the mesh's bone chips (click it to paint that bone). **Overlay** tints the mesh with every bone's colour blended by the weights as a smooth gradient (off: the painted bone's weights as a smooth heat map, blue 0 → red 1); **Pies** draws a pie of every bone's share on each vertex; **Selected** limits the pies to the selected vertices. With vertices selected, each bone chip shows its average share of them.
 - **Free-form deformation (FFD)**: the Mesh tool works in Animate mode. Dragging vertices (or the arrow keys) keys a deform at the playhead, so an image can stretch, squash, bend and bounce over time; the mesh itself is untouched. Works with weighted meshes (the vertex lands exactly where it is dropped in the current pose) and soft selection; Delete puts the selected vertices back in that key; adding and removing vertices stays in Setup mode.
 - **Command palette** (`Ctrl/⌘+K` or `Ctrl/⌘+Shift+P`): search every action by name and run it, with its key shown, including the right-click actions for the selection (part and bone transforms, lock, trace mesh, show only this).
 - **Hover preview**: with the Select / Move / Rotate / Scale / Pose tools, what a click would grab gets a dashed outline (a part) or a glow (the bone that would move), and the status line names it. **Pick filter** in the toolbar (Pick: Bones / Parts, remembered) rules out bones or parts for viewport clicks.
@@ -355,7 +509,7 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 ### Added
 - Bounding-box queries, in the TypeScript runtime and every native runtime (C++ and its C API, C#, Java, Haxe, Swift, Dart): `skeleton.boundingBoxes()` (`instance.boundingBoxes()`) gives the world polygons of the active bounding boxes and their AABB, with `containsPoint` / `containsPointAll`, `intersectsSegment` / `intersectsSegmentAll`, `aabbIntersects` and `intersectsBounds(other)` for overlap between two skeletons, in skeleton space. The player and the engine adapters expose it with coordinate helpers (`Player.clientToSkeleton`, pixi `toSkeleton`, phaser `worldToSkeleton`, three `rayToSkeleton`, canvaskit `clientToSkeleton`).
 - Bounding boxes can be weighted to bones (`autoWeights`, `setWeights`) and take deform keys, like paths.
-- Path constraints: `constantSpeed` (default on, the existing arc-length placement). Off places bones at the raw bezier parameter inside each curve segment, as Spine does; a "Constant speed" checkbox in the path-constraint Inspector. Existing files pose exactly as before.
+- Path constraints: `constantSpeed` (default on, the existing arc-length placement). Off places bones at the raw bezier parameter inside each curve segment; a "Constant speed" checkbox in the path-constraint Inspector. Existing files pose exactly as before.
 - Conformance: `bounds` (recorded point, segment, AABB and skeleton-overlap queries) and `paths` (constant speed on and off on uneven curves) fixtures.
 - Knight example: the project owner's hand alignment (arms, forearms, shins, boots, helmet, sword; the breastplate over the front thigh and each vambrace over its upper arm; the road lowered to his feet), built into `examples/build-examples.ts` so rebuilding keeps it. The forearms reach up into the upper arms' open tubes, so there is no gap at the elbow. The far hand has its own gauntlet drawn from the inner side (thumb over the curled fingers) instead of a mirrored copy of the near one, so the two read as a left and a right hand.
 
@@ -391,7 +545,7 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 - `<openbone-player>`: setting `src` after the element is on the page loads it, and changing any attribute reloads the player; `background` accepts any CSS colour under WebGL too (short hex such as `#fff` was drawn wrong).
 - Runtime: a document whose scripts would be skipped because no `scriptHost` was given prints a warning once; pass `scriptHost: null` to opt out on purpose. `scriptTimeoutMs`, which nothing read, is deprecated.
 - Editor: the Preview panel runs document scripts, like the viewport.
-- Runtimes: cross-fades (state-machine transitions and `AnimationState` mixes) no longer hold a value only the outgoing animation keys and snap it when the fade ends. Like Spine, bone transforms, slot colour / dark colour, constraint mixes, particle rate and deform offsets that the incoming animation doesn't key now ease from the outgoing value back to the pose underneath (the setup pose on the first layer / track); attachment, draw-order, inherit and other switching keys stay as they were. Walking into idle no longer keeps the stride for the length of the fade and then jumps the feet into the stance. The rule is in `docs/runtime-spec.md` §5.1a, and every runtime (TypeScript, C++ with Swift and Flutter on top, C#, Java, Haxe) follows it; a new `mixing` conformance fixture covers it.
+- Runtimes: cross-fades (state-machine transitions and `AnimationState` mixes) no longer hold a value only the outgoing animation keys and snap it when the fade ends. Bone transforms, slot colour / dark colour, constraint mixes, particle rate and deform offsets that the incoming animation doesn't key now ease from the outgoing value back to the pose underneath (the setup pose on the first layer / track); attachment, draw-order, inherit and other switching keys stay as they were. Walking into idle no longer keeps the stride for the length of the fade and then jumps the feet into the stance. The rule is in `docs/runtime-spec.md` §5.1a, and every runtime (TypeScript, C++ with Swift and Flutter on top, C#, Java, Haxe) follows it; a new `mixing` conformance fixture covers it.
 
 ### Changed
 - QuickJS (quickjs-ng 0.10.1) is vendored in `runtimes/cpp/third_party`, so no build downloads it.
@@ -400,7 +554,7 @@ OpenBone uses one version for the whole repo (packages, editor, desktop app, nat
 
 ## 0.2.0 (2026-11-10)
 
-Native runtimes for C++ (Godot, Cocos2d-x, SDL2, SFML, OpenGL, Unreal), C# (Unity, MonoGame), Java (libGDX, Android), Swift, Flutter and Haxe, all checked against a shared conformance suite; sound in the engine integrations; desktop installers for Windows, macOS and Linux; WebM video export; and the rest of the Spine-style rigging tools.
+Native runtimes for C++ (Godot, Cocos2d-x, SDL2, SFML, OpenGL, Unreal), C# (Unity, MonoGame), Java (libGDX, Android), Swift, Flutter and Haxe, all checked against a shared conformance suite; sound in the engine integrations; desktop installers for Windows, macOS and Linux; WebM video export; and the rest of the rigging tools.
 
 ### Native runtimes
 
@@ -424,7 +578,7 @@ Native runtimes for C++ (Godot, Cocos2d-x, SDL2, SFML, OpenGL, Unreal), C# (Unit
 - Dopesheet: multi-key selection (Shift/Ctrl-click, Shift-drag box, Ctrl/⌘+A), drag and arrow-key nudge of the selection, copy / cut / paste at the playhead (across animations), scale in time, curve and delete for all selected keys. New ops `transformKeys`, `pasteKeys`, `deleteKeys` (also MCP tools).
 - Compensate (`J`, toolbar ⇲ Comp): transform a bone while its child bones keep their place.
 - Linked meshes (`addLinkedMesh`): share another mesh's geometry and weights with a different image, optionally following its deform keys.
-- Runtime fixes ahead of the native ports: full-weight rotation keys set the keyed value; draw-order keys keep unlisted slots in place (like Spine); blend states report their stronger animation's progress (exit times, on complete); transitions to deleted states are skipped; constraint results written to world transforms survive later constraints (`syncApplied`); physics stretch uses the world rest length; additive sliders mix their colour and constraint keys; fully transparent shapes aren't drawn; no NaN from text-driven bindings or short deform keys.
+- Runtime fixes ahead of the native ports: full-weight rotation keys set the keyed value; draw-order keys keep unlisted slots in place; blend states report their stronger animation's progress (exit times, on complete); transitions to deleted states are skipped; constraint results written to world transforms survive later constraints (`syncApplied`); physics stretch uses the world rest length; additive sliders mix their colour and constraint keys; fully transparent shapes aren't drawn; no NaN from text-driven bindings or short deform keys.
 - Skin bones and skin constraints: `SkinData.bones` / `constraints`; anything a skin lists is active only while a skin listing it is set (inactive bones and their children are not posed or drawn, inactive constraints are skipped). Ops `addToSkin`, `removeFromSkin`; Inspector "Only in skins" on bones and constraints.
 - Inherit timeline: `{target: "bone", property: "inherit"}` with stepped `normal | onlyTranslation | noRotation | noScale` keys; keyable from the Inspector's Inherit field in Animate mode.
 - Constraint order: optional `order` on every constraint, applied as one sorted list (default unchanged: IK, transform, path, physics). Op `setConstraintOrder`; Inspector "Constraint order" list with ↑↓.
@@ -456,7 +610,7 @@ First public version.
 
 - **Rigging:** bones with inherit modes, slots, skins, region / mesh / weighted mesh / shape / text / sequence / particle / clipping / path / bounding box / point attachments, IK (1- and 2-bone, softness, stretch, compress), transform, path and physics constraints, sliders, texture atlas packing.
 - **Animation:** dopesheet and curve graph, auto-key, onion skin, events, audio keys, lip sync, deform keys.
-- **Interactivity:** Rive-style state machines (inputs, blend states, transitions, pointer listeners), data bindings, staged flows, QuickJS-sandboxed scripts.
+- **Interactivity:** state machines (inputs, blend states, transitions, pointer listeners), data bindings, staged flows, QuickJS-sandboxed scripts.
 - **Audio:** sounds, buses and mixing, played by animations, events, states and listeners.
 - **Editor:** web and desktop (Tauri 2), docking panels, Play mode, rebindable shortcuts (Windows / Linux and macOS), undo history that survives a reload, confirmations before destructive actions, examples gallery.
 - **Export:** `.obone` / JSON / binary data, PNG, JPEG, GIF, APNG, PSD, AVI / MOV (with sound), MP4, web player, sprite sheets and engine packs (Unity, Godot, Flutter, Android, iOS).

@@ -22,8 +22,14 @@ class Bone {
 	/** Inherit mode used this frame (setup value, or an inherit key). */
 	public var inherit = Inherit.Normal;
 
-	/** False while the bone is skin-only and the current skin does not list it. */
+	/**
+	 * False while the bone is skin-only and the current skin does not list it, or belongs to a hidden nested skeleton:
+	 * not posed, its slots not drawn.
+	 */
 	public var active = true;
+
+	/** The skin part of `active` (nested skeletons hide bones on top of it each frame). */
+	public var skinActive = true;
 
 	/** Local values used for the world transform this frame (constraints may change them). */
 	public final applied = new LocalTransform();

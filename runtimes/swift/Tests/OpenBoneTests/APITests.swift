@@ -54,6 +54,77 @@ final class APITests: XCTestCase {
         XCTAssertThrowsError(try OpenBoneDocument(data: Data()))
     }
 
+    func testVersionCheck() {
+        func message(_ json: String) -> String? {
+            do { _ = try OpenBoneDocument(data: Data(json.utf8)); return nil } catch { return (error as? OpenBoneError)?.message }
+        }
+        XCTAssertEqual(message(#"{"format":"openbone","version":3}"#),
+                       "This OpenBone runtime is too old for this file (format version 3; it reads up to 2). Update the OpenBone runtime.")
+        XCTAssertEqual(message(#"{"format":"openbone","version":2,"requires":["nestedSkeletons","hologram",1,"warp"]}"#),
+                       "This OpenBone runtime is too old for this file: it uses hologram, warp. Update the OpenBone runtime.")
+        XCTAssertNoThrow(try load("nested"))
+    }
+
+    func testSkinSets() throws {
+        // outfit = hat + coat, parade = hat + gold (gold's head replaces hat's).
+        let doc = try load("skinSets")
+        XCTAssertEqual(doc.skinSets, ["outfit", "parade"])
+        func heads(_ skin: String) throws -> [Float] {
+            let inst = try OpenBoneInstance(document: doc)
+            try inst.setSkin(skin)
+            inst.advance(0)
+            return inst.drawList().items.filter { $0.slot == "head" }.flatMap(\.vertices)
+        }
+        XCTAssertEqual(try heads("parade"), try heads("gold"))
+        XCTAssertNotEqual(try heads("parade"), try heads("hat"))
+        XCTAssertEqual(try heads("outfit"), try heads("hat"))
+        let inst = try OpenBoneInstance(document: doc)
+        try inst.setSkin("parade")
+        XCTAssertTrue(try inst.saveState().contains("skinset_"))
+        XCTAssertThrowsError(try inst.setSkin("nope"))
+    }
+
+    func testNestedSkeletons() throws {
+        let inst = try OpenBoneInstance(document: try load("nested"))
+        func shown(_ slot: String) -> Bool { inst.drawList().items.contains { $0.slot == slot } }
+        XCTAssertEqual(try inst.nestedTime("flag"), 0.2, accuracy: 1e-9)
+        try inst.play("march")
+        inst.advance(0)
+        XCTAssertTrue(shown("flag/cloth") && shown("banner/cloth"))
+        for _ in 0 ..< 8 { inst.advance(0.1) }  // t = 0.8: the banner's host slot is keyed off
+        XCTAssertFalse(shown("banner/cloth"))
+        XCTAssertFalse(shown("banner/star/star"))
+        XCTAssertTrue(shown("flag/cloth"))
+        XCTAssertEqual(try inst.nestedTime("flag"), 0.2 + 0.8 * 1.5, accuracy: 1e-9)
+        try inst.setNestedAnimation("flag", "rest")
+        XCTAssertEqual(try inst.nestedTime("flag"), 0)
+        try inst.setNestedTime("flag", 0.3)
+        try inst.setNestedAnimation("flag", nil, restart: false)
+        XCTAssertEqual(try inst.nestedTime("flag"), 0.3)
+        XCTAssertThrowsError(try inst.setNestedAnimation("flag", "march")) { e in
+            XCTAssertEqual((e as? OpenBoneError)?.message, #""march" is not an animation of the nested skeleton "flag""#)
+        }
+        XCTAssertThrowsError(try inst.nestedTime("nope"))
+        let copy = try inst.clone()
+        XCTAssertEqual(try copy.nestedTime("flag"), 0.3)
+    }
+
+    func testBoundingCircles() throws {
+        let inst = try OpenBoneInstance(document: try load("foldersAndCircles"))
+        inst.advance(0)
+        let b = inst.boundingBoxes()
+        let circles = b.boxes.filter { $0.circle != nil }
+        XCTAssertEqual(circles.count, 3)
+        XCTAssertEqual(b.boxes.count, 4)
+        for box in circles {
+            let c = box.circle!
+            XCTAssertTrue(box.vertices.isEmpty)
+            XCTAssertEqual(box.bounds.minX, c.x - c.radius, accuracy: 1e-9)
+            XCTAssertEqual(b.containsPointAll(x: c.x, y: c.y + c.radius * 0.99).map(\.index).contains(box.index), true)
+            XCTAssertEqual(b.containsPointAll(x: c.x + c.radius * 0.75, y: c.y + c.radius * 0.75).map(\.index).contains(box.index), false)
+        }
+    }
+
     func testDocumentListings() throws {
         let doc = try load("interactive")
         XCTAssertGreaterThan(doc.artboard.width, 0)

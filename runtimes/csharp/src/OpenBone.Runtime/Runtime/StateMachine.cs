@@ -19,7 +19,7 @@ namespace OpenBone
     /// Runs a state machine over a skeleton: inputs, layered states with cross-fades, pointer listeners, events,
     /// bindings and scripts (runtime/state-machine.ts, docs/runtime-spec.md §9).
     /// </summary>
-    public sealed class StateMachineInstance
+    public sealed partial class StateMachineInstance
     {
         const double OnCompleteMix = 0.1;
         static long _stateCounter;
@@ -34,13 +34,33 @@ namespace OpenBone
             public StateInstance(StateData d) { Data = d; }
         }
 
+        /// <summary>A state in a layer's chain of cross-fades, fading in over the next (older) one. <c>State</c> null: the layer's exit.</summary>
+        sealed class Fade
+        {
+            public StateInstance State;
+            public double MixTime, MixDuration;
+            public Curve Curve;
+        }
+
+        /// <summary>Interrupted fades kept fading out at most this deep; older ones are dropped.</summary>
+        const int MaxMixChain = 8;
+
         sealed class LayerInstance
         {
             public readonly LayerData Data;
-            public StateInstance Current, From;
-            public double MixTime, MixDuration;
+            public StateInstance Current;
+            /// <summary>The cross-fade chain, newest first (<c>Fades[0].State</c> is <c>Current</c>). The oldest one isn't fading in.</summary>
+            public List<Fade> Fades = new List<Fade>();
             public bool Exited;
             public LayerInstance(LayerData d) { Data = d; }
+        }
+
+        /// <summary>A fade's eased weight: 1 once it is over (or for the oldest state, which fades over nothing).</summary>
+        static double FadeWeight(Fade f, bool older)
+        {
+            if (!older) return 1;
+            // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+            return Math.Min(1, Math.Max(0, MathUtil.EvalCurve(f.Curve ?? Curve.Linear, f.MixDuration > 0 ? Math.Min(1, f.MixTime / f.MixDuration) : 1)));
         }
 
         sealed class PointerEvent
@@ -465,7 +485,7 @@ namespace OpenBone
             }
         }
 
-        void Enter(LayerInstance l, StateData state, double mix)
+        void Enter(LayerInstance l, StateData state, double mix, Curve curve = null)
         {
             var prev = l.Current;
             if (prev != null)
@@ -474,43 +494,50 @@ namespace OpenBone
                 Audio.StopOwner(prev.Uid, mix);
                 StateSounds(prev.Data, "exit", null);
             }
+            // A fade that is still running keeps fading out under the new one, so interrupting it doesn't pop.
+            var fades = mix > 0 ? l.Fades.GetRange(0, Math.Min(l.Fades.Count, MaxMixChain - 1)) : new List<Fade>();
             if (state.Type == "exit")
             {
                 l.Exited = true;
-                l.From = prev;
                 l.Current = null;
-                l.MixTime = 0;
-                l.MixDuration = mix;
+                fades.Insert(0, new Fade { State = null, MixDuration = mix, Curve = curve ?? Curve.Linear });
+                l.Fades = fades;
             }
             else
             {
                 var inst = new StateInstance(state);
-                l.From = mix > 0 ? prev : null;
                 l.Current = inst;
-                l.MixTime = 0;
-                l.MixDuration = mix;
+                fades.Insert(0, new Fade { State = inst, MixDuration = mix, Curve = curve ?? Curve.Linear });
+                l.Fades = fades;
                 l.Exited = false;
                 StateSounds(state, "enter", inst.Uid);
                 if (state.Emitters != null) foreach (var e in state.Emitters) SetEmitter(e.Slot, e.Emitting);
                 if (state.Inputs != null) foreach (var x in state.Inputs) if (FindInput(x.Input) != null) SetInput(x.Input, x.Value);
-                if (state.Scripts != null)
-                    foreach (var id in state.Scripts)
-                    {
-                        var s = Doc.ScriptById(id);
-                        if (s == null || _opts.ScriptHost == null) continue;
-                        try
-                        {
-                            var h = _opts.ScriptHost.Load(s, Api);
-                            inst.Scripts.Add(h);
-                            SafeCall(h, "onStart");
-                        }
-                        catch (Exception e)
-                        {
-                            Error?.Invoke(e);
-                        }
-                    }
+                StartStateScripts(inst);
             }
             StateChanged?.Invoke(new StateChange { Layer = l.Data.Name, From = prev?.Data.Name, To = state.Name });
+        }
+
+        /// <summary>Load a state's scripts and run their <c>onStart</c> (on entering the state, and on restore).</summary>
+        void StartStateScripts(StateInstance inst)
+        {
+            var state = inst.Data;
+            if (state.Scripts == null) return;
+            foreach (var id in state.Scripts)
+            {
+                var s = Doc.ScriptById(id);
+                if (s == null || _opts.ScriptHost == null) continue;
+                try
+                {
+                    var h = _opts.ScriptHost.Load(s, Api);
+                    inst.Scripts.Add(h);
+                    SafeCall(h, "onStart");
+                }
+                catch (Exception e)
+                {
+                    Error?.Invoke(e);
+                }
+            }
         }
 
         static void DisposeQuietly(IScriptHandle h)
@@ -577,7 +604,7 @@ namespace OpenBone
                 StateData to = null;
                 foreach (var s in l.Data.States) if (s.Id == t.To) { to = s; break; }
                 if (to == null) continue;
-                Enter(l, to, t.Duration);
+                Enter(l, to, t.Duration, t.Curve);
                 return t;
             }
             var next = cur?.Data.OnComplete;
@@ -701,23 +728,52 @@ namespace OpenBone
             }
         }
 
-        /// <summary>Pose a state at weight alpha. With <paramref name="into"/> (the state being faded to) and its outgoing weight,
-        /// the blending values none of <paramref name="into"/> key are applied at <paramref name="outAlpha"/> instead (§5.1a).</summary>
-        void ApplyState(StateInstance s, double alpha, List<AnimationData> into = null, double outAlpha = 0)
+        /// <summary>Pose a state at weight alpha, as a member of its layer's cross-fade chain (see <see cref="MixChain"/>).</summary>
+        void ApplyState(StateInstance s, double alpha, MixChain chain)
         {
             var d = s.Data;
             if (d.Type == "animation")
             {
                 var anim = Anim(d.Animation);
-                if (anim != null) Animations.Apply(Skeleton, anim, Animations.LocalTime(anim, s.Time, d.Loop), alpha, into == null ? null : new MixOut { Into = into, Alpha = outAlpha });
+                double w = alpha * (chain?.Weight ?? 1);
+                Skeleton.RootMotion?.Record(anim, s.PrevTime, s.Time, d.Loop, w);
+                if (anim != null) Animations.Apply(Skeleton, anim, Animations.LocalTime(anim, s.Time, d.Loop), alpha, chain);
             }
             else if (d.Type == "blend1d")
             {
                 var pair = BlendPair(d);
                 if (pair == null) return;
-                if (pair.Lo != null) Animations.Apply(Skeleton, pair.Lo, Animations.LocalTime(pair.Lo, s.Time, d.Loop), alpha, into == null ? null : new MixOut { Into = into, Alpha = outAlpha });
+                double w = alpha * (chain?.Weight ?? 1);
+                Skeleton.RootMotion?.Record(pair.Lo, s.PrevTime, s.Time, d.Loop, w);
+                if (pair.Hi != pair.Lo && pair.T > 0) Skeleton.RootMotion?.Record(pair.Hi, s.PrevTime, s.Time, d.Loop, w * pair.T);
+                if (pair.Lo != null) Animations.Apply(Skeleton, pair.Lo, Animations.LocalTime(pair.Lo, s.Time, d.Loop), alpha, chain);
                 if (pair.Hi != null && pair.Hi != pair.Lo && pair.T > 0)
-                    Animations.Apply(Skeleton, pair.Hi, Animations.LocalTime(pair.Hi, s.Time, d.Loop), alpha * pair.T, into == null ? null : new MixOut { Into = into, Alpha = outAlpha * pair.T });
+                    Animations.Apply(Skeleton, pair.Hi, Animations.LocalTime(pair.Hi, s.Time, d.Loop), alpha * pair.T, chain);
+            }
+        }
+
+        /// <summary>Pose a layer's cross-fade chain, oldest first, each over the ones before it: what a newer state doesn't key eases to the pose underneath.</summary>
+        void ApplyFades(LayerInstance l)
+        {
+            var fades = l.Fades;
+            if (fades.Count == 0) return;
+            // Fading to the exit: everything under it fades out to the pose underneath.
+            bool exiting = fades[0].State == null;
+            double scale = exiting ? 1 - FadeWeight(fades[0], fades.Count > 1) : 1;
+            int first = exiting ? 1 : 0, n = fades.Count - first;
+            var links = new MixLink[n];
+            for (int i = 0; i < n; i++)
+            {
+                var f = fades[first + i];
+                links[i] = new MixLink { Animations = f.State != null ? (IReadOnlyList<AnimationData>)StateAnimations(f.State) : Array.Empty<AnimationData>(), Weight = FadeWeight(f, i < n - 1) };
+            }
+            for (int i = n - 1; i >= 0; i--)
+            {
+                var s = fades[first + i].State;
+                if (s == null) continue;
+                var newer = new MixLink[i];
+                Array.Copy(links, newer, i);
+                ApplyState(s, scale, new MixChain { Newer = newer, Weight = links[i].Weight });
             }
         }
 
@@ -755,34 +811,49 @@ namespace OpenBone
 
             foreach (var l in _layers)
             {
-                foreach (var s in new[] { l.Current, l.From })
+                foreach (var f in l.Fades)
                 {
+                    var s = f.State;
                     if (s == null) continue;
                     s.PrevTime = s.Time > 0 ? s.Time : Math.Min(s.PrevTime, s.Time);
                     s.Time += dt * s.Data.Speed;
                 }
                 if (l.Current != null && dt > 0) CollectEvents(l.Current);
-                if (l.From != null)
+                // A finished fade lets go of everything under it.
+                for (int i = 0; i < l.Fades.Count - 1; i++)
                 {
-                    l.MixTime += dt;
-                    if (l.MixTime >= l.MixDuration) l.From = null;
+                    var f = l.Fades[i];
+                    f.MixTime += dt;
+                    if (f.MixTime >= f.MixDuration)
+                    {
+                        l.Fades.RemoveRange(i + 1, l.Fades.Count - i - 1);
+                        break;
+                    }
                 }
             }
 
+            Pose(dt);
+
+            var evs = _pendingEvents;
+            _pendingEvents = new List<FiredEvent>();
+            foreach (var e in evs)
+            {
+                Event?.Invoke(e);
+                foreach (var h in _scripts.ToArray()) SafeCall(h, "onEvent", e);
+                foreach (var l in _layers) if (l.Current != null) foreach (var h in l.Current.Scripts.ToArray()) SafeCall(h, "onEvent", e);
+            }
+        }
+
+        /// <summary>Pose the skeleton from the layers' states, overrides and bindings, passing <paramref name="dt"/> to physics and particles.</summary>
+        void Pose(double dt)
+        {
             var sk = Skeleton;
             sk.SetToSetupPose();
             foreach (var l in _layers)
             {
-                double mixA = l.MixDuration > 0 ? Math.Min(1, l.MixTime / l.MixDuration) : 1;
                 bool add = l.Data.Blend == "add";
                 AdditiveState saved = add ? BeginAdditive() : null;
-                if (l.From != null)
-                {
-                    // Fading to a state: what it doesn't key fades from the old state's value to the pose underneath.
-                    if (l.Current != null) ApplyState(l.From, 1, StateAnimations(l.Current), 1 - mixA);
-                    else ApplyState(l.From, l.Exited ? 1 - mixA : 1);
-                }
-                if (l.Current != null) ApplyState(l.Current, l.From != null ? mixA : 1);
+                ApplyFades(l);
                 if (add) EndAdditive(saved);
             }
             foreach (var kv in _boneOverrides)
@@ -796,7 +867,13 @@ namespace OpenBone
                 var s = sk.SlotById(kv.Key);
                 if (s == null) continue;
                 if (!string.IsNullOrEmpty(kv.Value.Color)) s.Color = MathUtil.ParseHex(kv.Value.Color);
-                if (kv.Value.HasAttachment) s.AttachmentName = kv.Value.Attachment;
+                if (kv.Value.HasAttachment)
+                {
+                    // A hard switch: it ends any keyed attachment fade on the slot.
+                    s.AttachmentName = kv.Value.Attachment;
+                    s.FadeFrom = null;
+                    s.FadeProgress = 1;
+                }
             }
             foreach (var id in _inputOrder) if (Inputs[id] is double n) sk.InputValues[id] = n;
             foreach (var kv in _emitterOverrides)
@@ -809,15 +886,6 @@ namespace OpenBone
             ApplyBindings();
             sk.Update(dt);
             sk.UpdateWorldTransform();
-
-            var evs = _pendingEvents;
-            _pendingEvents = new List<FiredEvent>();
-            foreach (var e in evs)
-            {
-                Event?.Invoke(e);
-                foreach (var h in _scripts.ToArray()) SafeCall(h, "onEvent", e);
-                foreach (var l in _layers) if (l.Current != null) foreach (var h in l.Current.Scripts.ToArray()) SafeCall(h, "onEvent", e);
-            }
         }
 
         static double LerpNum(InputBinding b, double t)

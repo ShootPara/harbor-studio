@@ -229,6 +229,12 @@ std::unique_ptr<Attachment> attachment(const std::string& key, const json& a) {
     for (double v : nums(a, "triangles")) t.triangles.push_back(uint16_t(v));
     t.weights = weights(a, t.weighted);
     t.hull = (int)num(a, "hull");
+    if (const json* vc = get(a, "colors"); vc && vc->is_array()) {
+      for (const auto& c : *vc) {
+        const RGBA rgba = parseHex(c.is_string() ? c.get<std::string>() : std::string("#ffffff"));
+        for (double v : rgba) t.vertexColors.push_back(float(v));
+      }
+    }
     if (const json* l = get(a, "linked")) {
       t.linkedMesh = str(*l, "mesh");
       t.linkedDeform = boolean(*l, "deform");
@@ -248,11 +254,18 @@ std::unique_ptr<Attachment> attachment(const std::string& key, const json& a) {
   } else if (type == "boundingBox") {
     t.type = AttachmentType::BoundingBox;
     t.weights = weights(a, t.weighted);
+    if (const json* c = get(a, "circle"); c && c->is_object()) {
+      t.hasCircle = true;
+      t.circleX = num(*c, "x");
+      t.circleY = num(*c, "y");
+      t.circleRadius = num(*c, "radius");
+    }
   }
   else if (type == "point") t.type = AttachmentType::Point;
   else if (type == "clipping") {
     t.type = AttachmentType::Clipping;
     t.end = optStr(a, "end");
+    t.inverse = boolean(a, "inverse");
   } else if (type == "path") {
     t.type = AttachmentType::Path;
     t.weights = weights(a, t.weighted);
@@ -363,6 +376,7 @@ TimelineTarget timelineTarget(const std::string& s) {
   if (s == "particles") return TimelineTarget::Particles;
   if (s == "deform") return TimelineTarget::Deform;
   if (s == "drawOrder") return TimelineTarget::DrawOrder;
+  if (s == "skin") return TimelineTarget::Skin;
   return TimelineTarget::Unknown;
 }
 
@@ -431,9 +445,28 @@ PointerEvent pointerEvent(const std::string& s) {
   return PointerEvent::Down;
 }
 
+// Runtime version check (runtime spec §2 step 1, core/requirements.ts).
+void checkRequirements(const json& j) {
+  const std::string runtime = "This OpenBone runtime";
+  if (const json* v = get(j, "version"); v && v->is_number() && v->get<double>() > MAX_FORMAT_VERSION) {
+    throw std::runtime_error(runtime + " is too old for this file (format version " + jsNumberToString(v->get<double>()) +
+                             "; it reads up to 2). Update the OpenBone runtime.");
+  }
+  std::string missing;
+  if (const json* r = get(j, "requires"); r && r->is_array())
+    for (const auto& f : *r) {
+      if (!f.is_string()) continue;
+      const std::string name = f.get<std::string>();
+      if (std::find(KNOWN_FEATURES.begin(), KNOWN_FEATURES.end(), name) != KNOWN_FEATURES.end()) continue;
+      if (!missing.empty()) missing += ", ";
+      missing += name;
+    }
+  if (!missing.empty()) throw std::runtime_error(runtime + " is too old for this file: it uses " + missing + ". Update the OpenBone runtime.");
+}
+
 std::shared_ptr<const Document> build(const json& j) {
   if (!j.is_object() || str(j, "format") != "openbone") throw std::runtime_error("Not an OpenBone document (missing format: \"openbone\")");
-  if (num(j, "version", 1) > 1) throw std::runtime_error("Document version is newer than supported 1");
+  checkRequirements(j);
   auto doc = std::make_shared<Document>();
   Document& d = *doc;
   d.name = str(j, "name");
@@ -450,7 +483,10 @@ std::shared_ptr<const Document> build(const json& j) {
   if (const json* at = get(j, "atlas")) {
     AtlasData a;
     if (const json* ps = get(*at, "pages"))
-      for (const auto& p : *ps) a.pages.push_back({str(p, "id"), str(p, "name"), str(p, "src"), num(p, "width"), num(p, "height")});
+      for (const auto& p : *ps) {
+        a.pages.push_back({str(p, "id"), str(p, "name"), str(p, "src"), num(p, "width"), num(p, "height"), std::nullopt});
+        if (p.contains("skin") && p["skin"].is_string()) a.pages.back().skin = p["skin"].get<std::string>();
+      }
     if (const json* rs = get(*at, "regions"))
       for (const auto& r : *rs) {
         AtlasRegion x;
@@ -477,6 +513,7 @@ std::shared_ptr<const Document> build(const json& j) {
       a.whiteHeight = num(*w, "height");
     }
     a.premultipliedAlpha = boolean(*at, "premultipliedAlpha");
+    a.perSkin = boolean(*at, "perSkin");
     a.filterMin = str(*at, "filterMin");
     a.filterMag = str(*at, "filterMag");
     a.wrapX = str(*at, "wrapX");
@@ -537,6 +574,43 @@ std::shared_ptr<const Document> build(const json& j) {
       x.constraints = strs(k, "constraints");
       s.skins.push_back(std::move(x));
     }
+  if (const json* ss = get(sk, "skinSets"))
+    for (const auto& k : *ss) {
+      SkinSetData x;
+      x.id = str(k, "id");
+      x.name = str(k, "name");
+      x.skins = strs(k, "skins");
+      s.skinSets.push_back(std::move(x));
+    }
+  // Each set as one combined skin: attachments of its skins in order (a later one wins, JS spread key order), the union
+  // of their bones and constraints in first-seen order; unknown skin ids skipped.
+  for (const auto& set : s.skinSets) {
+    SkinData c;
+    c.id = set.id;
+    c.name = set.name;
+    for (const Id& id : set.skins) {
+      const SkinData* m = nullptr;
+      for (const auto& k : s.skins)
+        if (k.id == id) {
+          m = &k;
+          break;
+        }
+      if (!m) continue;
+      for (const auto& [slot, sa] : m->attachments) {
+        SlotAttachments& out = c.attachments[slot];
+        for (size_t i = 0; i < sa.keys.size(); i++) {
+          const std::string& key = sa.keys[i];
+          if (!out.byName.count(key)) out.keys.push_back(key);
+          out.byName[key] = sa.list[i].get();
+        }
+      }
+      for (const Id& b : m->bones)
+        if (std::find(c.bones.begin(), c.bones.end(), b) == c.bones.end()) c.bones.push_back(b);
+      for (const Id& k : m->constraints)
+        if (std::find(c.constraints.begin(), c.constraints.end(), k) == c.constraints.end()) c.constraints.push_back(k);
+    }
+    s.skinSetSkins.push_back(std::move(c));
+  }
   if (const json* cs = get(sk, "ik"))
     for (const auto& c : *cs) {
       IkConstraintData x;
@@ -654,6 +728,23 @@ std::shared_ptr<const Document> build(const json& j) {
       x.additive = boolean(c, "additive");
       s.sliders.push_back(std::move(x));
     }
+  if (const json* ns = get(sk, "nested"); ns && ns->is_array())
+    for (const auto& n : *ns) {
+      NestedSkeletonData x;
+      x.id = str(n, "id");
+      x.name = str(n, "name");
+      x.slot = str(n, "slot");
+      x.root = str(n, "root");
+      x.bones = strs(n, "bones");
+      x.slots = strs(n, "slots");
+      x.constraints = strs(n, "constraints");
+      x.animations = strs(n, "animations");
+      x.animation = optStr(n, "animation");
+      x.loop = boolean(n, "loop", true);
+      x.speed = num(n, "speed", 1);
+      x.offset = num(n, "offset", 0);
+      s.nested.push_back(std::move(x));
+    }
   s.referenceScale = optNum(sk, "referenceScale");
   if (const json* es = get(j, "events"))
     for (const auto& e : *es) {
@@ -683,11 +774,16 @@ std::shared_ptr<const Document> build(const json& j) {
           t.attachment = str(tl, "attachment");
           t.boneProp = boneProp(t.property);
           t.cprop = constraintProp(t.property);
+          if (t.target == TimelineTarget::DrawOrder && tl.is_object() && tl.contains("slots")) {
+            t.folder = true;
+            t.slots = strs(tl, "slots");
+          }
           if (const json* ks = get(tl, "keys"))
             for (const auto& k : *ks) {
               Key key;
               key.time = num(k, "time");
               key.curve = curve(k);
+              key.fade = num(k, "fade");
               auto it = k.find("value");
               if (it != k.end()) {
                 if (it->is_array()) {
@@ -779,6 +875,7 @@ std::shared_ptr<const Document> build(const json& j) {
               if (const json* cs = get(t, "conditions"))
                 for (const auto& c : *cs) td.conditions.push_back({str(c, "input"), str(c, "op", "=="), valueAt(c, "value")});
               td.duration = num(t, "duration");
+              td.curve = curve(t);
               td.exitTime = optNum(t, "exitTime");
               ld.transitions.push_back(std::move(td));
             }
@@ -988,6 +1085,14 @@ const AnimationData* Document::findAnimation(const std::string& ref) const {
     if (a.id == ref || a.name == ref) return &a;
   return nullptr;
 }
+const SkinData* Document::findSkin(const std::string& ref) const {
+  if (ref.empty()) return nullptr;
+  for (const auto& k : skeleton.skins)
+    if (k.id == ref || k.name == ref) return &k;
+  for (size_t i = 0; i < skeleton.skinSets.size(); i++)
+    if (skeleton.skinSets[i].id == ref || skeleton.skinSets[i].name == ref) return &skeleton.skinSetSkins[i];
+  return nullptr;
+}
 const AnimationData* Document::animationById(const Id& id) const {
   for (const auto& a : animations)
     if (a.id == id) return &a;
@@ -1023,6 +1128,23 @@ std::vector<std::string> splitFontFamilies(const std::string& list) {
     if (!n.empty()) out.push_back(n);
     i = j + 1;
   }
+  return out;
+}
+
+std::vector<const AtlasPage*> Document::atlasPagesForSkins(const std::vector<std::optional<std::string>>& skins) const {
+  std::vector<Id> want;
+  for (const auto& ref : skins) {
+    if (!ref) continue;
+    for (const auto& k : skeleton.skins)
+      if (k.id == *ref || k.name == *ref) {
+        want.push_back(k.id);
+        break;
+      }
+  }
+  std::vector<const AtlasPage*> out;
+  if (atlas)
+    for (const auto& p : atlas->pages)
+      if (!p.skin || std::find(want.begin(), want.end(), *p.skin) != want.end()) out.push_back(&p);
   return out;
 }
 

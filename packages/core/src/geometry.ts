@@ -146,6 +146,40 @@ export function gridMesh(width: number, height: number, cols: number, rows: numb
   return { vertices, uvs, triangles, hull: hullOrder.length };
 }
 
+/**
+ * An elliptical mesh filling a width × height image centred at x,y: `segments` hull vertices round the ellipse and
+ * `rings` − 1 rings inside it (fewer vertices on the smaller ones) plus the centre, triangulated. Uvs as gridMesh.
+ */
+export function ellipseMesh(width: number, height: number, segments = 16, rings = 2, x = 0, y = 0) {
+  segments = Math.max(3, Math.floor(segments));
+  rings = Math.max(1, Math.floor(rings));
+  const uvs: number[] = [];
+  const ring = (n: number, f: number, phase: number) => {
+    for (let k = 0; k < n; k++) {
+      const t = phase + (2 * Math.PI * k) / n;
+      uvs.push(0.5 + 0.5 * f * Math.cos(t), 0.5 - 0.5 * f * Math.sin(t));
+    }
+  };
+  ring(segments, 1, Math.PI / 2);
+  for (let r = 1; r < rings; r++) {
+    const f = 1 - r / rings;
+    ring(Math.max(3, Math.round(segments * f)), f, Math.PI / 2 + (r % 2 ? Math.PI / segments : 0));
+  }
+  uvs.push(0.5, 0.5);
+  const vertices: number[] = [];
+  for (let i = 0; i < uvs.length; i += 2) vertices.push(x - width / 2 + uvs[i] * width, y + height / 2 - uvs[i + 1] * height);
+  const triangles = triangulate(vertices.slice(0, segments * 2), vertices.slice(segments * 2));
+  return { vertices, uvs, triangles, hull: segments };
+}
+
+/**
+ * A strip: one row of `segments` quads along the longer side of a width × height image (or `vertical`), for tails,
+ * ropes, hair and scarves bent along their length by a bone chain.
+ */
+export function stripMesh(width: number, height: number, segments = 8, x = 0, y = 0, vertical = height > width) {
+  return vertical ? gridMesh(width, height, 1, segments, x, y) : gridMesh(width, height, segments, 1, x, y);
+}
+
 /** Squared distance from point to segment. */
 export function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax;

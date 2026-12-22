@@ -71,6 +71,26 @@ enum JSON: Equatable, Decodable, CustomStringConvertible {
         }
     }
 
+    /// Proper JSON text (escaped strings, numbers at full precision).
+    var jsonText: String {
+        switch self {
+        case let .string(s):
+            var out = "\""
+            for u in s.unicodeScalars {
+                switch u {
+                case "\"": out += "\\\""
+                case "\\": out += "\\\\"
+                case _ where u.value < 0x20: out += String(format: "\\u%04x", u.value)
+                default: out.unicodeScalars.append(u)
+                }
+            }
+            return out + "\""
+        case let .array(a): return "[" + a.map(\.jsonText).joined(separator: ",") + "]"
+        case let .object(o): return "{" + o.keys.sorted().map { JSON.string($0).jsonText + ":" + o[$0]!.jsonText }.joined(separator: ",") + "}"
+        default: return description
+        }
+    }
+
     static func nums<S: Sequence>(_ s: S) -> JSON where S.Element: BinaryFloatingPoint {
         .array(s.map { .number(Double($0)) })
     }

@@ -2,15 +2,24 @@
 // SPDX-License-Identifier: MIT
 import COpenBone
 
-/// One active bounding box: the world polygon of a slot's current bounding-box attachment.
+/// A bounding circle in skeleton space: world centre and radius.
+public struct OpenBoneCircle: Equatable {
+    public let x: Double
+    public let y: Double
+    public let radius: Double
+}
+
+/// One active bounding box: the world polygon (or circle) of a slot's current bounding-box attachment.
 public struct OpenBoneBoundingBox: Equatable {
     /// Position in `OpenBoneSkeletonBounds.boxes` (draw order).
     public let index: Int
     public let slot: String
     public let attachment: String
-    /// World x,y pairs (skeleton space, y up: the draw list's coordinates).
+    /// World x,y pairs (skeleton space, y up: the draw list's coordinates). Empty for a circle.
     public let vertices: [Float]
-    /// The polygon's own axis-aligned bounds.
+    /// A bounding circle (`circle` on the attachment): world centre and radius; nil for a polygon.
+    public let circle: OpenBoneCircle?
+    /// The box's own axis-aligned bounds.
     public let bounds: OpenBoneRect
 }
 
@@ -43,8 +52,11 @@ public final class OpenBoneSkeletonBounds {
             guard ob_bounds_box(handle, Int32(i), &b) != 0 else { return nil }
             let count = Int(b.vertex_count) * 2
             let vertices = b.vertices.map { Array(UnsafeBufferPointer(start: $0, count: count)) } ?? []
+            var c = [Double](repeating: 0, count: 3)
+            let isCircle = c.withUnsafeMutableBufferPointer { ob_bounds_box_circle(handle, Int32(i), $0.baseAddress) } != 0
             return OpenBoneBoundingBox(index: i, slot: optionalString(b.slot) ?? "",
                                        attachment: optionalString(b.attachment) ?? "", vertices: vertices,
+                                       circle: isCircle ? OpenBoneCircle(x: c[0], y: c[1], radius: c[2]) : nil,
                                        bounds: OpenBoneRect(minX: b.min_x, minY: b.min_y, maxX: b.max_x, maxY: b.max_y))
         }
         return self

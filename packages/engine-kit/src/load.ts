@@ -68,8 +68,14 @@ export interface TextureRequest {
  * Every texture to load for a document, with URLs resolved: atlas pages (when packed) and images with a source.
  * Images that live only in the atlas (src "") are skipped, their pixels come from the page.
  */
-export function textureRequests(doc: OpenBoneDocument, baseUrl: string, resolve?: (src: string) => string): TextureRequest[] {
-  return textureAssets(doc).map((t) => ({
+export function textureRequests(
+  doc: OpenBoneDocument,
+  baseUrl: string,
+  resolve?: (src: string) => string,
+  /** Atlas per skin: load only the pages these skins need (names or ids; see `atlasPagesForSkins`). Default: all. */
+  skins?: readonly (string | null)[],
+): TextureRequest[] {
+  return textureAssets(doc, skins).map((t) => ({
     id: t.id,
     url: resolve ? resolve(t.src) : resolveAssetUrl(t.src, baseUrl),
     width: t.width,
@@ -92,14 +98,19 @@ export function loadImageElement(url: string, crossOrigin: string | null = "anon
 export async function loadTextures<T = HTMLImageElement>(
   doc: OpenBoneDocument,
   baseUrl: string,
-  opts: { resolveImageUrl?: (src: string) => string; load?: (url: string, req: TextureRequest) => Promise<T | null> } = {},
+  opts: {
+    resolveImageUrl?: (src: string) => string;
+    load?: (url: string, req: TextureRequest) => Promise<T | null>;
+    /** Atlas per skin: load only the pages these skins need (names or ids). Default: every page. */
+    skins?: readonly (string | null)[];
+  } = {},
 ): Promise<Map<string, T>> {
   const load = opts.load ?? ((url: string) => loadImageElement(url) as Promise<T | null>);
   const out = new Map<string, T>();
   // The document's own fonts load with its textures (text is rasterised with canvas fonts).
   const fonts = loadDocumentFonts(doc, (f) => resolveAssetUrl(f.src, baseUrl));
   await Promise.all(
-    textureRequests(doc, baseUrl, opts.resolveImageUrl).map(async (r) => {
+    textureRequests(doc, baseUrl, opts.resolveImageUrl, opts.skins).map(async (r) => {
       const t = await load(r.url, r);
       if (t) out.set(r.id, t);
     }),

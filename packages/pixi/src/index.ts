@@ -40,12 +40,14 @@ export interface OpenBoneAsset {
 export interface LoadOptions extends FetchOptions {
   /** Map an image path from the document to the URL to load (overrides baseUrl). */
   resolveImageUrl?: (src: string) => string;
+  /** Atlas per skin: load only the pages these skins need (names or ids; null = the shared pages). Default: every page. */
+  skins?: readonly (string | null)[];
 }
 
 /** Load a .obone / .obonb document and its images (atlas pages when packed) as Pixi textures. */
 export async function loadOpenBone(src: OpenBoneSource, opts: LoadOptions = {}): Promise<OpenBoneAsset> {
   const { doc, baseUrl } = await loadDocument(src, opts);
-  const images = await loadTextures(doc, baseUrl, { resolveImageUrl: opts.resolveImageUrl });
+  const images = await loadTextures(doc, baseUrl, { resolveImageUrl: opts.resolveImageUrl, skins: opts.skins });
   const textures = new Map<string, Texture>();
   // Premultiplied atlas pages are uploaded as they are; straight-alpha images are premultiplied on upload.
   const pma = premultipliedTextures(doc);
@@ -213,7 +215,10 @@ class ClipRun extends Container {
     const g = this.maskShape;
     g.clear();
     g.poly(Array.from(clip.polygon), true).fill(0xffffff);
-    this.mask = g;
+    // Inverse masks (draw only outside the polygon) need setMask, PixiJS 8.4 and later.
+    const self = this as Container & { setMask?: (o: { mask: Graphics; inverse: boolean }) => void };
+    if (self.setMask) self.setMask({ mask: g, inverse: clip.inverse });
+    else this.mask = g;
   }
 }
 

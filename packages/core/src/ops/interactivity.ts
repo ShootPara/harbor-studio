@@ -3,7 +3,7 @@ import { findSound, findBus } from "../audio.ts";
 import { get, newId } from "../document.ts";
 import type { Condition, InputData, InputType, InputValue, ListenerAction, OpenBoneDocument, StateMachineData } from "../types.ts";
 import { ANY_STATE, LAYER_BLENDS } from "../types.ts";
-import { defineOp, optId, ref } from "./registry.ts";
+import { defineOp, namedCurve, optId, ref } from "./registry.ts";
 
 const mutesArg = z
   .string()
@@ -304,7 +304,7 @@ defineOp({
   name: "addTransition",
   group: "interactivity",
   description:
-    "Add a transition between states. from may be '@any'. All conditions must pass (trigger inputs pass when fired). Optional cross-fade duration (s) and exitTime (fraction of the source animation that must have played).",
+    "Add a transition between states. from may be '@any'. All conditions must pass (trigger inputs pass when fired). Optional cross-fade duration (s), its curve (how the fade eases; default linear) and exitTime (fraction of the source animation that must have played).",
   schema: z.object({
     stateMachine: smRef,
     layer: layerRef,
@@ -313,6 +313,7 @@ defineOp({
     to: ref("State"),
     conditions: z.array(conditionSchema).default([]),
     duration: z.number().min(0).default(0.15),
+    curve: namedCurve.optional().describe('How the cross-fade eases: "linear" (default), "easeIn", "easeOut", "easeInOut" or bezier handles'),
     exitTime: z.number().min(0).nullable().default(null),
   }),
   apply(doc, a) {
@@ -321,7 +322,7 @@ defineOp({
     const from = a.from === ANY_STATE ? ANY_STATE : get.state(layer, a.from).id;
     const to = get.state(layer, a.to).id;
     const id = (a.id ??= newId("tr"));
-    layer.transitions.push({ id, from, to, conditions: resolveConditions(sm, a.conditions), duration: a.duration, exitTime: a.exitTime });
+    layer.transitions.push({ id, from, to, conditions: resolveConditions(sm, a.conditions), duration: a.duration, ...(a.curve && a.curve !== "linear" ? { curve: a.curve } : {}), exitTime: a.exitTime });
     return { id };
   },
 });
@@ -329,13 +330,14 @@ defineOp({
 defineOp({
   name: "updateTransition",
   group: "interactivity",
-  description: "Replace a transition's conditions, duration or exitTime.",
+  description: "Replace a transition's conditions, duration, curve or exitTime.",
   schema: z.object({
     stateMachine: smRef,
     layer: layerRef,
     transition: z.string(),
     conditions: z.array(conditionSchema).optional(),
     duration: z.number().min(0).optional(),
+    curve: namedCurve.optional().describe('Cross-fade curve: "linear", "easeIn", "easeOut", "easeInOut" or bezier handles'),
     exitTime: z.number().min(0).nullable().optional(),
   }),
   apply(doc, a) {
@@ -345,6 +347,10 @@ defineOp({
     if (!t) throw new Error(`Transition "${a.transition}" not found`);
     if (a.conditions) t.conditions = resolveConditions(sm, a.conditions);
     if (a.duration !== undefined) t.duration = a.duration;
+    if (a.curve !== undefined) {
+      if (a.curve === "linear") delete t.curve;
+      else t.curve = a.curve;
+    }
     if (a.exitTime !== undefined) t.exitTime = a.exitTime;
     return {};
   },

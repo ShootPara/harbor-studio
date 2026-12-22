@@ -5,8 +5,8 @@ OpenBone runtime for CanvasKit (Skia compiled to WebAssembly): a renderer and a 
 [![npm](https://img.shields.io/npm/v/@openbone/canvaskit)](https://www.npmjs.com/package/@openbone/canvaskit)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package draws OpenBone skeletons on any CanvasKit
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package draws OpenBone skeletons on any CanvasKit
 canvas: a browser WebGL or software surface, or a headless surface in Node. `CanvasKitPlayer` adds a render loop,
 fit, pointer input, state machines, events, skins, scripts and sound for an HTML canvas. Playback comes from
 [`@openbone/engine-kit`](https://www.npmjs.com/package/@openbone/engine-kit); drawing follows the batches of the

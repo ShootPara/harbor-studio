@@ -234,6 +234,9 @@ export function ExportDialog() {
   const [quality, setQuality] = createSignal(sm.quality ?? 0.9);
   const [loops, setLoops] = createSignal(sm.loops ?? 0);
   const [withSound, setWithSound] = createSignal(sm.audio ?? true);
+  const [blurOn, setBlurOn] = createSignal(!!sm.motionBlur);
+  const [blurSamples, setBlurSamples] = createSignal(sm.motionBlur?.samples ?? 8);
+  const [blurShutter, setBlurShutter] = createSignal(sm.motionBlur?.shutter ?? 0.5);
   // ---- engine options ----
   const se = saved.engine ?? {};
   const [eAnims, setEAnims] = createSignal(byNames(source.animations, se.clips));
@@ -314,6 +317,7 @@ export function ExportDialog() {
     quality: quality(),
     loops: loops(),
     audio: withSound(),
+    motionBlur: blurOn() ? { samples: blurSamples(), shutter: blurShutter() } : null,
   });
 
   // ---- data export pipeline ----
@@ -520,6 +524,7 @@ export function ExportDialog() {
       quality: quality(),
       loops: loops(),
       audio: withSound(),
+      motionBlur: blurOn() ? { samples: blurSamples(), shutter: blurShutter() } : null,
     },
     picks: { animations: namesOf(source.animations, anims()), stateMachines: namesOf(source.stateMachines, sms()), scripts: namesOf(source.scripts, scripts()), skins: namesOf(extraSkins, skins()) },
     openAfter: openAfter(),
@@ -581,6 +586,11 @@ export function ExportDialog() {
     if (m.quality !== undefined) setQuality(m.quality);
     if (m.loops !== undefined) setLoops(m.loops);
     if (m.audio !== undefined) setWithSound(m.audio);
+    if (m.motionBlur !== undefined) {
+      setBlurOn(!!m.motionBlur);
+      if (m.motionBlur?.samples) setBlurSamples(m.motionBlur.samples);
+      if (m.motionBlur?.shutter !== undefined) setBlurShutter(m.motionBlur.shutter);
+    }
     if (s.picks) {
       setAnims(byNames(source.animations, s.picks.animations));
       setSms(byNames(source.stateMachines, s.picks.stateMachines));
@@ -920,6 +930,9 @@ export function ExportDialog() {
                     <label class="check" title="Fully transparent images take no space; they draw nothing">
                       <input type="checkbox" checked={ax().ignoreBlank ?? true} onChange={(e) => setA("ignoreBlank", e.currentTarget.checked)} /> Ignore blank images
                     </label>
+                    <label class="check" title="Images only one skin uses go on pages of that skin's own, so a game loads only the skins it shows. Images the default skin uses or several skins share stay on shared pages.">
+                      <input type="checkbox" checked={ax().perSkin ?? false} onChange={(e) => setA("perSkin", e.currentTarget.checked)} /> Pages per skin
+                    </label>
                     <Row label="Alpha threshold" title="Pixels with alpha at or below this (0–255) count as transparent for trimming, outlines and blank images">
                       <input type="number" min="0" max="255" value={ax().alphaThreshold ?? 0} onChange={(e) => setA("alphaThreshold", clamp(Math.round(+e.currentTarget.value), 0, 255, 0))} />
                     </Row>
@@ -1095,6 +1108,21 @@ export function ExportDialog() {
                         <input type="number" min="1" max="120" value={fps()} onChange={(e) => setFps(clamp(Math.round(+e.currentTarget.value), 1, 120, 30))} />
                         <span class="muted">fps</span>
                       </Row>
+                    </Show>
+                    <Show when={mAnim()}>
+                      <label class="check" title="Each frame averages several renders over the time the shutter is open before it, so fast moves smear like on film">
+                        <input type="checkbox" checked={blurOn()} onChange={(e) => setBlurOn(e.currentTarget.checked)} /> Motion blur
+                      </label>
+                      <Show when={blurOn()}>
+                        <Row label="Samples">
+                          <input type="number" aria-label="Motion blur samples" min="2" max="64" value={blurSamples()} onChange={(e) => setBlurSamples(clamp(Math.round(+e.currentTarget.value), 2, 64, 8))} />
+                          <span class="muted">per frame</span>
+                        </Row>
+                        <Row label="Shutter">
+                          <input type="range" aria-label="Shutter" min="0.05" max="1" step="0.05" value={blurShutter()} onInput={(e) => setBlurShutter(+e.currentTarget.value)} />
+                          <span class="muted">{Math.round(blurShutter() * 360)}°</span>
+                        </Row>
+                      </Show>
                     </Show>
                     <Show when={format() === "gif" || format() === "apng"}>
                       <Row label="Repeat">

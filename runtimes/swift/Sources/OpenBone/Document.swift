@@ -81,6 +81,11 @@ public final class OpenBoneDocument {
         (0 ..< Int(ob_document_skin_count(handle))).map { optionalString(ob_document_skin_name(handle, Int32($0))) ?? "" }
     }
 
+    /// Skin set names: `setSkin` takes one like a skin and shows its skins together (a later skin's attachment wins).
+    public var skinSets: [String] {
+        (0 ..< Int(ob_document_skin_set_count(handle))).map { optionalString(ob_document_skin_set_name(handle, Int32($0))) ?? "" }
+    }
+
     public struct Input: Equatable {
         public var name: String
         public var isTrigger: Bool
@@ -118,6 +123,8 @@ public final class OpenBoneDocument {
         public var premultipliedAlpha: Bool
         /// How to sample it: the document's `textureFilter` and the atlas's own filters and wraps.
         public var sampling: TextureSampling = TextureSampling()
+        /// Atlas per skin: the skin id whose images this page holds (nil = shared, or not a page).
+        public var skin: String? = nil
     }
 
     /// Texture filters (`TextureSampling.minFilter`); mipmap filters name the texel part first, then the level part.
@@ -164,8 +171,25 @@ public final class OpenBoneDocument {
             return Texture(id: optionalString(t.id) ?? "", name: optionalString(t.name) ?? "",
                            source: optionalString(t.src) ?? "", width: t.width, height: t.height,
                            isAtlasPage: t.is_atlas_page != 0, premultipliedAlpha: t.premultiplied_alpha != 0,
-                           sampling: sampling)
+                           sampling: sampling, skin: optionalString(ob_document_atlas_page_skin(handle, Int32(i))))
         }
+    }
+
+    /// Atlas per skin: the atlas pages a game needs to show these skins (names or ids; nil, unknown names and the
+    /// default skin add nothing): every shared page and the given skins' pages, in file order.
+    public func atlasPages(forSkins skins: [String?]) -> [Texture] {
+        let all = textures
+        var cstrings = skins.map { $0.map { strdup($0) } ?? nil }
+        defer { cstrings.forEach { free($0) } }
+        let indices: [Int32] = cstrings.withUnsafeMutableBufferPointer { buf in
+            let ptr = UnsafeRawPointer(buf.baseAddress)?.assumingMemoryBound(to: UnsafePointer<CChar>?.self)
+            let n = ob_document_atlas_pages_for_skins(handle, ptr, Int32(buf.count), nil, 0)
+            guard n > 0 else { return [] }
+            var out = [Int32](repeating: 0, count: Int(n))
+            _ = ob_document_atlas_pages_for_skins(handle, ptr, Int32(buf.count), &out, n)
+            return out
+        }
+        return indices.compactMap { Int($0) < all.count ? all[Int($0)] : nil }
     }
 
     /// A sound file of the document (what an audio command's `asset` names).

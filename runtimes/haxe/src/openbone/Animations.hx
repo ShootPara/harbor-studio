@@ -11,6 +11,9 @@ private class Located {
 	public var b:Key;
 	public var t = 0.0;
 
+	/** Index of a. */
+	public var i = 0;
+
 	public function new() {}
 }
 
@@ -25,6 +28,7 @@ class Animations {
 		var last = keys[keys.length - 1];
 		if (time >= last.time) {
 			l.a = last;
+			l.i = keys.length - 1;
 			return l;
 		}
 		var lo = 0, hi = keys.length - 1;
@@ -37,10 +41,15 @@ class Animations {
 		}
 		l.a = keys[lo];
 		l.b = keys[hi];
+		l.i = lo;
 		var span = l.b.time - l.a.time;
 		var f = (time - l.a.time) / MathUtil.orOne(span);
 		l.t = l.a.curve.apply(f);
 		return l;
+	}
+
+	static function attachmentName(v:Dynamic):String {
+		return v == null ? null : JsNum.str(v);
 	}
 
 	static inline function num(v:Dynamic):Float {
@@ -87,7 +96,73 @@ class Animations {
 
 	/** Pose the skeleton with an animation at local time `time`, mixed over the current pose by `alpha`. */
 	public static function apply(sk:Skeleton, anim:AnimationData, time:Float, alpha:Float, ?mixOut:MixOut):Void {
-		applyTimelines(sk, anim, anim.timelines, time, alpha, mixOut);
+		applyTimelinesChain(sk, anim, anim.timelines, time, alpha, toChain(mixOut));
+	}
+
+	/** An animation's timelines split into its bone timelines and the others. */
+	public static function splitBoneTimelines(anim:AnimationData):{bones:Array<Timeline>, others:Array<Timeline>} {
+		return {bones: [for (tl in anim.timelines) if (tl.target == "bone") tl], others: [for (tl in anim.timelines) if (tl.target != "bone") tl]};
+	}
+
+	static final ADD_PROPS = ["x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"];
+
+	/**
+	 * Add a pose on top of the current one: `poseBones` poses the bones from the setup pose, and each bone's change from
+	 * the setup pose (x, y, rotation the short way, scale, shear) times `mix` is added to the pose that was there before.
+	 * Inherit modes aren't added: a bone keeps the mode underneath unless `keysInherit` has it and `mix` is at least 0.5.
+	 * Used by additive animation tracks and additive sliders.
+	 */
+	public static function applyAdditive(sk:Skeleton, mix:Float, poseBones:() -> Void, ?keysInherit:Map<String, Bool>):Void {
+		if (mix <= 0)
+			return;
+		var bones = sk.bones;
+		var before = [for (b in bones) [for (p in ADD_PROPS) b.get(p)]];
+		var inherits = [for (b in bones) b.inherit];
+		for (b in bones)
+			b.setToSetupPose();
+		poseBones();
+		for (i in 0...bones.length) {
+			var b = bones[i];
+			for (k in 0...ADD_PROPS.length) {
+				var p = ADD_PROPS[k];
+				var d = b.get(p) - b.data.get(p);
+				b.set(p, before[i][k] + (p == "rotation" ? MathUtil.wrapDeg(d) : d) * mix);
+			}
+			if (mix < 0.5 || keysInherit == null || !keysInherit.exists(b.data.id))
+				b.inherit = inherits[i];
+		}
+	}
+
+	/** Ids of the bones an animation keys the inherit mode of. */
+	public static function inheritKeyed(anim:AnimationData):Map<String, Bool> {
+		var ids = new Map<String, Bool>();
+		for (tl in anim.timelines)
+			if (tl.target == "bone" && tl.property == "inherit")
+				ids.set(tl.id, true);
+		return ids;
+	}
+
+	/** The same, for a member of a chain of cross-fades (see `MixChain`). */
+	public static function applyChain(sk:Skeleton, anim:AnimationData, time:Float, alpha:Float, chain:MixChain):Void {
+		applyTimelinesChain(sk, anim, anim.timelines, time, alpha, chain);
+	}
+
+	static function toChain(m:MixOut):MixChain {
+		return m == null ? null : new MixChain([new MixLink(m.into, 1 - m.alpha)], 1);
+	}
+
+	/** The lerp weight a chain member applies a blending timeline with (see `MixChain`). */
+	public static function chainAlpha(chain:MixChain, tl:Timeline):Float {
+		var remaining = 1.0;
+		var claimed = 0.0;
+		for (link in chain.newer) {
+			if (keyedBy(link.animations, tl))
+				claimed += remaining * link.weight;
+			remaining *= 1 - link.weight;
+		}
+		var share = remaining * chain.weight;
+		var free = 1 - claimed;
+		return free > 1e-9 ? Math.min(1, share / free) : 0;
 	}
 
 	/** True for timelines whose values blend (a mix fades them); false for the ones that switch at keys. */
@@ -112,14 +187,25 @@ class Animations {
 	}
 
 	public static function applyTimelines(sk:Skeleton, anim:AnimationData, timelines:Array<Timeline>, time:Float, full:Float, ?mixOut:MixOut):Void {
+		applyTimelinesChain(sk, anim, timelines, time, full, toChain(mixOut));
+	}
+
+	/** Apply `timelines` at weight `full`; with `chain` (may be null), as a member of a chain of cross-fades. */
+	public static function applyTimelinesChain(sk:Skeleton, anim:AnimationData, timelines:Array<Timeline>, time:Float, full:Float, chain:MixChain):Void {
 		if (full <= 0)
 			return;
-		if (full >= 0.5 || sk.animationTime == null)
+		// Switches (attachments, inherit modes, IK steps) follow the fade's own weight: they change at its halfway point.
+		var own = chain != null ? full * chain.weight : full;
+		// Sequences follow the dominant animation's time.
+		if (own >= 0.5 || sk.animationTime == null)
 			sk.animationTime = time;
+		// Draw order folders apply after the skeleton-wide draw order, which would otherwise replace them.
+		var folders:Array<Timeline> = null;
+		var folderOrders:Array<Array<String>> = null;
 		for (tl in timelines) {
 			if (tl.keys.length == 0)
 				continue;
-			var alpha = mixOut != null && blends(tl) && !keyedBy(mixOut.into, tl) ? mixOut.alpha : full;
+			var alpha = chain != null && blends(tl) ? full * chainAlpha(chain, tl) : own;
 			if (alpha <= 0)
 				continue;
 			switch (tl.target) {
@@ -149,8 +235,22 @@ class Animations {
 						else
 							slot.dark = alpha >= 1 ? v : MathUtil.lerpColor(slot.dark != null ? slot.dark : [0, 0, 0, 1], v, alpha);
 					} else if (alpha >= 0.5) {
-						var v:Dynamic = sampleStep(tl.keys, time);
-						slot.attachmentName = v == null ? null : JsNum.str(v);
+						// A key with `fade` fades from the attachment before it (the previous key's, or what the slot showed
+						// for the first key) over `fade` seconds from the key's time. Before a first key with a fade, the slot
+						// keeps what it shows.
+						var l = locate(tl.keys, time);
+						var a = l.a;
+						if (l.i == 0 && time < a.time && a.fade > 0)
+							continue;
+						var from = l.i > 0 ? attachmentName(tl.keys[l.i - 1].value) : slot.attachmentName;
+						slot.attachmentName = attachmentName(a.value);
+						if (a.fade > 0 && time >= a.time && time < a.time + a.fade && from != slot.attachmentName) {
+							slot.fadeFrom = from;
+							slot.fadeProgress = (time - a.time) / a.fade;
+						} else {
+							slot.fadeFrom = null;
+							slot.fadeProgress = 1;
+						}
 					}
 				case "ik" | "transform" | "path" | "physics":
 					var values = sk.constraintValues.get(tl.id);
@@ -200,11 +300,26 @@ class Animations {
 						continue;
 					if (alpha >= 0.5)
 						slot.sequenceFrames.set(tl.attachment, sampleNumber(tl.keys, time));
+				case "skin":
+					// Switches like attachments: the stronger side of a mix wins.
+					if (alpha >= 0.5) {
+						var v:Dynamic = sampleStep(tl.keys, time);
+						sk.applySkinKey(Std.isOfType(v, String) ? (v : String) : null);
+					}
 				case "drawOrder":
 					if (alpha < 0.5)
 						continue;
 					var ov:Dynamic = sampleStep(tl.keys, time);
 					var order:Array<String> = Std.isOfType(ov, Array) ? (ov : Array<String>) : [];
+					if (tl.slots != null) {
+						if (folders == null) {
+							folders = [];
+							folderOrders = [];
+						}
+						folders.push(tl);
+						folderOrders.push(order);
+						continue;
+					}
 					var listed:Array<Slot> = [];
 					for (id in order) {
 						var s = id == null ? null : sk.slotById(id);
@@ -226,6 +341,48 @@ class Animations {
 				default:
 			}
 		}
+		if (folders != null)
+			for (i in 0...folders.length)
+				applyFolderOrder(sk, folders[i].slots, folderOrders[i]);
+	}
+
+	/**
+	 * A draw order folder key (docs/runtime-spec.md §5.1): the folder's slots keep the places they hold in the draw order
+	 * now and are reordered among them by the skeleton-wide rule (unlisted slots keep their setup place within the
+	 * folder, the listed ones fill the rest in the key's order).
+	 */
+	public static function applyFolderOrder(sk:Skeleton, slots:Array<String>, order:Array<String>):Void {
+		var inFolder = new Map<String, Bool>();
+		for (id in slots)
+			if (id != null)
+				inFolder.set(id, true);
+		var places:Array<Int> = [];
+		for (i in 0...sk.drawOrder.length)
+			if (inFolder.exists(sk.drawOrder[i].data.id))
+				places.push(i);
+		if (places.length < 2)
+			return;
+		// The folder's slots in setup (document) order.
+		var members = [for (p in places) sk.drawOrder[p]];
+		haxe.ds.ArraySort.sort(members, (a, b) -> sk.slots.indexOf(a) - sk.slots.indexOf(b));
+		var listed:Array<Slot> = [];
+		for (id in order) {
+			var slot = id == null ? null : sk.slotById(id);
+			if (slot != null && inFolder.exists(id) && listed.indexOf(slot) < 0)
+				listed.push(slot);
+		}
+		var out:Array<Slot> = [for (m in members) listed.indexOf(m) >= 0 ? null : m];
+		var next = 0;
+		var i = 0;
+		while (i < out.length && next < listed.length) {
+			if (out[i] == null)
+				out[i] = listed[next++];
+			i++;
+		}
+		var drawOrder = sk.drawOrder.copy();
+		for (k in 0...places.length)
+			drawOrder[places[k]] = out[k];
+		sk.drawOrder = drawOrder;
 	}
 
 	/** Event keys crossed when total time moves from prev (exclusive) to next (inclusive). */

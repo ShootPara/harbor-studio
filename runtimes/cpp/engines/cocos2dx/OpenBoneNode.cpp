@@ -62,7 +62,10 @@ void OpenBoneNode::onExit() {
 OpenBoneNode::~OpenBoneNode() {
   stopAllAudio();
   for (auto& t : _textures) CC_SAFE_RELEASE(t.second);
-  for (auto& b : _batches) CC_SAFE_RELEASE(b->state);
+  for (auto& b : _batches) {
+    CC_SAFE_RELEASE(b->state);
+    CC_SAFE_RELEASE(b->darkState);
+  }
 }
 
 bool OpenBoneNode::play(const std::string& animation, bool loop, int track) {
@@ -150,6 +153,49 @@ std::vector<char32_t> codepoints(const std::string& s) {
   std::u32string u;
   if (StringUtils::UTF8ToUTF32(s, u)) out.assign(u.begin(), u.end());
   return out;
+}
+
+/** A program state with the V3F_C4B_T2F vertex layout (as Sprite sets it up): without a layout nothing is drawn. */
+backend::ProgramState* trianglesState(backend::Program* program) {
+  auto* state = new backend::ProgramState(program);
+  auto layout = state->getVertexLayout();
+  layout->setAttribute(backend::ATTRIBUTE_NAME_POSITION, state->getAttributeLocation(backend::Attribute::POSITION),
+                       backend::VertexFormat::FLOAT3, 0, false);
+  layout->setAttribute(backend::ATTRIBUTE_NAME_TEXCOORD, state->getAttributeLocation(backend::Attribute::TEXCOORD),
+                       backend::VertexFormat::FLOAT2, offsetof(V3F_C4B_T2F, texCoords), false);
+  layout->setAttribute(backend::ATTRIBUTE_NAME_COLOR, state->getAttributeLocation(backend::Attribute::COLOR),
+                       backend::VertexFormat::UBYTE4, offsetof(V3F_C4B_T2F, colors), true);
+  layout->setLayout(sizeof(V3F_C4B_T2F));
+  return state;
+}
+
+/**
+ * Two-colour tint, as the other renderers do: rgb = dark + (light - dark) * texture. u_dark.a is 1 for premultiplied
+ * textures (then the vertex colour is premultiplied too: rgb = dark * (t.a - t.rgb) * v.a + t.rgb * v.rgb), 0 for
+ * straight ones. Made once; Cocos2d-x draws custom programs without batching, so the per-item uniform holds.
+ */
+backend::Program* darkProgram() {
+  static backend::Program* program = nullptr;
+  if (!program) {
+    const char* frag = R"(
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 v_fragmentColor;
+varying vec2 v_texCoord;
+uniform sampler2D u_texture;
+uniform vec4 u_dark;
+void main() {
+  vec4 t = texture2D(u_texture, v_texCoord);
+  vec4 v = v_fragmentColor;
+  float pma = u_dark.a;
+  vec3 rgb = u_dark.rgb * (mix(1.0, t.a, pma) - t.rgb) * mix(1.0, v.a, pma) + t.rgb * v.rgb;
+  gl_FragColor = vec4(rgb, t.a * v.a);
+}
+)";
+    program = backend::Device::getInstance()->newProgram(positionTextureColor_vert, frag);
+  }
+  return program;
 }
 
 Color4B color4(const ob::RGBA& c, const ob::RGBA& tint) {
@@ -501,13 +547,16 @@ void OpenBoneNode::draw(Renderer* renderer, const Mat4& transform, uint32_t flag
   const ob::DrawList list = _instance->drawList();
   const Mat4& projection = Director::getInstance()->getMatrix(MATRIX_STACK_TYPE::MATRIX_STACK_PROJECTION);
   size_t used = 0;
-  for (const ob::DrawItem& it : list.items) {
-    if (it.text) continue;  // drawn by the Label children (syncText)
+  ob::DrawItem cut;
+  for (const ob::DrawItem& item : list.items) {
+    if (item.text) continue;  // drawn by the Label children (syncText)
+    // Clipping masks: the item's triangles are cut to the mask on the CPU (no stencil pass needed).
+    const bool clipped = item.clip >= 0 && item.clip < (int)list.clips.size();
+    if (clipped && !ob::clipDrawItem(item, list.clips[item.clip], cut)) continue;
+    const ob::DrawItem& it = clipped ? cut : item;
     if (_batches.size() <= used) {
       auto b = std::make_unique<Batch>();
-      auto* program = backend::Program::getBuiltinProgram(backend::ProgramType::POSITION_TEXTURE_COLOR);
-      b->state = new backend::ProgramState(program);
-      b->command.getPipelineDescriptor().programState = b->state;
+      b->state = trianglesState(backend::Program::getBuiltinProgram(backend::ProgramType::POSITION_TEXTURE_COLOR));
       _batches.push_back(std::move(b));
     }
     Batch& b = *_batches[used++];
@@ -521,9 +570,9 @@ void OpenBoneNode::draw(Renderer* renderer, const Mat4& transform, uint32_t flag
       v.vertices = Vec3(it.vertices[i * 2], it.vertices[i * 2 + 1], 0);
       v.texCoords = Tex2F(i * 2 + 1 < it.uvs.size() ? it.uvs[i * 2] : 0, i * 2 + 1 < it.uvs.size() ? it.uvs[i * 2 + 1] : 0);
       auto ch = [](double x) { return (uint8_t)(x <= 0 ? 0 : x >= 1 ? 255 : x * 255 + 0.5); };
-      const float* c = it.isParticles ? &it.colors[i * 4] : nullptr;
+      const float* c = i * 4 + 3 < it.colors.size() ? &it.colors[i * 4] : nullptr;  // particles, mesh vertex colours
       const double r = c ? c[0] : it.color[0], g = c ? c[1] : it.color[1], bl = c ? c[2] : it.color[2];
-      const double a = c ? c[3] : it.color[3] * _displayedOpacity / 255.0;
+      const double a = (c ? c[3] : it.color[3]) * (it.isParticles ? 1.0 : _displayedOpacity / 255.0);
       // Premultiplied textures (Cocos2d-x premultiplies PNGs as it loads them) take a premultiplied vertex colour.
       const double k = pma ? a : 1;
       v.colors = Color4B(ch(r * k), ch(g * k), ch(bl * k), ch(a));
@@ -535,11 +584,23 @@ void OpenBoneNode::draw(Renderer* renderer, const Mat4& transform, uint32_t flag
     if (it.blend == ob::BlendMode::Additive) blend = pma ? BlendFunc{backend::BlendFactor::ONE, backend::BlendFactor::ONE} : BlendFunc::ADDITIVE;
     else if (it.blend == ob::BlendMode::Screen) blend = pma ? BlendFunc{backend::BlendFactor::ONE, backend::BlendFactor::ONE_MINUS_SRC_COLOR} : BlendFunc::ADDITIVE;
     else if (it.blend == ob::BlendMode::Multiply) blend = {backend::BlendFactor::DST_COLOR, backend::BlendFactor::ONE_MINUS_SRC_ALPHA};
-    b.state->setUniform(b.state->getUniformLocation("u_MVPMatrix"), projection.m, sizeof(projection.m));
+    // A dark colour (two-colour tint) needs its own program; black is the plain tint.
+    const bool dark = it.dark && ((*it.dark)[0] > 0 || (*it.dark)[1] > 0 || (*it.dark)[2] > 0);
+    if (dark && !b.darkState) b.darkState = trianglesState(darkProgram());
+    backend::ProgramState* state = dark ? b.darkState : b.state;
+    b.command.getPipelineDescriptor().programState = state;
+    state->setUniform(state->getUniformLocation("u_MVPMatrix"), projection.m, sizeof(projection.m));
     // Cocos2d-x 4's renderer binds textures from the program state (TrianglesCommand only keeps it for batching).
-    b.state->setTexture(b.state->getUniformLocation("u_texture"), 0, tex->getBackendTexture());
+    state->setTexture(state->getUniformLocation("u_texture"), 0, tex->getBackendTexture());
+    if (dark) {
+      const float d[4] = {(float)(*it.dark)[0], (float)(*it.dark)[1], (float)(*it.dark)[2], pma ? 1.f : 0.f};
+      state->setUniform(state->getUniformLocation("u_dark"), d, sizeof(d));
+    }
     TrianglesCommand::Triangles tris{b.verts.data(), b.indices.data(), (unsigned)b.verts.size(), (unsigned)b.indices.size()};
     b.command.init(_globalZOrder, tex, blend, tris, transform, flags);
+    // Custom programs are never batched (the uniform differs per item); the stock program batches as usual.
+    if (dark) b.command.setSkipBatching(true);
+    else b.command.updateMaterialID();
     renderer->addCommand(&b.command);
   }
 }

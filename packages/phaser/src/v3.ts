@@ -193,7 +193,7 @@ export function renderWebGL3(
         for (const i of clip.indices) vert(p[i * 2], p[i * 2 + 1], 1, 1, unit, 1, 1, 1, 1);
         pipeline.flush();
         gl.colorMask(true, true, true, true);
-        gl.stencilFunc(gl.EQUAL, 1, 0xff);
+        gl.stencilFunc(gl.EQUAL, clip.inverse ? 0 : 1, 0xff);
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
       } else gl.disable(gl.STENCIL_TEST);
     }

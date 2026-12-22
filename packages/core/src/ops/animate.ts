@@ -1,18 +1,16 @@
+import { pruneNested } from "../nested.ts";
 import { z } from "zod";
-import { animationDuration, descendantIds, get, getAttachment, newId } from "../document.ts";
+import { animationDuration, descendantIds, find, get, getAttachment, newId } from "../document.ts";
 import { cropKeys, keyKind, sampleKeys, wrapShiftKeys } from "../keys.ts";
 import type { AnimationData, Curve, Key, OpenBoneDocument, Timeline } from "../types.ts";
 import { BONE_PROPERTIES, CONSTRAINT_PROPERTIES, INHERIT_MODES, PARTICLE_PROPERTIES } from "../types.ts";
-import { EASINGS, curve as curveSchema, defineOp, hex, optId, ref, unchanged } from "./registry.ts";
+import { EASINGS, curve as curveSchema, defineOp, hex, namedCurve, optId, ref, unchanged } from "./registry.ts";
 
-const curveIn = z
-  .union([curveSchema, z.enum(["easeIn", "easeOut", "easeInOut", "backOut"])])
-  .default("linear")
-  .transform((c): Curve => (typeof c === "string" && c in EASINGS ? EASINGS[c] : (c as Curve)));
+const curveIn = namedCurve.default("linear");
 
 const target = z
-  .enum(["bone", "slot", "ik", "transform", "path", "physics", "particles", "deform", "sequence", "drawOrder"])
-  .describe("What is animated: bone property, slot color/attachment, constraint (ik/transform/path/physics) values, particle emitter (id = slot; emitting true/false, rate), mesh/path deform, sequence frame, draw order");
+  .enum(["bone", "slot", "ik", "transform", "path", "physics", "particles", "deform", "sequence", "drawOrder", "skin"])
+  .describe("What is animated: bone property, slot color/attachment, constraint (ik/transform/path/physics) values, particle emitter (id = slot; emitting true/false, rate), mesh/path deform, sequence frame, draw order, skin (value = skin id/name, or null for the game's skin)");
 
 const keyValue = z.union([z.boolean(), z.number(), z.string(), z.null(), z.array(z.number()), z.array(z.string())]);
 
@@ -27,16 +25,18 @@ const PROPS: Record<string, string[]> = {
   deform: ["offsets"],
   sequence: ["frame"],
   drawOrder: ["order"],
+  skin: ["skin"],
 };
 
 function resolveTimeline(
   doc: OpenBoneDocument,
   anim: AnimationData,
-  a: { target: string; id?: string; property?: string; attachment?: string },
+  a: { target: string; id?: string; property?: string; attachment?: string; slots?: string[] },
   create: boolean,
 ): Timeline | undefined {
   let id = "skeleton";
   let attachment: string | undefined;
+  let folderSlots: string[] | undefined;
   const property = a.property ?? PROPS[a.target][0];
   if (!PROPS[a.target].includes(property))
     throw new Error(`Property "${property}" invalid for ${a.target}. Use one of: ${PROPS[a.target].join(", ")}`);
@@ -63,6 +63,19 @@ function resolveTimeline(
       if (!att || (att.type !== "mesh" && att.type !== "path" && att.type !== "boundingBox")) throw new Error("Deform keys need a mesh, path or bounding-box attachment");
       break;
     }
+    case "drawOrder":
+      // A draw order folder: a name, and its slots (given, or the slots in that editor folder and below).
+      if (a.id !== undefined && a.id !== "skeleton") {
+        id = a.id;
+        const existing = anim.timelines.find((t) => t.target === "drawOrder" && t.id === id);
+        if (existing && !a.slots) break;
+        folderSlots = a.slots
+          ? a.slots.map((r) => get.slot(doc, r).id)
+          : doc.skeleton.slots.filter((s) => s.folder === id || s.folder?.startsWith(`${id}/`)).map((s) => s.id);
+        folderSlots = [...new Set(folderSlots)];
+        if (folderSlots.length < 2) throw new Error(`Draw order folder "${id}" needs at least 2 slots (give slots, or put slots in that folder)`);
+      }
+      break;
     case "sequence": {
       const slot = get.slot(doc, need(a.id, "id (slot)"));
       id = slot.id;
@@ -81,9 +94,9 @@ function resolveTimeline(
       ((t.target !== "deform" && t.target !== "sequence") || t.attachment === attachment),
   );
   if (!tl && create) {
-    tl = { target: a.target, id, property, keys: [], ...(attachment ? { attachment } : {}) } as Timeline;
+    tl = { target: a.target, id, property, keys: [], ...(attachment ? { attachment } : {}), ...(folderSlots ? { slots: folderSlots } : {}) } as Timeline;
     anim.timelines.push(tl);
-  }
+  } else if (tl && folderSlots && tl.target === "drawOrder" && "slots" in tl) tl.slots = folderSlots;
   return tl;
 }
 
@@ -104,10 +117,41 @@ function checkValue(tl: Timeline, value: unknown) {
       ? typeof value === "number"
       : tl.target === "slot" && (tl.property === "color" || tl.property === "dark")
         ? typeof value === "string" && hex.safeParse(value).success
-        : tl.target === "slot"
+        : tl.target === "slot" || tl.target === "skin"
           ? typeof value === "string" || value === null
           : Array.isArray(value);
   if (!ok) throw new Error(`Invalid value ${JSON.stringify(value)} for ${tl.target}.${tl.property}`);
+}
+
+/** The stored value of a key given by name: draw orders and skins are stored as ids. */
+function keyValueFor(doc: OpenBoneDocument, tl: Timeline, value: unknown): unknown {
+  if (tl.target === "drawOrder") {
+    const ids = (value as string[]).map((r) => get.slot(doc, r).id);
+    if ("slots" in tl) {
+      const outside = ids.filter((id) => !tl.slots.includes(id));
+      if (outside.length) throw new Error(`Draw order folder "${tl.id}" keys can only order its own slots (${outside.map((id) => get.slot(doc, id).name).join(", ")} are not in it)`);
+    }
+    return ids;
+  }
+  if (tl.target === "skin" && typeof value === "string") {
+    const set = doc.skeleton.skinSets?.find((s) => s.id === value || s.name === value);
+    return set && !find.skin(doc, value) ? set.id : get.skin(doc, value).id;
+  }
+  return value;
+}
+
+const fadeIn = z
+  .number()
+  .min(0)
+  .optional()
+  .describe("Attachment keys only: seconds the previous attachment takes to fade into this one (default 0: a hard switch)");
+
+/** A key from op arguments, with `fade` kept only where it means something. */
+function keyFrom(doc: OpenBoneDocument, tl: Timeline, k: { time: number; value: unknown; curve: Curve; fade?: number }, time = k.time): Key<unknown> {
+  if (k.fade !== undefined && !(tl.target === "slot" && tl.property === "attachment")) throw new Error("fade is only for slot attachment keys");
+  // Inherit keys switch at the key: always stepped.
+  const curve = tl.target === "bone" && tl.property === "inherit" ? "stepped" : k.curve;
+  return { time, value: keyValueFor(doc, tl, k.value), curve, ...(k.fade ? { fade: k.fade } : {}) };
 }
 
 function upsertKey(tl: Timeline, key: Key<unknown>) {
@@ -173,6 +217,7 @@ defineOp({
   apply(doc, a) {
     const anim = get.animation(doc, a.animation);
     doc.animations = doc.animations.filter((x) => x !== anim);
+    pruneNested(doc);
     if (doc.skeleton.sliders) {
       doc.skeleton.sliders = doc.skeleton.sliders.filter((s) => s.animation !== anim.id);
       if (!doc.skeleton.sliders.length) delete doc.skeleton.sliders;
@@ -191,11 +236,12 @@ defineOp({
   name: "setKeys",
   group: "animation",
   description:
-    "Set one or more keyframes on a timeline (absolute values). Keys are merged into the timeline (same time = replaced); pass replace:true to make the timeline exactly these keys. Examples: bone rotation {target:'bone', id:'arm', property:'rotation', keys:[{time:0,value:0},{time:0.5,value:45,curve:'easeInOut'}]}; path constraint {target:'path', id:'tail-path', property:'position', keys:[...]}; slot color value '#ff0000'; particle emitter {target:'particles', id:'exhaust', property:'emitting', keys:[{time:0,value:true},{time:1,value:false}]} or property 'rate' (numbers); slot attachment value 'eyes-closed' or null; deform value = flat offsets per vertex; sequence {target:'sequence', id:slot, attachment, property:'frame'} value = frame counter (use curve 'stepped' or linear to count through frames); drawOrder value = slot ids/names back-to-front; bone inherit mode {target:'bone', id:'cape', property:'inherit', keys:[{time:0,value:'normal'},{time:1,value:'noRotation'}]} (stepped).",
+    "Set one or more keyframes on a timeline (absolute values). Keys are merged into the timeline (same time = replaced); pass replace:true to make the timeline exactly these keys. Examples: bone rotation {target:'bone', id:'arm', property:'rotation', keys:[{time:0,value:0},{time:0.5,value:45,curve:'easeInOut'}]}; path constraint {target:'path', id:'tail-path', property:'position', keys:[...]}; slot color value '#ff0000'; particle emitter {target:'particles', id:'exhaust', property:'emitting', keys:[{time:0,value:true},{time:1,value:false}]} or property 'rate' (numbers); slot attachment value 'eyes-closed' or null, with fade:0.2 to fade from the previous attachment over 0.2 s; skin {target:'skin', keys:[{time:1, value:'armored'}]} (switches skins, null = back to the game's skin); deform value = flat offsets per vertex; sequence {target:'sequence', id:slot, attachment, property:'frame'} value = frame counter (use curve 'stepped' or linear to count through frames); drawOrder value = slot ids/names back-to-front; a draw order folder {target:'drawOrder', id:'arms', slots:['arm-back','body','arm-front'], keys:[{time:0,value:['arm-back','body','arm-front']},{time:0.5,value:['body','arm-back','arm-front']}]} reorders only those slots among the places they hold, separately from the skeleton-wide order (slots defaults to the slots in that editor folder); bone inherit mode {target:'bone', id:'cape', property:'inherit', keys:[{time:0,value:'normal'},{time:1,value:'noRotation'}]} (stepped).",
   schema: z.object({
     animation: ref("Animation"),
     target,
-    id: z.string().optional().describe("Bone/slot/constraint id or name (not needed for drawOrder)"),
+    id: z.string().optional().describe("Bone/slot/constraint id or name (drawOrder: omit for the whole skeleton, or a folder name)"),
+    slots: z.array(z.string()).optional().describe("drawOrder folder: its slots (default: the slots in the editor folder `id` and below)"),
     property: z
       .string()
       .optional()
@@ -205,7 +251,7 @@ defineOp({
           .join("; ")}`,
       ),
     attachment: z.string().optional().describe("Mesh/path attachment name (deform) or sequence attachment name (sequence)"),
-    keys: z.array(z.object({ time: z.number().min(0), value: keyValue, curve: curveIn })).min(1),
+    keys: z.array(z.object({ time: z.number().min(0), value: keyValue, curve: curveIn, fade: fadeIn })).min(1),
     replace: z
       .boolean()
       .default(false)
@@ -215,12 +261,7 @@ defineOp({
     const anim = get.animation(doc, a.animation);
     const tl = resolveTimeline(doc, anim, a, true)!;
     if (a.replace) (tl as { keys: Key<unknown>[] }).keys = [];
-    for (const k of a.keys) {
-      let value = k.value;
-      if (tl.target === "drawOrder") value = (value as string[]).map((r) => get.slot(doc, r).id);
-      // Inherit keys switch at the key: always stepped.
-      upsertKey(tl, { time: k.time, value, curve: tl.target === "bone" && tl.property === "inherit" ? "stepped" : k.curve });
-    }
+    for (const k of a.keys) upsertKey(tl, keyFrom(doc, tl, k));
     return { timeline: `${tl.target}:${tl.id}:${tl.property}`, keys: tl.keys.length };
   },
 });
@@ -313,11 +354,19 @@ defineOp({
     for (const t of ["deform", "sequence", "particles"]) ids[t] = ids.slot;
     const events = new Set(doc.events.map((e) => e.id));
     const sounds = new Set(doc.audio?.sounds.map((x) => x.id) ?? []);
+    const skins = new Set([...sk.skins.map((s) => s.id), ...(sk.skinSets ?? []).map((s) => s.id)]);
     const anims = a.animation ? [get.animation(doc, a.animation)] : doc.animations;
     let removed = 0;
     for (const anim of anims) {
       const before = anim.timelines.length + anim.events.length + (anim.audio?.length ?? 0);
       anim.timelines = anim.timelines.filter((t) => !ids[t.target] || ids[t.target].has(t.id));
+      for (const t of anim.timelines)
+        if (t.target === "skin") {
+          const n = t.keys.length;
+          t.keys = t.keys.filter((k) => k.value === null || skins.has(k.value));
+          removed += n - t.keys.length;
+        }
+      anim.timelines = anim.timelines.filter((t) => t.keys.length);
       anim.events = anim.events.filter((e) => events.has(e.event));
       if (anim.audio) anim.audio = anim.audio.filter((k) => sounds.has(k.sound));
       removed += before - (anim.timelines.length + anim.events.length + (anim.audio?.length ?? 0));
@@ -463,9 +512,11 @@ defineOp({
           id: z.string().optional(),
           property: z.string().optional(),
           attachment: z.string().optional(),
+          slots: z.array(z.string()).optional(),
           time: z.number().min(0),
           value: keyValue,
           curve: curveIn,
+          fade: fadeIn,
         }),
       )
       .default([]),
@@ -476,9 +527,7 @@ defineOp({
     const at = (t: number) => Math.round((a.at + t) * 1e6) / 1e6;
     for (const k of a.keys) {
       const tl = resolveTimeline(doc, anim, k, true)!;
-      let value = k.value;
-      if (tl.target === "drawOrder") value = (value as string[]).map((r) => get.slot(doc, r).id);
-      upsertKey(tl, { time: at(k.time), value, curve: k.curve });
+      upsertKey(tl, keyFrom(doc, tl, k, at(k.time)));
     }
     for (const e of a.events) {
       const ev = get.event(doc, e.event);

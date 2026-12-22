@@ -1,7 +1,7 @@
 # OpenBone for Flutter and Dart
 
 `openbone` is a Flutter FFI plugin that plays OpenBone documents (`.obone` JSON and `.obonb` binary): skeletal
-animation, meshes, constraints, physics, particles, text, and Rive-style state machines with inputs, pointer listeners,
+animation, meshes, constraints, physics, particles, text, and interactive state machines with inputs, pointer listeners,
 events, audio commands and scripts. It is a thin `dart:ffi` wrapper over the native C++ runtime
 ([`runtimes/cpp`](https://github.com/UXCentury/open-bone/tree/main/runtimes/cpp), C API [`openbone.h`](https://github.com/UXCentury/open-bone/blob/main/runtimes/cpp/include/openbone.h)), so it poses and reacts exactly like the
 other runtimes: `flutter test` runs all 102 cases of the [conformance suite](https://github.com/UXCentury/open-bone/blob/main/conformance/README.md) through the
@@ -55,6 +55,7 @@ controller.setNumber('speed', 0.8);
 controller.setBool('armed', true);
 controller.fire('jump');
 controller.play('wave', loop: false, track: 1);
+controller.play('breathe', track: 2, additive: true, alpha: 0.6); // adds its pose on top of the tracks below
 controller.events.listen((e) => print('${e.name} ${e.stringValue}'));
 controller.audioCommands.listen((c) => print('${c.type} ${c.sound}')); // the commands the widget plays (or your own engine)
 controller.stateChanges.listen((s) => print('${s.layer}: ${s.from} -> ${s.to}'));
@@ -88,14 +89,23 @@ doc.dispose();
 ```
 
 `OpenBoneDocument` exposes size and origin, animations (name, duration), skins, state machines and their inputs, and
-the textures a renderer needs. `OpenBoneInstance` adds `setSkin`, `setTransform`, `play` / `queue` / `clearTracks`,
+the textures a renderer needs. `OpenBoneInstance` adds `setSkin` (a skin, or a skin set from `doc.skinSets`: its skins shown together, a later
+skin's attachment winning), `setTransform`, `play` (with an optional fade length
+`mix`) / `queue` / `clearTracks`, additive tracks (`setTrackAdditive(track, true)` right after `play`: the track adds
+its bones' change from the setup pose on top of the tracks below; `setTrackAlpha` weights it; runtime spec §6),
 `setBool` / `setNumber` / `setString` / `setInput` / `fire` / `getInput`, `activeStates`, `setText`, `bones`, `slots`,
 `findBone`, `findSlot`, `drawList()`, `bounds` and `boundingBoxes()`. Failures throw `OpenBoneException` with the
 runtime's message.
 
-`inst.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (like Spine's SkeletonBounds;
-docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world `vertices` as a
-`Float32List`, own min/max) for every slot in draw order whose bone is active and whose current attachment is a bounding
+Playback state (docs/runtime-spec.md §13): `inst.saveState()` returns JSON (animation tracks or state machine,
+physics, particles, skin, placement; the same format in every OpenBone runtime), `restoreState(json)` puts it back and
+`clone()` copies an instance at the same point. Atlas per skin: `OpenBoneTexture.skin` and
+`doc.atlasPagesForSkins(['red'])` (the shared pages plus those skins' pages). Nested skeletons (spec §7.6):
+`inst.setNestedAnimation('flag', 'wave', restart: true)` (null holds the setup pose), `nestedTime` / `setNestedTime`.
+Version 2 documents load; one that requires a feature the runtime lacks throws `OpenBoneException` naming it.
+
+`inst.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (see docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world `vertices` as a
+`Float32List`, own min/max, and `circle` (centre and radius) for a bounding circle, which has no vertices) for every slot in draw order whose bone is active and whose current attachment is a bounding
 box, and `aabb` (null with no box). Queries in skeleton space: `aabbContainsPoint`, `aabbIntersects`, `containsPoint` /
 `containsPointAll`, `intersectsSegment` / `intersectsSegmentAll`, and `intersectsBounds(other)` → `(mine, theirs)?`
 between two snapshots (for example two characters). Call `update(inst)` or take a new snapshot after the pose changes;
@@ -109,7 +119,7 @@ hits.dispose();
 ```
 
 Path constraints with `constantSpeed: false` in the document place bones at the raw bezier parameter inside each
-segment instead of by arc length (Spine's "constant speed" off); unset or true keeps arc-length placement.
+segment instead of by arc length; unset or true keeps arc-length placement.
 
 ### Memory and threads
 
@@ -130,7 +140,8 @@ on any canvas):
 - blend modes: normal → `srcOver`, additive → `plus`, multiply → `multiply`, screen → `screen`;
 - two-colour tint (`dark`): a second pass adds `dark × (1 − texture.rgb)` (a colour-matrix filter, `plus`), which
   gives `dark + (color − dark) × texture` for normal-blend items;
-- clipping: `canvas.clipPath` with the mask polygon around the items inside it;
+- clipping: `canvas.clipPath` with the mask polygon around the items inside it (inverse masks: an even-odd path
+  with the polygon cut out of the visible area, so the items show only outside it);
 - premultiplied atlas pages are un-premultiplied once when loaded (the image decoder assumes straight alpha);
 - shapes: filled triangles plus an optional stroke; text: `TextPainter` placed with the item's box matrix. Fonts the
   document ships (`OpenBoneDocument.fonts`) are loaded with `FontLoader` (`OpenBoneFonts.load`, done by the widget;

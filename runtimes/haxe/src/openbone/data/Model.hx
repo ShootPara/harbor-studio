@@ -10,6 +10,10 @@ class Model {}
 class OpenBoneDocument {
 	public var format = "openbone";
 	public var version = 1;
+
+	/** Features the file needs (`requires`, version 2), as read; every one is in `DocumentLoader.KNOWN_FEATURES`. */
+	public var requires:Array<String> = [];
+
 	public var name = "";
 	public var width = 0.0;
 	public var height = 0.0;
@@ -129,6 +133,93 @@ class OpenBoneDocument {
 		return null;
 	}
 
+	/**
+	 * The atlas pages a game needs to show these skins (ids or names; null and unknown ones add nothing): every shared
+	 * page plus the pages of the given skins, in file order. Without per-skin pages, that is every page.
+	 */
+	public function atlasPagesForSkins(skins:Array<String>):Array<AtlasPage> {
+		var want = new Map<String, Bool>();
+		if (skins != null)
+			for (ref in skins) {
+				if (ref == null)
+					continue;
+				for (k in skeleton.skins)
+					if (k.id == ref || k.name == ref) {
+						want.set(k.id, true);
+						break;
+					}
+			}
+		return atlas == null ? [] : [for (p in atlas.pages) if (p.skin == null || want.exists(p.skin)) p];
+	}
+
+	/** A skin by id or name, else a skin set (as one combined skin, see `skinSetSkin`) by id or name; null if neither. */
+	public function findSkin(ref:String):SkinData {
+		if (ref == null || ref.length == 0)
+			return null;
+		for (k in skeleton.skins)
+			if (k.id == ref || k.name == ref)
+				return k;
+		for (set in skeleton.skinSets)
+			if (set.id == ref || set.name == ref)
+				return skinSetSkin(set);
+		return null;
+	}
+
+	/**
+	 * A skin set as one skin: the attachments of its skins in order (a later skin wins on the same slot and name), the
+	 * union of their skin bones and skin constraints, and the set's id and name. Unknown skin ids are skipped. Cached
+	 * while the set's skins are the same.
+	 */
+	public function skinSetSkin(set:SkinSetData):SkinData {
+		var skins:Array<SkinData> = [];
+		for (id in set.skins)
+			for (k in skeleton.skins)
+				if (k.id == id) {
+					skins.push(k);
+					break;
+				}
+		var from = set.combinedFrom;
+		if (from != null && from.length == skins.length) {
+			var same = true;
+			for (i in 0...skins.length)
+				if (from[i] != skins[i])
+					same = false;
+			if (same)
+				return set.combined;
+		}
+		var skin = new SkinData();
+		skin.id = set.id;
+		skin.name = set.name;
+		var bones:Array<String> = [], constraints:Array<String> = [];
+		for (m in skins) {
+			for (slot in m.attachments.keys) {
+				var out = skin.attachments.get(slot);
+				if (out == null) {
+					out = new OrderedMap<Attachment>();
+					skin.attachments.set(slot, out);
+				}
+				var atts = m.attachments.get(slot);
+				for (name in atts.keys)
+					out.set(name, atts.get(name));
+			}
+			if (m.bones != null)
+				for (b in m.bones)
+					if (bones.indexOf(b) < 0)
+						bones.push(b);
+			if (m.constraints != null)
+				for (c in m.constraints)
+					if (constraints.indexOf(c) < 0)
+						constraints.push(c);
+		}
+		if (bones.length > 0)
+			skin.bones = bones;
+		if (constraints.length > 0)
+			skin.constraints = constraints;
+		set.combined = skin;
+		set.combinedFrom = skins;
+		return skin;
+	}
+
 	/** The default skin (the first one, whatever its name). */
 	public function defaultSkin():SkinData {
 		return skeleton.skins.length == 0 ? null : skeleton.skins[0];
@@ -220,6 +311,9 @@ class AtlasData {
 	public var stripWhitespace = false;
 	public var polygons = false;
 
+	/** Packed per skin: images only one skin uses are on pages marked with that skin (informational). */
+	public var perSkin = false;
+
 	/** Sampling the atlas asks for its pages; null = not set. Filters: nearest | linear | mipmap…; wraps: clamp | repeat | mirroredRepeat. */
 	public var filterMin:String;
 
@@ -277,6 +371,9 @@ class AtlasPage {
 	public var width = 0.0;
 	public var height = 0.0;
 
+	/** Atlas per skin: the skin id whose own images this page holds (a game that never shows it needn't load it); null = shared. */
+	public var skin:String;
+
 	public function new() {}
 }
 
@@ -330,10 +427,31 @@ enum abstract Inherit(Int) {
 	}
 }
 
+/** Skins shown together as one (runtime spec §8.1 "Skin sets"): a later skin's attachment wins on the same slot and name. */
+class SkinSetData {
+	public var id:String;
+	public var name:String;
+
+	/** Skin ids, in order. */
+	public var skins:Array<String> = [];
+
+	/** The combined skin `OpenBoneDocument.skinSetSkin` made, and the skins it was made from. */
+	@:allow(openbone.data.OpenBoneDocument)
+	var combined:SkinData;
+
+	@:allow(openbone.data.OpenBoneDocument)
+	var combinedFrom:Array<SkinData>;
+
+	public function new() {}
+}
+
 class SkeletonData {
 	public final bones:Array<BoneData> = [];
 	public final slots:Array<SlotData> = [];
 	public final skins:Array<SkinData> = [];
+
+	/** Skin sets: `setSkin` and skin keys take one like a skin (see `OpenBoneDocument.findSkin`). */
+	public final skinSets:Array<SkinSetData> = [];
 	public final ik:Array<IkConstraintData> = [];
 	public final transform:Array<TransformConstraintData> = [];
 	public final path:Array<PathConstraintData> = [];
@@ -342,6 +460,40 @@ class SkeletonData {
 
 	/** Units per 100 at which physics gravity/wind and IK softness are authored; null = 100. */
 	public var referenceScale:Null<Float>;
+
+	/** Nested skeletons (`skeleton.nested`): whole skeletons merged in and shown in a host slot. */
+	public final nested:Array<NestedSkeletonData> = [];
+
+	public function new() {}
+}
+
+/**
+ * A nested skeleton: a whole skeleton put in a slot (docs/format.md "Nested skeletons"). Its bones, slots, constraints
+ * and animations are ordinary parts of the document; this record lists them and says what plays on them.
+ */
+class NestedSkeletonData {
+	public var id:String;
+	public var name:String;
+
+	/** Host slot: the nested skeleton is shown while it has an attachment. */
+	public var slot:String;
+
+	/** The nested root bone. */
+	public var root:String;
+
+	public var bones:Array<String> = [];
+	public var slots:Array<String> = [];
+	public var constraints:Array<String> = [];
+	public var animations:Array<String> = [];
+
+	/** The animation it plays (one of `animations`), or null to hold its setup pose. */
+	public var animation:String;
+
+	public var loop = true;
+	public var speed = 1.0;
+
+	/** Clock start, seconds. */
+	public var offset = 0.0;
 
 	public function new() {}
 }
@@ -510,11 +662,35 @@ class MeshAttachment extends Attachment {
 
 	public var hull = 0;
 
+	/**
+	 * Vertex colours (hex, one per vertex), multiplied with the image, `color` and the slot tint; null when unset.
+	 * Ignored unless there is exactly one per vertex.
+	 */
+	public var colors:Array<String>;
+
 	/** Linked mesh info, or null. */
 	public var linked:LinkedMesh;
 
+	var parsedFrom:Array<String>;
+	var parsed:Array<Float>;
+
 	public function new() {
 		super("mesh");
+	}
+
+	/** `colors` parsed to RGBA (4 per vertex, float32 like the reference), cached per array; null when unset. */
+	public function parsedColors():Array<Float> {
+		if (colors == null)
+			return null;
+		if (parsedFrom != colors) {
+			var p:Array<Float> = [];
+			for (h in colors)
+				for (c in openbone.MathUtil.parseHex(h != null ? h : "#ffffff"))
+					p.push(openbone.JsNum.f32(c));
+			parsed = p;
+			parsedFrom = colors;
+		}
+		return parsed;
 	}
 }
 
@@ -538,8 +714,20 @@ class ShapeAttachment extends Attachment {
 	}
 }
 
+/** A bounding circle: centre and radius in slot-bone space. */
+class BoundingCircleData {
+	public var x = 0.0;
+	public var y = 0.0;
+	public var radius = 0.0;
+
+	public function new() {}
+}
+
 class BoundingBoxAttachment extends Attachment {
 	public var vertices:Array<Float> = [];
+
+	/** A bounding circle instead of the polygon (then `vertices` and `weights` are ignored), or null. */
+	public var circle:BoundingCircleData;
 
 	/** Optional per-vertex bone influences (mesh layout), so the box bends with several bones. */
 	public var weights:Array<Array<VertexWeight>>;
@@ -564,6 +752,9 @@ class ClippingAttachment extends Attachment {
 
 	/** Slot id the mask ends at (inclusive), or null for never. */
 	public var end:String;
+
+	/** Draw the clipped slots only outside the outline instead of inside it. */
+	public var inverse:Bool = false;
 
 	public function new() {
 		super("clipping");
@@ -923,10 +1114,13 @@ class Key {
 	public var value:Dynamic;
 	public var curve = Curve.LINEAR;
 
+	/** Attachment keys: seconds over which the attachment shown before the key fades into this one (0 = none). */
+	public var fade = 0.0;
+
 	public function new() {}
 }
 
-/** Keys for one property of one target ("bone", "slot", "ik", "transform", "path", "physics", "sequence", "particles", "deform", "drawOrder"). */
+/** Keys for one property of one target ("bone", "slot", "ik", "transform", "path", "physics", "sequence", "particles", "deform", "drawOrder", "skin"). */
 class Timeline {
 	public var target:String;
 	public var id:String;
@@ -934,6 +1128,9 @@ class Timeline {
 
 	/** Attachment name for deform and sequence timelines. */
 	public var attachment:String;
+
+	/** A draw order folder's slots (a `drawOrder` timeline with `slots`), else null. */
+	public var slots:Array<String>;
 
 	public var keys:Array<Key> = [];
 
@@ -1185,6 +1382,9 @@ class SmTransition {
 	public var to:String;
 	public final conditions:Array<SmCondition> = [];
 	public var duration = 0.0;
+
+	/** How the cross-fade's weight eases over `duration`, like a key curve (stepped holds the old state, then switches). */
+	public var curve = Curve.LINEAR;
 
 	/** Null when absent. */
 	public var exitTime:Null<Float>;

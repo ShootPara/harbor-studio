@@ -42,6 +42,17 @@ class OpenBoneSprite : public Node2D {
   String get_state_machine() const { return state_machine; }
   void set_skin(const String& name);
   String get_skin() const { return skin; }
+  // Root motion: move this node by the translation the animations key on a bone, and hold that bone in place.
+  void set_root_motion(bool v);
+  bool get_root_motion() const { return root_motion; }
+  void set_root_motion_bone(const String& v);
+  String get_root_motion_bone() const { return root_motion_bone; }
+  void set_root_motion_x(bool v);
+  bool get_root_motion_x() const { return root_motion_x; }
+  void set_root_motion_y(bool v);
+  bool get_root_motion_y() const { return root_motion_y; }
+  void set_root_motion_moves_node(bool v) { root_motion_moves_node = v; }
+  bool get_root_motion_moves_node() const { return root_motion_moves_node; }
   void set_looping(bool v) { looping = v; }
   bool get_looping() const { return looping; }
   void set_playing(bool v) { playing = v; }
@@ -64,6 +75,10 @@ class OpenBoneSprite : public Node2D {
   bool is_loaded() const { return instance != nullptr; }
   bool play(const String& name, bool loop = true, int track = 0);
   bool queue(const String& name, bool loop = true, int track = 0, double delay = 0);
+  /** Make what plays on `track` additive (adds its pose on top of the tracks below; spec §6) or not. */
+  bool set_track_additive(int track, bool additive);
+  /** Weight (alpha, 0..1) of what plays on `track`. */
+  bool set_track_alpha(int track, double alpha);
   bool use_state_machine(const String& name);
   bool set_input(const String& name, const Variant& value);
   bool fire(const String& name);
@@ -88,6 +103,10 @@ class OpenBoneSprite : public Node2D {
 
  private:
   String document_path, animation, state_machine, skin;
+  bool root_motion = false, root_motion_x = true, root_motion_y = false, root_motion_moves_node = true;
+  String root_motion_bone;
+  void set_up_root_motion();
+  void apply_root_motion();
   bool looping = true, playing = true, scripts_enabled = true, handle_input = true, audio_enabled = true;
   String audio_bus = "Master";
   std::unordered_map<std::string, Ref<AudioStream>> streams;           // by audio asset id

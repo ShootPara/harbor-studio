@@ -5,8 +5,8 @@ The OpenBone document model: types, the `.obone` and `.obonb` file formats, edit
 [![npm](https://img.shields.io/npm/v/@openbone/core)](https://www.npmjs.com/package/@openbone/core)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package holds the data. It defines what a document
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package holds the data. It defines what a document
 is, reads and writes it, and changes it through named **ops** (`addBone`, `setKeys`, `addTransition`, ...). The
 editor, the [CLI](https://www.npmjs.com/package/@openbone/cli) and the [MCP server](https://www.npmjs.com/package/@openbone/mcp)
 all edit documents through the same ops. To pose and play a document, use

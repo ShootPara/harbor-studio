@@ -5,7 +5,7 @@ import path from "node:path";
 import { Code } from "@astrojs/starlight/components";
 import LivePlayer from "./LivePlayer.astro";
 import Shot from "./Shot.astro";
-import { url } from "../lib/examples";
+import { EXAMPLE_IDS, url } from "../lib/examples";
 
 const version = (JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "../../package.json"), "utf8")) as { version: string }).version;
 const GH = "https://github.com/UXCentury/open-bone";
@@ -14,7 +14,7 @@ const GH = "https://github.com/UXCentury/open-bone";
 const features = [
   {
     title: "Rigging",
-    text: "Bones with every inherit mode, regions and weighted meshes, free-form deformation, IK, transform, path and physics constraints, skins, clipping masks, two-colour tint and texture atlases.",
+    text: "Bones with every inherit mode, regions and weighted meshes, free-form deformation, IK, transform, path and physics constraints, skins and skin sets, clipping masks, vertex colours, two-colour tint, skeletons nested in slots and texture atlases.",
     shot: "rig-weights",
     alt: "Painting mesh weights for a bone in the editor",
     href: "guides/first-rig/",
@@ -22,7 +22,7 @@ const features = [
   },
   {
     title: "Animation",
-    text: "Dopesheet and graph editor with custom curves, onion skin, motion paths, timeline markers, keys baked from constraints, and animation roughed out from a video of a person.",
+    text: "Dopesheet and graph editor with custom curves, onion skin, motion paths, timeline markers, mirrored poses, keys baked from constraints, and animation roughed out from a video of a person.",
     shot: "anim-graph",
     alt: "The graph editor showing a bone's rotation curve",
     href: "guides/animating/",
@@ -53,7 +53,7 @@ const runtimes = [
   { name: "Godot", also: "Godot 4.4+ (GDExtension)", install: "AssetLib → OpenBone", href: "engines/godot/" },
   { name: "Flutter", also: "Android, iOS, macOS, Windows, Linux", install: "flutter pub add openbone", href: "engines/flutter/" },
   { name: "Swift", also: "SwiftUI, UIKit, AppKit", install: "Swift Package · github.com/UXCentury/open-bone", href: "engines/swift/" },
-  { name: "Android and JVM", also: "Android views, libGDX", install: `io.openbone:openbone-runtime:${version}`, href: "engines/android-libgdx/" },
+  { name: "Android and JVM", also: "Android views, Jetpack Compose, libGDX", install: `io.openbone:openbone-runtime:${version}`, href: "engines/android-libgdx/" },
   { name: ".NET", also: "MonoGame, any C# engine", install: "dotnet add package OpenBone.Runtime", href: "engines/monogame/" },
   { name: "C and C++", also: "SDL3, SDL2, SFML, OpenGL, Cocos2d-x (legacy); Unreal plugin untested", install: "add_subdirectory(runtimes/cpp)", href: "engines/cpp/" },
   { name: "Haxe", also: "Pure Haxe, drawn with Heaps, OpenFL, Kha…", install: "-cp runtimes/haxe/src", href: "runtimes/haxe/" },
@@ -131,11 +131,11 @@ openbone autorig parts.obone --out rigged.obone`;
       <p>These are the example projects in the web player, not recordings. Their buttons are the state machines' inputs.</p>
     </header>
     <div class="examples">
+      <LivePlayer example="starcaller" />
       <LivePlayer example="knight" />
       <LivePlayer example="crash" />
-      <LivePlayer example="rocket" />
     </div>
-    <p class="after"><a class="text-link" href={url("examples/")}>All ten examples →</a></p>
+    <p class="after"><a class="text-link" href={url("examples/")}>All {EXAMPLE_IDS.length} examples →</a></p>
   </section>
 
   <section class="section two-col">

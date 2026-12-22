@@ -3,21 +3,23 @@ using System.Collections.Generic;
 
 namespace OpenBone
 {
-    /// <summary>One active bounding box: the world polygon of a slot's current bounding-box attachment.</summary>
+    /// <summary>One active bounding box: the world polygon (or circle) of a slot's current bounding-box attachment.</summary>
     public sealed class BoundingBoxPolygon
     {
         public Slot Slot;
         /// <summary>Attachment name.</summary>
         public string Attachment;
-        /// <summary>World x,y pairs (skeleton space, y up: the same coordinates as the draw list), float32 like the reference.</summary>
+        /// <summary>World x,y pairs (skeleton space, y up: the same coordinates as the draw list), float32 like the reference. Empty for a circle.</summary>
         public float[] Vertices;
+        /// <summary>A bounding circle: world centre x, y and radius (<c>[cx, cy, r]</c>); null for a polygon.</summary>
+        public double[] Circle;
         public double MinX, MinY, MaxX, MaxY;
     }
 
     /// <summary>
     /// The active bounding boxes of a skeleton for one pose (like Spine's SkeletonBounds; runtime/bounds.ts, spec §8.10):
     /// every slot, in draw order, whose bone is active and whose current attachment is a bounding box with at least three
-    /// vertices. Call <see cref="Update"/> after the pose changes (or take a new one with
+    /// vertices, or a bounding circle with a positive radius (<see cref="BoundingBoxPolygon.Circle"/>, empty vertices). Call <see cref="Update"/> after the pose changes (or take a new one with
     /// <see cref="Skeleton.BoundingBoxes"/>). All coordinates are skeleton world space, the draw list's (y up); engine
     /// coordinates (screen pixels, a scene transform) must be converted to skeleton space before querying.
     /// When nothing is active the overall box is all zeros and every query returns nothing.
@@ -45,24 +47,46 @@ namespace OpenBone
             foreach (var slot in skeleton.DrawOrder)
             {
                 if (!slot.Bone.Active) continue;
-                if (!(skeleton.GetAttachment(slot) is BoundingBoxAttachment att) || att.Vertices.Length < 6) continue;
-                var v = skeleton.AttachmentWorldVertices(slot, att);
-                var box = new BoundingBoxPolygon
+                if (!(skeleton.GetAttachment(slot) is BoundingBoxAttachment att)) continue;
+                BoundingBoxPolygon box;
+                if (att.Circle != null)
                 {
-                    Slot = slot,
-                    Attachment = att.Name,
-                    Vertices = v,
-                    MinX = double.PositiveInfinity,
-                    MinY = double.PositiveInfinity,
-                    MaxX = double.NegativeInfinity,
-                    MaxY = double.NegativeInfinity,
-                };
-                for (int i = 0; i + 1 < v.Length; i += 2)
+                    if (!(att.Circle.Radius > 0)) continue;
+                    var c = skeleton.BoundingCircle(slot, att);
+                    double cx = c[0], cy = c[1], r = c[2];
+                    box = new BoundingBoxPolygon
+                    {
+                        Slot = slot,
+                        Attachment = att.Name,
+                        Vertices = new float[0],
+                        Circle = c,
+                        MinX = cx - r,
+                        MinY = cy - r,
+                        MaxX = cx + r,
+                        MaxY = cy + r,
+                    };
+                }
+                else
                 {
-                    box.MinX = Math.Min(box.MinX, v[i]);
-                    box.MinY = Math.Min(box.MinY, v[i + 1]);
-                    box.MaxX = Math.Max(box.MaxX, v[i]);
-                    box.MaxY = Math.Max(box.MaxY, v[i + 1]);
+                    if (att.Vertices.Length < 6) continue;
+                    var v = skeleton.AttachmentWorldVertices(slot, att);
+                    box = new BoundingBoxPolygon
+                    {
+                        Slot = slot,
+                        Attachment = att.Name,
+                        Vertices = v,
+                        MinX = double.PositiveInfinity,
+                        MinY = double.PositiveInfinity,
+                        MaxX = double.NegativeInfinity,
+                        MaxY = double.NegativeInfinity,
+                    };
+                    for (int i = 0; i + 1 < v.Length; i += 2)
+                    {
+                        box.MinX = Math.Min(box.MinX, v[i]);
+                        box.MinY = Math.Min(box.MinY, v[i + 1]);
+                        box.MaxX = Math.Max(box.MaxX, v[i]);
+                        box.MaxY = Math.Max(box.MaxY, v[i + 1]);
+                    }
                 }
                 minX = Math.Min(minX, box.MinX);
                 minY = Math.Min(minY, box.MinY);
@@ -131,8 +155,40 @@ namespace OpenBone
             return null;
         }
 
-        static bool BoxContains(BoundingBoxPolygon b, double x, double y) =>
-            x >= b.MinX && x <= b.MaxX && y >= b.MinY && y <= b.MaxY && MathUtil.PointInPolygon(x, y, b.Vertices);
+        static bool BoxContains(BoundingBoxPolygon b, double x, double y)
+        {
+            if (!(x >= b.MinX && x <= b.MaxX && y >= b.MinY && y <= b.MaxY)) return false;
+            if (b.Circle != null) return CircleContains(b.Circle, x, y);
+            return MathUtil.PointInPolygon(x, y, b.Vertices);
+        }
+
+        static bool CircleContains(double[] c, double x, double y)
+        {
+            double dx = x - c[0], dy = y - c[1];
+            return dx * dx + dy * dy <= c[2] * c[2];
+        }
+
+        /// <summary>Squared distance from (px, py) to the closed segment p1-p2.</summary>
+        public static double SegmentDistanceSq(double px, double py, double x1, double y1, double x2, double y2)
+        {
+            double dx = x2 - x1, dy = y2 - y1;
+            double len = dx * dx + dy * dy;
+            double t = len > 0 ? ((px - x1) * dx + (py - y1) * dy) / len : 0;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            double ex = x1 + dx * t - px, ey = y1 + dy * t - py;
+            return ex * ex + ey * ey;
+        }
+
+        /// <summary>A circle and a polygon overlap: the centre is inside, or some edge comes within the radius.</summary>
+        static bool CirclePolygon(double[] c, float[] v)
+        {
+            if (MathUtil.PointInPolygon(c[0], c[1], v)) return true;
+            double r2 = c[2] * c[2];
+            int n = v.Length;
+            for (int i = 0, j = n - 2; i < n; j = i, i += 2)
+                if (SegmentDistanceSq(c[0], c[1], v[j], v[j + 1], v[i], v[i + 1]) <= r2) return true;
+            return false;
+        }
 
         /// <summary>Closed segments p1-p2 and p3-p4 cross or touch (parallel ones never count).</summary>
         public static bool SegmentsIntersect(double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4)
@@ -155,12 +211,20 @@ namespace OpenBone
         static bool BoxSegment(BoundingBoxPolygon b, double x1, double y1, double x2, double y2)
         {
             if (Math.Max(x1, x2) < b.MinX || Math.Min(x1, x2) > b.MaxX || Math.Max(y1, y2) < b.MinY || Math.Min(y1, y2) > b.MaxY) return false;
+            if (b.Circle != null) return SegmentDistanceSq(b.Circle[0], b.Circle[1], x1, y1, x2, y2) <= b.Circle[2] * b.Circle[2];
             return EdgeCrosses(b.Vertices, x1, y1, x2, y2) || MathUtil.PointInPolygon(x1, y1, b.Vertices);
         }
 
         static bool PolygonsOverlap(BoundingBoxPolygon a, BoundingBoxPolygon b)
         {
             if (a.MaxX < b.MinX || a.MinX > b.MaxX || a.MaxY < b.MinY || a.MinY > b.MaxY) return false;
+            if (a.Circle != null && b.Circle != null)
+            {
+                double dx = a.Circle[0] - b.Circle[0], dy = a.Circle[1] - b.Circle[1], r = a.Circle[2] + b.Circle[2];
+                return dx * dx + dy * dy <= r * r;
+            }
+            if (a.Circle != null) return CirclePolygon(a.Circle, b.Vertices);
+            if (b.Circle != null) return CirclePolygon(b.Circle, a.Vertices);
             var v = a.Vertices;
             int n = v.Length;
             for (int i = 0, j = n - 2; i < n; j = i, i += 2)

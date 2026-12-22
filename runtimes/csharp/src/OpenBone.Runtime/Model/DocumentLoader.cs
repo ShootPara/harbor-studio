@@ -16,7 +16,8 @@ namespace OpenBone
     /// </summary>
     public static class DocumentLoader
     {
-        public const int FormatVersion = 1;
+        /// <summary>The newest document format version this runtime reads (2: version 1 plus <c>requires</c>).</summary>
+        public const int FormatVersion = 2;
 
         /// <summary>Load from file bytes, whichever format they are in.</summary>
         public static Document Load(byte[] bytes)
@@ -32,10 +33,43 @@ namespace OpenBone
         public static Document FromJson(JsonValue j)
         {
             if (j == null || !j.IsObject || j.Str("format") != "openbone") throw new OpenBoneFormatException("Not an OpenBone document (missing format: \"openbone\")");
+            CheckRequirements(j);
+            return Build(j);
+        }
+
+        /// <summary>
+        /// Every feature this runtime can play, in the order they were added (packages/core requirements.ts
+        /// KNOWN_FEATURES; every runtime keeps the same list). A version 2 document lists the ones it uses in
+        /// <c>requires</c>.
+        /// </summary>
+        public static readonly IReadOnlyList<string> KnownFeatures = new[]
+        {
+            "inverseClipping",
+            "vertexColors",
+            "skinKeys",
+            "attachmentFades",
+            "drawOrderFolders",
+            "boundingCircles",
+            "nestedSkeletons",
+            "skinSets",
+        };
+
+        /// <summary>
+        /// Runtime version check (§2 step 1): reject <c>version</c> above <see cref="FormatVersion"/> and a
+        /// <c>requires</c> list naming features not in <see cref="KnownFeatures"/>, with a message that names them.
+        /// </summary>
+        public static void CheckRequirements(JsonValue j, string runtime = "This OpenBone runtime")
+        {
             var version = j.Get("version");
             if (version != null && version.IsNumber && version.AsNumber > FormatVersion)
-                throw new OpenBoneFormatException($"Document version {Js.NumberToString(version.AsNumber)} is newer than supported {FormatVersion}");
-            return Build(j);
+                throw new OpenBoneFormatException($"{runtime} is too old for this file (format version {Js.NumberToString(version.AsNumber)}; it reads up to {FormatVersion}). Update the OpenBone runtime.");
+            var req = j.Get("requires");
+            if (req == null || !req.IsArray) return;
+            var missing = new List<string>();
+            foreach (var x in req.Items)
+                if (x != null && x.IsString && !((IList<string>)KnownFeatures).Contains(x.AsString)) missing.Add(x.AsString);
+            if (missing.Count > 0)
+                throw new OpenBoneFormatException($"{runtime} is too old for this file: it uses {string.Join(", ", missing)}. Update the OpenBone runtime.");
         }
 
         static string S(JsonValue o, string k) => o.Str(k);
@@ -115,13 +149,14 @@ namespace OpenBone
                 PremultipliedAlpha = a.Bool("premultipliedAlpha"),
                 StripWhitespace = a.Bool("stripWhitespace"),
                 Polygons = a.Bool("polygons"),
+                PerSkin = a.Bool("perSkin"),
                 FilterMin = a.Str("filterMin"),
                 FilterMag = a.Str("filterMag"),
                 WrapX = a.Str("wrapX"),
                 WrapY = a.Str("wrapY"),
             };
             foreach (var p in a.Arr("pages"))
-                r.Pages.Add(new AtlasPage { Id = S(p, "id"), Name = S(p, "name"), Src = S(p, "src"), Width = p.Num("width"), Height = p.Num("height") });
+                r.Pages.Add(new AtlasPage { Id = S(p, "id"), Name = S(p, "name"), Src = S(p, "src"), Width = p.Num("width"), Height = p.Num("height"), Skin = S(p, "skin") });
             foreach (var g in a.Arr("regions"))
                 r.Regions.Add(new AtlasRegion
                 {
@@ -193,6 +228,8 @@ namespace OpenBone
                     }
                 s.Skins.Add(skin);
             }
+            foreach (var k in sk.Arr("skinSets"))
+                s.SkinSets.Add(new SkinSetData { Id = S(k, "id"), Name = S(k, "name"), Skins = StrList(k, "skins") ?? new List<string>() });
             foreach (var c in sk.Arr("ik"))
                 s.Ik.Add(Base(new IkConstraintData
                 {
@@ -278,6 +315,26 @@ namespace OpenBone
                     Additive = x.Bool("additive"),
                 });
             s.ReferenceScale = sk.NumOpt("referenceScale");
+            foreach (var n in sk.Arr("nested"))
+            {
+                if (n == null || !n.IsObject) continue;
+                var loop = n.Get("loop");
+                s.Nested.Add(new NestedSkeletonData
+                {
+                    Id = S(n, "id"),
+                    Name = S(n, "name"),
+                    Slot = S(n, "slot"),
+                    Root = S(n, "root"),
+                    Bones = StrList(n, "bones") ?? new List<string>(),
+                    Slots = StrList(n, "slots") ?? new List<string>(),
+                    Constraints = StrList(n, "constraints") ?? new List<string>(),
+                    Animations = StrList(n, "animations") ?? new List<string>(),
+                    Animation = S(n, "animation"),
+                    Loop = loop == null || loop.IsNull || loop.Truthy,
+                    Speed = n.Num("speed", 1),
+                    Offset = n.Num("offset", 0),
+                });
+            }
         }
 
         static T Base<T>(T c, JsonValue j) where T : ConstraintData
@@ -371,6 +428,13 @@ namespace OpenBone
                             Hull = (int)a.Num("hull"),
                             Color = a.Str("color", "#ffffff"),
                         };
+                        var vc = a.Get("colors");
+                        if (vc != null && vc.Kind == JsonKind.Array)
+                        {
+                            var list = new List<string>();
+                            foreach (var x in vc.Items) list.Add(x.IsString ? x.AsString : "#ffffff");
+                            m.Colors = list.ToArray();
+                        }
                         var l = a.Get("linked");
                         if (l != null && l.IsObject) m.Linked = new LinkedMesh { Mesh = S(l, "mesh"), Slot = S(l, "slot"), Skin = S(l, "skin"), Deform = l.Bool("deform") };
                         r = m;
@@ -393,13 +457,18 @@ namespace OpenBone
                     };
                     break;
                 case "boundingBox":
-                    r = new BoundingBoxAttachment { Vertices = Nums(a, "vertices"), Weights = Weights(a) };
-                    break;
+                    {
+                        var bb = new BoundingBoxAttachment { Vertices = Nums(a, "vertices"), Weights = Weights(a) };
+                        var c = a.Get("circle");
+                        if (c != null && c.IsObject) bb.Circle = new BoundingCircleData { X = c.Num("x"), Y = c.Num("y"), Radius = c.Num("radius") };
+                        r = bb;
+                        break;
+                    }
                 case "point":
                     r = new PointAttachment { X = a.Num("x"), Y = a.Num("y"), Rotation = a.Num("rotation") };
                     break;
                 case "clipping":
-                    r = new ClippingAttachment { Vertices = Nums(a, "vertices"), End = S(a, "end") };
+                    r = new ClippingAttachment { Vertices = Nums(a, "vertices"), End = S(a, "end"), Inverse = a.Bool("inverse") };
                     break;
                 case "path":
                     r = new PathAttachment { Vertices = Nums(a, "vertices"), Weights = Weights(a), Closed = a.Bool("closed"), Color = S(a, "color") };
@@ -530,6 +599,7 @@ namespace OpenBone
                     if (property == "inherit") return v.IsString ? v.AsString : null;
                     return Js.ToNumber(Js.FromJson(v));
                 case "slot":
+                case "skin":
                     return v.IsString ? v.AsString : null;
                 case "ik":
                 case "transform":
@@ -563,8 +633,10 @@ namespace OpenBone
             foreach (var t in a.Arr("timelines"))
             {
                 var tl = new Timeline { Target = S(t, "target"), Id = S(t, "id"), Property = S(t, "property"), Attachment = S(t, "attachment") };
+                // A draw order timeline with a `slots` list is a draw order folder (TS checks `"slots" in tl`).
+                if (tl.Target == "drawOrder" && t.Has("slots")) tl.Slots = StrList(t, "slots") ?? new List<string>();
                 foreach (var k in t.Arr("keys"))
-                    tl.Keys.Add(new Key { Time = k.Num("time"), Curve = BuildCurve(k.Get("curve")), Value = KeyValue(tl.Target, tl.Property, k.Get("value")) });
+                    tl.Keys.Add(new Key { Time = k.Num("time"), Curve = BuildCurve(k.Get("curve")), Value = KeyValue(tl.Target, tl.Property, k.Get("value")), Fade = k.Num("fade") });
                 r.Timelines.Add(tl);
             }
             foreach (var e in a.Arr("events"))
@@ -662,7 +734,7 @@ namespace OpenBone
                 }
                 foreach (var t in l.Arr("transitions"))
                 {
-                    var tr = new TransitionData { Id = S(t, "id"), From = S(t, "from"), To = S(t, "to"), Duration = t.Num("duration"), ExitTime = t.NumOpt("exitTime") };
+                    var tr = new TransitionData { Id = S(t, "id"), From = S(t, "from"), To = S(t, "to"), Duration = t.Num("duration"), Curve = BuildCurve(t.Get("curve")), ExitTime = t.NumOpt("exitTime") };
                     foreach (var c in t.Arr("conditions")) tr.Conditions.Add(new Condition { Input = S(c, "input"), Op = c.Str("op", "=="), Value = Js.FromJson(c.Get("value")) });
                     layer.Transitions.Add(tr);
                 }

@@ -5,8 +5,8 @@ Canvas 2D renderer for OpenBone skeletons, in the browser or headless in Node.
 [![npm](https://img.shields.io/npm/v/@openbone/render-canvas)](https://www.npmjs.com/package/@openbone/render-canvas)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package draws a skeleton posed by
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package draws a skeleton posed by
 [`@openbone/runtime`](https://www.npmjs.com/package/@openbone/runtime) to any `CanvasRenderingContext2D`: a browser
 canvas, an `OffscreenCanvas`, or a headless canvas such as [`@napi-rs/canvas`](https://www.npmjs.com/package/@napi-rs/canvas)
 in Node. The OpenBone editor, MCP server and CLI use it for previews and PNG/GIF exports, and

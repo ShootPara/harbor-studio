@@ -66,7 +66,7 @@ inst.pointer(openbone::PointerEvent::Down, x, y);        // skeleton space, y up
 
 inst.advance(dt);
 for (const openbone::DrawItem& it : inst.drawList().items) {
-  // it.vertices (x,y pairs), it.uvs, it.indices, it.color (or per-vertex it.colors for particles),
+  // it.vertices (x,y pairs), it.uvs, it.indices, it.color (or per-vertex it.colors for particles and vertex-coloured meshes),
   // it.texture (image or atlas page id + src), it.blend, it.dark (two-colour tint), it.clip, it.text
 }
 ```
@@ -75,6 +75,24 @@ Main types (`include/openbone/runtime.hpp`): `Document` (immutable, shareable be
 (skeleton + `AnimationState` or `StateMachineInstance`), `Skeleton` (bones, slots, `setSkin`, `drawList`, `hitTest`,
 `setText`, placement `x/y/scaleX/scaleY`), `AnimationState` (tracks, `setAnimation`, `addAnimation`, cross-fades),
 `StateMachineInstance` (inputs, triggers, pointer, active states, bindings), `ScriptHost` (plug in your own engine).
+Cross-fades ease with a curve: `setAnimation`/`addAnimation` take an optional `Curve` (default `defaultMixCurve`,
+linear), and state-machine transitions use their `curve`. Interrupting a fade keeps the older one fading out
+underneath (up to 8 deep) instead of popping.
+Additive tracks (spec §6): set `entry->additive = true` on what `setAnimation` returns and the track adds its bones'
+change from the setup pose (times `entry->alpha`) on top of the tracks below instead of replacing their pose, e.g.
+breathing or a recoil over any walk; its other keys (colours, attachments, constraint values) blend in by `alpha` as on
+any track. Saved in the playback state.
+Skin sets (spec §8.1): `setSkin("outfit")` takes a set's name or id like a skin's (`doc.skeleton.skinSets`) and shows
+its skins together, a later skin's attachment winning on the same slot and name; skin keys may switch to one, and
+`Document::findSkin(ref)` gives the combined skin. C API: `ob_instance_set_skin` takes a set too;
+`ob_document_skin_set_count` / `ob_document_skin_set_name` list them.
+Playback state (spec §13): `Instance::saveState()` returns JSON text (tracks or state machine, physics, particles, skin,
+placement) and `restoreState(json)` puts it back, also from any other OpenBone runtime; `clone()` copies an instance at the
+same point. Atlas per skin: `AtlasPage::skin`, `AtlasData::perSkin` and `Document::atlasPagesForSkins({"red"})`.
+Nested skeletons (spec §7.6) show while their host slot has an attachment and play their animation on their own clock:
+`Skeleton::setNestedAnimation(name, animation | std::nullopt, restart)`, `getNestedTime` / `setNestedTime`. Draw order
+folders (a `drawOrder` timeline with `slots`) reorder only their slots (`applyFolderOrder`). Version 2 documents are read;
+one whose `requires` names a feature this runtime lacks (`KNOWN_FEATURES`) is refused with an error naming it.
 
 ## C API (`include/openbone.h`)
 
@@ -100,18 +118,40 @@ ob_document_free(doc);
 ```
 
 Also: animation / skin / state machine / input / texture listings on the document, `ob_instance_play` / `queue`,
+`ob_instance_play_mix` (fade length), `ob_instance_set_track_additive` / `set_track_alpha` (additive tracks),
 `ob_document_font` (fonts the document ships), `set_bool` / `set_number` / `set_string` / `fire` / `get_input`, `active_state`, `set_text`, `set_transform`, bones, slots,
-clipping masks (`ob_instance_clip`), bounds. [`examples/c/play.c`](examples/c/play.c) is a complete program.
+clipping masks (`ob_instance_clip`), bounds, playback state (`ob_instance_save_state` → JSON, `ob_instance_restore_state`,
+`ob_instance_clone`), atlas per skin (`ob_document_atlas_page_skin`, `ob_document_atlas_pages_for_skins`), nested
+skeletons (`ob_instance_set_nested_animation`, `ob_instance_get_nested_time`, `ob_instance_set_nested_time`) and bounding
+circles (`ob_bounds_box_circle`).
+[`examples/c/play.c`](examples/c/play.c) is a complete program.
+
+## Clipping without a stencil
+
+`clipDrawItem(item, list.clips[item.clip], out)` gives the part of a masked draw item inside its mask (outside it for an
+inverse mask) as plain triangles, uvs and per-vertex colours interpolated, so engines with no stencil buffer can draw
+clipping masks: the item's triangles are cut against the mask's triangles (an inverse mask's complement comes from
+`clipComplement`). It returns false when nothing is left. The SDL2, SDL3, SFML and Cocos2d-x integrations use it.
+
+## Root motion
+
+`skeleton->rootMotion = std::make_shared<RootMotion>(*skeleton, "hip")` takes the translation that animations key on
+a bone out of the pose (the bone stays at its setup position on the axes taken, `takeX` / `takeY`). After each
+`advance`, `take()` returns the movement since the last call in the bone's parent space, `takeInSkeleton(skeleton)` in
+skeleton space (y up, flips applied); move your game object by it. Each animation that keys the bone adds its own
+movement over the time step, loop wraps included, mixed in the order the tracks and state machine layers apply, each
+at its weight over what came before (additive tracks are left out). The Godot node uses it.
 
 ## Bounding boxes and path constant speed
 
-`Skeleton::boundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (like Spine's SkeletonBounds,
-docs/runtime-spec.md §8.10): `boxes` (every slot in draw order whose bone is active and whose current attachment is a
+`Skeleton::boundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (see docs/runtime-spec.md §8.10): `boxes` (every slot in draw order whose bone is active and whose current attachment is a
 bounding box: slot data, attachment, float32 world `vertices`, own min/max) and the overall `minX/minY/maxX/maxY`
 (all 0 with no box). Queries, in skeleton space: `aabbContainsPoint`, `aabbIntersects`, `containsPoint` /
 `containsPointAll`, `intersectsSegment` / `intersectsSegmentAll` (box indices, -1 / empty for none) and
 `intersectsBounds(other)` (first overlapping `{mine, theirs}` pair, e.g. between two characters). Call `update(skeleton)`
 or take a new snapshot after the pose changes. Bounding boxes may be weighted and deformed like meshes and paths.
+A bounding circle (`circle` on the attachment) is a box with `isCircle`, world `cx`, `cy`, `radius` and no vertices;
+the queries and listener hit tests treat it exactly (`Skeleton::boundingCircle(slot, att)`; C: `ob_bounds_box_circle`).
 
 ```cpp
 openbone::SkeletonBounds hits = inst.skeleton->boundingBoxes();
@@ -128,7 +168,7 @@ instance. These are additive, so `OB_API_VERSION` stays 1.
 
 Path constraints read `constantSpeed` (default true: bones are placed by arc length inside each bezier segment). With
 `constantSpeed: false` only the segment is found by arc length and the point inside it is at the raw bezier parameter
-(Spine with "constant speed" off; spec §7.3). `PathConstraintData::constantSpeed` holds it.
+(spec §7.3). `PathConstraintData::constantSpeed` holds it.
 
 Transform constraints with a non-empty `map` (`TransformConstraintData::map`, `TransformMapping {from, to, scale,
 offset, min, max}`) use property mapping instead of the classic copy: each target channel (rotation, x, y, scaleX,
@@ -139,9 +179,10 @@ channel of the constrained bones (spec §7.2). IK and physics constraints read `
 ## Drawing the draw list
 
 Each item is an indexed triangle list in skeleton space (y up). Multiply the texture by `color` (straight alpha), or
-by the per-vertex `colors` for particles. With `dark` set, use two-colour tint: `rgb = dark + (color.rgb − dark) ×
-texture.rgb`, `a = texture.a × color.a`. Items with `clip ≥ 0` are drawn inside clip mask `clips[clip]` (stencil or
-the engine's clipping). Textures are images or atlas pages (`src` is a `data:` URL or a path relative to the document;
+by the per-vertex `colors` when set (particles, and meshes with vertex colours; tint already included). With `dark` set,
+use two-colour tint: `rgb = dark + (color.rgb − dark) × texture.rgb`, `a = texture.a × color.a` (per vertex with `colors`). Items with `clip ≥ 0` are drawn inside clip mask `clips[clip]` (stencil or
+the engine's clipping), or only outside it when the mask is `inverse` (`ob_clip.inverse` / `ob_draw_item.clip_inverse`
+in the C API; stencil test for "not written", or `clipComplement` for engines that clip to drawn geometry). Textures are images or atlas pages (`src` is a `data:` URL or a path relative to the document;
 atlas pages may be premultiplied, `Document::atlas->premultipliedAlpha`), or the built-in soft particle dot
 (`@openbone/particle-dot`, `particleDotAlpha`; `ob_particle_dot_alpha` in the C API). Text items carry the resolved string, font, size, alignment, colours
 and the box-to-skeleton matrix. `engines/common/openbone_assets.hpp` decodes `data:` URLs and builds the dot sprite.
@@ -161,7 +202,7 @@ Documents can ship their fonts (`Document::fonts`: `FontAsset` with `family`, `s
 | SDL2 | [`engines/sdl2`](engines/sdl2) | `SDL_RenderGeometry` sample with mouse input and sound (WAV, a software mixer in SDL's audio callback); `--frames N --out frame.bmp` renders offscreen with the software renderer. Kept for projects still on SDL2; new ones should use the SDL3 sample | Built (SDL 2.32.10 from source) and run headless; frames checked by eye; sound checked through SDL's `disk` audio driver (the campfire loop with its fade-in) |
 | GLFW + OpenGL 3.3 | [`engines/glfw`](engines/glfw) | The WebGL2 renderer's shader and blending in plain OpenGL: two-colour tint, premultiplied pages, all four blend modes, stencil clipping masks; mouse input; `--frames N --out frame.png` renders into a hidden window. No GL loader library (functions come from `glfwGetProcAddress`) | Built (GLFW 3.5.1 from source) and run on Linux: examples, clipping, additive blending and a premultiplied polygon atlas checked by eye. Text is not rasterised; sound commands are printed |
 | SFML 3 | [`engines/sfml`](engines/sfml) | `sf::Drawable` with triangle arrays, a GLSL two-colour tint shader, mouse input, `sf::Text` for text in the document's fonts (`openFromMemory`), else `--font`, sound with `sf::Sound`; `--out frame.png` renders into an `sf::RenderTexture` | Built (SFML 3.1.0 from source with its bundled dependencies, `-DOPENBONE_FETCH_SFML=ON`, sfml-audio included) and run on Linux: knight, campfire and Windswept (Japanese text in its embedded fonts) rendered offscreen and checked by eye; run in a window with sound for a few seconds (the campfire loop starts, no errors). Audible output not checked by ear |
-| Cocos2d-x 4.0 (legacy) | [`engines/cocos2dx`](engines/cocos2dx) | `OpenBoneNode` queuing a `TrianglesCommand` per draw item, `Label` text with outlines in the document's fonts, touch and mouse input. **Legacy:** Cocos2d-x 4.0 is no longer maintained; [Axmol](https://github.com/axmolengine/axmol) (MIT fork) has a near-identical API | Built and run with Cocos2d-x 4.0 on Linux (Ubuntu 22.04, GCC 11): the knight and Windswept with their state machines, textures, meshes, blend modes and text. Not tried with Axmol |
+| Cocos2d-x 4.0 (legacy) | [`engines/cocos2dx`](engines/cocos2dx) | `OpenBoneNode` queuing a `TrianglesCommand` per draw item (a small shader of its own for two-colour tint), `Label` text with outlines in the document's fonts, touch and mouse input, clipping masks cut on the CPU (`clipDrawItem`). **Legacy:** Cocos2d-x 4.0 is no longer maintained; [Axmol](https://github.com/axmolengine/axmol) (MIT fork) has a near-identical API | Built and run with Cocos2d-x 4.0 on Linux (Ubuntu 22.04, GCC 11): the knight and Windswept with their state machines, textures, meshes, blend modes and text. Rendered offscreen and compared with the TypeScript reference: the knight, and mesh vertex colours with two-colour tint. Not tried with Axmol |
 | Unreal Engine 5 (untested) | [`engines/unreal/OpenBone`](engines/unreal/OpenBone) | Plugin: `UOpenBoneComponent` (ProceduralMeshComponent, one section per draw item) over the C API, Blueprint events and calls; emits audio commands (`OnAudio`) but plays no sound | **Source only, never compiled or run**: no Unreal Engine was available to build it, so expect to fix compile errors |
 
 ### Godot
@@ -187,6 +228,10 @@ knight.fire("attack")
 knight.animation_event.connect(func(name, time, i, f, s): print(name))
 knight.audio_command.connect(func(cmd): print(cmd))   # {type, id, sound, asset, bus, volume, rate, loop, …}
 ```
+
+Root motion: `knight.root_motion = true` moves the node by what the animations key on the first root bone (or
+`root_motion_bone`) and holds that bone in place; `root_motion_moved(delta)` reports each frame's movement (see the
+addon README).
 
 Headless check: `godot --headless --path runtimes/cpp/engines/godot/demo -s test_headless.gd -- <file.obone>`.
 Screen blending falls back to additive (Godot canvas materials have no screen mode).
@@ -226,7 +271,7 @@ still on SDL2; SDL2 only gets fixes now, so new projects should start from the S
 SFML: the same with `engines/sfml`. It needs SFML 3 (C++17); `-DOPENBONE_FETCH_SFML=ON` builds SFML 3.1.0 if it
 isn't installed (CMake 3.28+; on Linux that needs the X11/Xrandr/Xcursor/Xi/udev/OpenGL development packages, and it
 downloads FreeType, HarfBuzz, SheenBidi, Ogg, Vorbis and FLAC with it). SDL's renderer has no stencil or shaders, so
-the SDL samples skip clipping masks, two-colour tint and text; the SFML sample skips clipping masks.
+the SDL samples skip two-colour tint and text. All three cut clipping masks on the CPU with `clipDrawItem`.
 
 All three samples play the document's sounds: gain `volume × bus volume (0 if muted) × master (0 if the document is
 muted)`, rate, looping, fade-in, stop fades and `fade` commands (the sound's new volume, keeping the voice's bus and

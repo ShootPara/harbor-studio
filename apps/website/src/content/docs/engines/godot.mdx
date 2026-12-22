@@ -54,6 +54,21 @@ Main API: `load(path)`, `play(name, loop, track)`, `queue(…)`, `use_state_mach
 `fire(name)`, `get_active_state(layer)`, `get_bone_transform(bone)`, `set_text(slot, text)`, `advance(delta)`;
 signals `animation_event`, `audio_command`, `state_changed`.
 
+```gdscript
+sprite.play("walk", true, 0)
+sprite.play("breathe", true, 1)
+sprite.set_track_additive(1, true)   # right after play: adds its change from the setup pose on top of the walk
+sprite.set_track_alpha(1, 0.6)
+sprite.skin = "parade"               # a skin or a skin set, by name
+```
+
+### Root motion
+
+Turn on **Root Motion** and a walk cycle moves the node across the level: the translation the animations key on the
+root bone (or **Root Motion Bone**) goes to the node, and the bone stays in place. **Root Motion Y** is off by default,
+so a walk's bob stays in the pose. To move a `CharacterBody2D` yourself, turn off **Root Motion Moves Node** and use the
+`root_motion_moved(delta)` signal.
+
 <Aside type="tip">
   The **Godot 4** engine pack in the Export dialog makes a `SpriteFrames` resource and an `AnimatedSprite2D` scene
   instead, for when pre-rendered frames are enough.

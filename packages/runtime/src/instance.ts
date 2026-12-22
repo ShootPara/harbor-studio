@@ -3,6 +3,7 @@ import { AnimationState } from "./animation-state.ts";
 import type { FiredEvent } from "./animation.ts";
 import type { AudioCommand } from "./audio.ts";
 import { Emitter } from "./emitter.ts";
+import { PLAYBACK_FORMAT, type PlaybackState, checkPlaybackState } from "./playback-state.ts";
 import type { SkeletonBounds } from "./bounds.ts";
 import { Skeleton } from "./skeleton.ts";
 import { type StateMachineOptions, StateMachineInstance } from "./state-machine.ts";
@@ -65,6 +66,52 @@ export class OpenBoneInstance extends Emitter<Events> {
     this.animationState.apply();
     this.skeleton.update(dt);
     this.skeleton.updateWorldTransform();
+  }
+
+  /**
+   * A snapshot of the playback: the animation tracks or the state machine, physics, particles, skin and placement.
+   * Plain JSON (store it in a save game or send it over the network); `restoreState` puts it back, here or in an
+   * instance of the same document in any runtime, and advancing from there gives exactly the same frames.
+   */
+  saveState(): PlaybackState {
+    return {
+      format: PLAYBACK_FORMAT,
+      version: 1,
+      skeleton: this.skeleton.saveState(),
+      ...(this.stateMachine ? { stateMachine: this.stateMachine.saveState() } : { animationState: this.animationState.saveState() }),
+    };
+  }
+
+  /**
+   * Put back a snapshot from `saveState` and pose the skeleton from it. A state machine snapshot starts that machine
+   * (its scripts start again); an animation snapshot stops any state machine. Sounds are left to the host.
+   */
+  restoreState(state: PlaybackState) {
+    checkPlaybackState(state);
+    if (state.stateMachine) {
+      const sm = this.stateMachine?.data.id === state.stateMachine.id ? this.stateMachine : this.useStateMachine(state.stateMachine.id);
+      this.skeleton.restoreState(state.skeleton);
+      sm.restoreState(state.stateMachine);
+      return;
+    }
+    if (this.stateMachine) {
+      this.animationState.audio.inheritMutes(this.stateMachine.audio);
+      this.stateMachine.dispose();
+      this.stateMachine = null;
+    }
+    this.skeleton.restoreState(state.skeleton);
+    if (state.animationState) this.animationState.restoreState(state.animationState);
+    else this.animationState.clearTracks();
+    this.skeleton.setToSetupPose();
+    this.animationState.apply();
+    this.skeleton.updateWorldTransform();
+  }
+
+  /** A second instance of the same document at exactly the same point of its playback (`saveState` → `restoreState`). */
+  clone(): OpenBoneInstance {
+    const copy = new OpenBoneInstance(this.doc, this.smOptions);
+    copy.restoreState(this.saveState());
+    return copy;
   }
 
   /** The audio director sounds play through right now (the state machine's, else the animation state's). */

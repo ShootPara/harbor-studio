@@ -1,4 +1,5 @@
 import { type Affine, DEG, type ParticlesAttachment, type RGBA, type Range, gradientColor, lerp } from "@openbone/core";
+import type { EmitterState } from "./playback-state.ts";
 
 /** Fixed simulation step (seconds). Every emitter advances in whole steps, so results only depend on the step count. */
 export const PARTICLE_STEP = 1 / 60;
@@ -13,6 +14,13 @@ export class Rng {
   private s: number;
   constructor(seed: number) {
     this.s = seed >>> 0;
+  }
+  /** The 32-bit state, to save and restore the sequence. */
+  get state(): number {
+    return this.s;
+  }
+  set state(v: number) {
+    this.s = v >>> 0;
   }
   /** Uniform in [0, 1). */
   next(): number {
@@ -95,6 +103,34 @@ export class ParticleEmitter {
 
   get alive() {
     return this.particles.length;
+  }
+
+  /** A snapshot of the simulation (see PlaybackState); `attachment` is the name the slot shows it under. */
+  saveState(attachment: string): EmitterState {
+    return {
+      attachment,
+      cycle: this.cycle,
+      steps: this.steps,
+      pending: this.pending,
+      acc: this.acc,
+      wasEmitting: this.wasEmitting,
+      rng: this.rng.state,
+      lastX: Number.isNaN(this.lastX) ? null : this.lastX,
+      lastY: Number.isNaN(this.lastY) ? null : this.lastY,
+      particles: this.particles.map((p) => [p.x, p.y, p.vx, p.vy, p.age, p.life, p.size0, p.size1, p.rot0, p.rot1, p.spin]),
+    };
+  }
+
+  restoreState(st: EmitterState) {
+    this.cycle = st.cycle;
+    this.steps = st.steps;
+    this.pending = st.pending;
+    this.acc = st.acc;
+    this.wasEmitting = st.wasEmitting;
+    this.rng.state = st.rng;
+    this.lastX = st.lastX ?? NaN;
+    this.lastY = st.lastY ?? NaN;
+    this.particles = st.particles.map(([x, y, vx, vy, age, life, size0, size1, rot0, rot1, spin]) => ({ x, y, vx, vy, age, life, size0, size1, rot0, rot1, spin }));
   }
 
   /** Restart the emitter cycle (bursts at time 0 fire again on the next step). Live particles stay. */

@@ -93,6 +93,8 @@ struct AtlasPage {
   Id id;
   std::string name, src;
   double width = 0, height = 0;
+  /** Atlas per skin: the page holds only images this skin uses (a game that never shows it needn't load the page); nullopt = shared. */
+  std::optional<Id> skin;
 };
 
 struct AtlasRegion {
@@ -109,6 +111,8 @@ struct AtlasData {
   Id whitePage;
   double whiteX = 0, whiteY = 0, whiteWidth = 0, whiteHeight = 0;
   bool premultipliedAlpha = false;
+  /** Packed per skin: images only one skin uses are on pages marked with that skin (informational). */
+  bool perSkin = false;
   /** Sampling the atlas asks for its pages; "" = not set (filters: nearest | linear | mipmap…, wraps: clamp | repeat | mirroredRepeat). */
   std::string filterMin, filterMag, wrapX, wrapY;
 };
@@ -169,10 +173,17 @@ struct Attachment {
   std::vector<std::vector<VertexWeight>> weights;
   bool weighted = false;
   int hull = 0;
+  /** Mesh vertex colours, parsed: RGBA (straight alpha) per vertex, 4 floats each; empty when unset. Used only when
+   * there is exactly one per vertex. */
+  std::vector<float> vertexColors;
   bool linkedDeform = false;
   std::string linkedMesh;
   bool closed = false;            // path
   std::optional<Id> end;          // clipping
+  bool inverse = false;           // clipping: draw only outside the outline
+  /** Bounding box: a circle (centre and radius in slot-bone space) instead of a polygon; `vertices` then ignored. */
+  bool hasCircle = false;
+  double circleX = 0, circleY = 0, circleRadius = 0;
   // shape
   ShapeKind shape = ShapeKind::Rect;
   double radius = 0;
@@ -322,15 +333,43 @@ struct SliderData {
 
 enum class ConstraintKind : uint8_t { Ik, Transform, Path, Physics };
 
+/**
+ * A nested skeleton (`skeleton.nested`): a skeleton merged into this one, shown while its host `slot` has an
+ * attachment and posed each frame (before sliders) by `animation` at its own clock (runtime spec §7.6).
+ */
+struct NestedSkeletonData {
+  Id id;
+  std::string name;
+  Id slot, root;
+  std::vector<Id> bones, slots, constraints, animations;
+  std::optional<Id> animation;  // nullopt: hold the setup pose
+  bool loop = true;
+  double speed = 1, offset = 0;
+};
+
+/** Skins shown together as one (spec §8.1 "Skin sets"): a later skin's attachment wins on the same slot and name. */
+struct SkinSetData {
+  Id id;
+  std::string name;
+  std::vector<Id> skins;
+};
+
 struct SkeletonData {
   std::vector<BoneData> bones;
   std::vector<SlotData> slots;
   std::vector<SkinData> skins;
+  std::vector<SkinSetData> skinSets;
+  /**
+   * Each skin set as one combined skin (parallel to `skinSets`, built at load): the set's id and name, its skins'
+   * attachments in order (non-owning: `list` is empty, use `keys` / `byName`), the union of their bones and constraints.
+   */
+  std::vector<SkinData> skinSetSkins;
   std::vector<IkConstraintData> ik;
   std::vector<TransformConstraintData> transform;
   std::vector<PathConstraintData> path;
   std::vector<PhysicsConstraintData> physics;
   std::vector<SliderData> sliders;
+  std::vector<NestedSkeletonData> nested;
   std::optional<double> referenceScale;
 };
 
@@ -346,9 +385,11 @@ struct Key {
   Value value;                 // number / bool / string / null
   std::vector<double> numbers; // deform offsets
   std::vector<Id> ids;         // draw order
+  /** Attachment keys: seconds over which the attachment shown before the key fades into this one (0 = none). */
+  double fade = 0;
 };
 
-enum class TimelineTarget : uint8_t { Bone, Slot, Ik, Transform, Path, Physics, Sequence, Particles, Deform, DrawOrder, Unknown };
+enum class TimelineTarget : uint8_t { Bone, Slot, Ik, Transform, Path, Physics, Sequence, Particles, Deform, DrawOrder, Skin, Unknown };
 
 /** Constraint (live) value slots: every keyable / bindable constraint property. */
 enum class CProp : uint8_t {
@@ -365,6 +406,9 @@ struct Timeline {
   CProp cprop = CProp::Unknown;
   std::string attachment;
   std::vector<Key> keys;
+  /** Draw order folder (a drawOrder timeline with `slots`): the slots it reorders among their places. */
+  bool folder = false;
+  std::vector<Id> slots;
 };
 
 struct EventData {
@@ -458,6 +502,8 @@ struct TransitionData {
   Id id, from, to;
   std::vector<Condition> conditions;
   double duration = 0;
+  /** How the cross-fade's weight eases over `duration`, like a key curve (stepped holds the old state, then switches). */
+  Curve curve;
   std::optional<double> exitTime;
 };
 
@@ -534,6 +580,8 @@ struct Document {
   std::optional<AudioData> audio;
 
   const AnimationData* findAnimation(const std::string& idOrName) const;
+  /** A skin by id or name, else a skin set (as one combined skin, `skeleton.skinSetSkins`) by id or name; or nullptr. */
+  const SkinData* findSkin(const std::string& ref) const;
   /**
    * Sampling for an image or atlas page id: an atlas's own filterMin/filterMag/wrap win for its pages, then the
    * document's textureFilter, then linear + clamp. It never changes the pose or the draw list.
@@ -548,7 +596,22 @@ struct Document {
    * family of a text's font list in order, a document font if there is one, else the installed font lookup.
    */
   const FontAsset* findFont(const std::string& family, double weight = 400) const;
+  /**
+   * Atlas per skin: the atlas pages a game needs to show these skins (names or ids; nullopt, unknown names and the
+   * default skin add nothing): every shared page and the pages of the given skins, in file order. Without per-skin
+   * pages that is every page.
+   */
+  std::vector<const AtlasPage*> atlasPagesForSkins(const std::vector<std::optional<std::string>>& skins) const;
 };
+
+/** Newest document format version this runtime reads. */
+inline constexpr int MAX_FORMAT_VERSION = 2;
+/**
+ * Features this runtime plays (`requires` of a version 2 document; core/requirements.ts:KNOWN_FEATURES). A document
+ * that requires anything else is refused with an error naming it.
+ */
+inline const std::array<const char*, 8> KNOWN_FEATURES = {"inverseClipping", "vertexColors", "skinKeys", "attachmentFades",
+                                                          "drawOrderFolders", "boundingCircles", "nestedSkeletons", "skinSets"};
 
 /** Parse a .obone JSON document. Throws std::runtime_error on invalid input. */
 std::shared_ptr<const Document> loadJson(const std::string& text);

@@ -121,6 +121,8 @@ public struct OpenBoneDrawCommand: Equatable {
 public struct OpenBoneClipRange: Equatable {
     public var indexStart: Int
     public var indexCount: Int
+    /// An inverse mask: its commands draw only outside the triangles (stencil test "not equal").
+    public var inverse: Bool = false
 }
 
 /// A whole frame as GPU-ready buffers. Vertex layout (12 floats, 48 bytes):
@@ -159,7 +161,7 @@ public struct OpenBoneRenderMesh {
             for i in 0 ..< p.count / 2 { appendVertex(p[i * 2], p[i * 2 + 1], 0, 0, SIMD4(1, 1, 1, 1), SIMD3(0, 0, 0)) }
             let start = indices.count
             for i in clip.indices { indices.append(base + UInt32(i)) }
-            clips.append(OpenBoneClipRange(indexStart: start, indexCount: indices.count - start))
+            clips.append(OpenBoneClipRange(indexStart: start, indexCount: indices.count - start, inverse: clip.inverse))
         }
         for item in list.items { append(item) }
     }

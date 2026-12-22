@@ -2,9 +2,9 @@
 
 The OpenBone runtime for .NET: load `.obone` and `.obonb` files and play skeletons, animations and state machines.
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging and
-Rive-style interactive state machines. This package is a native C# port of the reference runtime. It covers skeletons,
-skins, every attachment type, animation mixing, IK, transform, path and physics constraints, particles, sprite
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging and
+interactive state machines. This package is a native C# port of the reference runtime. It covers skeletons,
+skins, every attachment type (bounding circles included), animation mixing, draw order folders, nested skeletons, IK, transform, path and physics constraints, particles, sprite
 sequences, text, packed atlases, state machines, events and audio commands. It passes the cross-language OpenBone
 conformance suite.
 
@@ -73,14 +73,14 @@ Without a script host, scripts attached to the document are skipped and everythi
 
 | Type | What it does |
 |---|---|
-| `DocumentLoader` | `Load(byte[])` reads `.obone` (JSON) or `.obonb` (binary) and returns a `Document`. `FromJson(string)` reads JSON. Throws `OpenBoneFormatException` for data that is not an OpenBone document or is a newer version, and `OpenBone.Json.JsonException` for malformed JSON. |
-| `Document` | The loaded data: artboard size and origin, images, fonts, atlas, skeleton, animations, state machines, scripts, audio. `Fonts` lists the document's own font files (`FontAsset`: `Family`, `Src` as a data: URI or a path relative to the document, `Weight`, `Style`); `PickFont(fontList, weight)` applies the matching rule every runtime shares (first family in the list the document has fonts for, closest weight). |
-| `OpenBoneInstance` | The usual entry point. `Play`, `UseStateMachine`, `Advance(dt)`, `DrawList()`, `Pointer`, `ArtboardToSkeleton`, events `Event`, `StateChanged`, `AudioCommand`. `OpenBoneInstance.Load(bytes)` loads and creates in one call. |
+| `DocumentLoader` | `Load(byte[])` reads `.obone` (JSON) or `.obonb` (binary) and returns a `Document`. `FromJson(string)` reads JSON. Throws `OpenBoneFormatException` for data that is not an OpenBone document, is a newer version or `requires` a feature this runtime lacks (`KnownFeatures`), and `OpenBone.Json.JsonException` for malformed JSON. |
+| `Document` | The loaded data: artboard size and origin, images, fonts, atlas, skeleton, animations, state machines, scripts, audio. `Fonts` lists the document's own font files (`FontAsset`: `Family`, `Src` as a data: URI or a path relative to the document, `Weight`, `Style`); `PickFont(fontList, weight)` applies the matching rule every runtime shares (first family in the list the document has fonts for, closest weight). `AtlasPagesForSkins(skins)` lists the atlas pages a game needs for these skins (shared pages plus the skins' own, for atlases packed per skin). |
+| `OpenBoneInstance` | The usual entry point. `Play`, `UseStateMachine`, `Advance(dt)`, `DrawList()`, `Pointer`, `ArtboardToSkeleton`, events `Event`, `StateChanged`, `AudioCommand`. `OpenBoneInstance.Load(bytes)` loads and creates in one call. `SaveState()` returns a playback snapshot (JSON: the tracks or state machine, physics, particles, skin; `ToString()` for text), `RestoreState(state or json)` puts it back here or in any runtime, `Clone()` copies the instance at the same point of its playback. |
 | `AnimationState` | Tracks and mixing: `SetAnimation`, `AddAnimation` (with delay and mix), `ClearTrack`, `ClearTracks`. |
-| `Skeleton` | Bones, slots and draw order: `FindBone`, `FindSlot`, `SetSkin`, `SetToSetupPose`, `UpdateWorldTransform`, `BoundingBoxes()`. |
-| `SkeletonBounds` | Active bounding boxes of one pose (skeleton space, y up): `Boxes`, `MinX`..`MaxY`, `Update`, `AabbContainsPoint`, `AabbIntersects`, `ContainsPoint(All)`, `IntersectsSegment(All)`, `IntersectsBounds(other)`. |
+| `Skeleton` | Bones, slots and draw order: `FindBone`, `FindSlot`, `SetSkin`, `SetToSetupPose`, `UpdateWorldTransform`, `BoundingBoxes()`, `BoundingCircle(slot, att)`. Nested skeletons: `SetNestedAnimation(name, animation, restart)`, `GetNestedTime`, `SetNestedTime`. |
+| `SkeletonBounds` | Active bounding boxes of one pose (skeleton space, y up): `Boxes` (polygons, or circles with `Circle = [cx, cy, r]`), `MinX`..`MaxY`, `Update`, `AabbContainsPoint`, `AabbIntersects`, `ContainsPoint(All)`, `IntersectsSegment(All)`, `IntersectsBounds(other)`. |
 | `StateMachineInstance` | `SetInput`, `SetBool`, `SetNumber`, `SetString`, `Fire`, `SetText`, `GetInput`, `ActiveStates`, events `StateChanged`, `InputChanged`, `Event`, `AudioCommand`, `Log`, `Error`. |
-| `DrawItem` | One piece of geometry: `Vertices`, `Uvs`, `Indices`, `Texture`, `TextureRect`, `Color`, `Colors` (per vertex), `Dark` (two-colour tint), `Blend`, `Clip`, `Text`, `Particles`. |
+| `DrawItem` | One piece of geometry: `Vertices`, `Uvs`, `Indices`, `Texture`, `TextureRect`, `Color`, `Colors` (per vertex: particles and meshes with vertex colours), `Dark` (two-colour tint), `Blend`, `Clip`, `Text`, `Particles`. |
 | `AudioCommand` | A sound instruction for your audio backend: `Type` is `play`, `stop` or `fade`, with the sound id, asset, bus, volume, rate, loop and fade times. |
 | `StateMachineOptions` | Options for state machines: `ScriptHost`. |
 | `IScriptHost` | Interface for a script engine. `OpenBone.Scripting.Jint` implements it. |

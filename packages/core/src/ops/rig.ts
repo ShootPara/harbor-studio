@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { attachmentOwner, defaultSkin, descendantIds, get, getAttachment, newId, sortBones } from "../document.ts";
-import { distToSegmentSq, gridMesh, shapeOutline, triangulate } from "../geometry.ts";
+import { pruneNested } from "../nested.ts";
+import { ellipseMesh, gridMesh, shapeOutline, stripMesh, triangulate } from "../geometry.ts";
 import { smoothKnots } from "../path.ts";
-import { apply as applyM, invert, worldRotation } from "../math.ts";
+import { apply as applyM, invert, lerpColor, parseHex, toHex, worldRotation } from "../math.ts";
 import { setupWorld } from "../setup.ts";
 import { constraintOrder, nextConstraintOrder } from "../constraints.ts";
 import type { Attachment, BoneData, OpenBoneDocument, SkinData, SliderData, TransformConstraintData, TransformMapping, VertexWeight } from "../types.ts";
 import { defineOp, hex, optId, ref } from "./registry.ts";
 import { checkSequenceProps } from "./sequence-props.ts";
-import { swapInfluence } from "../weights.ts";
+import { type BoneSegment, autoWeightsAt, swapInfluence } from "../weights.ts";
 
 const inherit = z.enum(["normal", "onlyTranslation", "noRotation", "noScale"]);
 const blend = z.enum(["normal", "additive", "multiply", "screen"]);
@@ -109,6 +110,7 @@ defineOp({
     if (sk.sliders) sk.sliders = sk.sliders.filter((c) => !c.bone || !ids.has(c.bone));
     for (const pose of sk.poses ?? []) for (const id of ids) delete pose.bones[id];
     dropConstraintTimelines(doc);
+    pruneNested(doc);
     for (const anim of doc.animations)
       anim.timelines = anim.timelines.filter(
         (t) => !(t.target === "bone" && ids.has(t.id)) && !((t.target === "slot" || t.target === "deform" || t.target === "sequence") && slotIds.has(t.id)),
@@ -196,8 +198,17 @@ defineOp({
     }
     doc.skeleton.path = doc.skeleton.path.filter((c) => c.target !== s.id);
     dropConstraintTimelines(doc);
+    pruneNested(doc);
     for (const anim of doc.animations)
-      anim.timelines = anim.timelines.filter((t) => !((t.target === "slot" || t.target === "deform" || t.target === "sequence" || t.target === "particles") && t.id === s.id));
+      anim.timelines = anim.timelines.filter((t) => {
+        if ((t.target === "slot" || t.target === "deform" || t.target === "sequence" || t.target === "particles") && t.id === s.id) return false;
+        if (t.target !== "drawOrder") return true;
+        // Draw order keys forget the slot; a folder left with fewer than two slots has nothing to order.
+        for (const k of t.keys) k.value = k.value.filter((id) => id !== s.id);
+        if (!("slots" in t)) return true;
+        t.slots = t.slots.filter((id) => id !== s.id);
+        return t.slots.length >= 2;
+      });
     for (const sm of doc.stateMachines) {
       for (const li of sm.listeners) li.actions = li.actions.filter((x) => !("slot" in x) || x.slot !== s.id);
       for (const l of sm.layers) for (const st of l.states) if (st.emitters) st.emitters = st.emitters.filter((e) => e.slot !== s.id);
@@ -225,10 +236,75 @@ function nonDefaultSkin(doc: OpenBoneDocument, ref: string, action: string): Ski
   return skin;
 }
 
-function assertSkinName(doc: OpenBoneDocument, name: string, except?: SkinData) {
+function assertSkinName(doc: OpenBoneDocument, name: string, except?: { name: string }) {
   if (!name.trim()) throw new Error("Skin name cannot be empty");
   if (doc.skeleton.skins.some((s) => s !== except && s.name === name)) throw new Error(`A skin named "${name}" already exists`);
+  if (doc.skeleton.skinSets?.some((s) => s !== except && s.name === name)) throw new Error(`A skin set named "${name}" already exists`);
 }
+
+const skinSetSkins = z.array(ref("Skin")).min(1).describe("Skins in the set, in order: a later skin's attachment wins where two have the same slot and name");
+
+/** Skin ids for a skin set (no default skin, no repeats). */
+function setMembers(doc: OpenBoneDocument, refs: string[]): string[] {
+  const ids: string[] = [];
+  for (const r of refs) {
+    const s = get.skin(doc, r);
+    if (s === defaultSkin(doc)) throw new Error("The default skin is always shown under every skin: leave it out of skin sets");
+    if (!ids.includes(s.id)) ids.push(s.id);
+  }
+  return ids;
+}
+
+function getSkinSet(doc: OpenBoneDocument, r: string) {
+  const set = doc.skeleton.skinSets?.find((s) => s.id === r || s.name === r);
+  if (!set) throw new Error(`Skin set "${r}" not found${doc.skeleton.skinSets?.length ? ` (skin sets: ${doc.skeleton.skinSets.map((s) => s.name).join(", ")})` : " (there are none)"}`);
+  return set;
+}
+
+defineOp({
+  name: "addSkinSet",
+  group: "rig",
+  description:
+    "Add a skin set: skins shown together (e.g. a hat skin + a coat skin). Set it like a skin (by name) in the editor, in runtimes (setSkin) or in skin keys; later skins win where two have the same slot and attachment name.",
+  schema: z.object({ id: optId, name: z.string(), skins: skinSetSkins }),
+  apply(doc, a) {
+    assertSkinName(doc, a.name);
+    const id = (a.id ??= newId("skinset"));
+    (doc.skeleton.skinSets ??= []).push({ id, name: a.name, skins: setMembers(doc, a.skins) });
+    return { id };
+  },
+});
+
+defineOp({
+  name: "updateSkinSet",
+  group: "rig",
+  description: "Rename a skin set or change its skins (the whole list, in order).",
+  schema: z.object({ skinSet: z.string().describe("Skin set id or name"), name: z.string().optional(), skins: skinSetSkins.optional() }),
+  apply(doc, a) {
+    const set = getSkinSet(doc, a.skinSet);
+    if (a.name !== undefined && a.name !== set.name) {
+      assertSkinName(doc, a.name, set);
+      set.name = a.name;
+    }
+    if (a.skins) set.skins = setMembers(doc, a.skins);
+    return {};
+  },
+});
+
+defineOp({
+  name: "deleteSkinSet",
+  group: "rig",
+  description: "Delete a skin set (its skins stay). Skin keys that switched to it go back to the game's skin.",
+  schema: z.object({ skinSet: z.string().describe("Skin set id or name") }),
+  apply(doc, a) {
+    const set = getSkinSet(doc, a.skinSet);
+    doc.skeleton.skinSets = doc.skeleton.skinSets!.filter((s) => s !== set);
+    if (!doc.skeleton.skinSets.length) delete doc.skeleton.skinSets;
+    for (const anim of doc.animations)
+      for (const tl of anim.timelines) if (tl.target === "skin") for (const k of tl.keys) if (k.value === set.id) k.value = null;
+    return {};
+  },
+});
 
 defineOp({
   name: "renameSkin",
@@ -251,6 +327,20 @@ defineOp({
   apply(doc, a) {
     const skin = nonDefaultSkin(doc, a.skin, "deleted");
     doc.skeleton.skins = doc.skeleton.skins.filter((s) => s !== skin);
+    // Skin sets drop it; a set left empty goes too.
+    if (doc.skeleton.skinSets) {
+      for (const set of doc.skeleton.skinSets) set.skins = set.skins.filter((id) => id !== skin.id);
+      const empty = new Set(doc.skeleton.skinSets.filter((set) => !set.skins.length).map((set) => set.id));
+      doc.skeleton.skinSets = doc.skeleton.skinSets.filter((set) => !empty.has(set.id));
+      if (!doc.skeleton.skinSets.length) delete doc.skeleton.skinSets;
+      for (const anim of doc.animations)
+        for (const tl of anim.timelines) if (tl.target === "skin") for (const k of tl.keys) if (k.value !== null && empty.has(k.value)) k.value = null;
+    }
+    // Skin keys that switched to it go back to the game's skin.
+    for (const anim of doc.animations)
+      for (const tl of anim.timelines) if (tl.target === "skin") for (const k of tl.keys) if (k.value === skin.id) k.value = null;
+    // Its own atlas pages become shared ones.
+    for (const p of doc.atlas?.pages ?? []) if (p.skin === skin.id) delete p.skin;
     return {};
   },
 });
@@ -449,7 +539,7 @@ defineOp({
   name: "addMesh",
   group: "attachment",
   description:
-    "Attach a deformable mesh. Either give a grid (cols x rows over the image, centred at x,y) or explicit vertices/uvs/triangles.",
+    "Attach a deformable mesh. Either give a shape over the image (centred at x,y): grid (cols x rows, default), ellipse (`segments` round the edge, `rings` inside) or strip (one row of `segments` quads along the longer side, for tails and ropes), or explicit vertices/uvs/triangles.",
   schema: z.object({
     ...attTarget,
     image: ref("Image"),
@@ -457,13 +547,17 @@ defineOp({
     y: z.number().default(0),
     width: z.number().positive().optional(),
     height: z.number().positive().optional(),
+    shape: z.enum(["grid", "ellipse", "strip"]).default("grid"),
     cols: z.number().int().min(1).max(64).default(4),
     rows: z.number().int().min(1).max(64).default(4),
+    segments: z.number().int().min(1).max(128).optional().describe("ellipse: hull vertices (default 16); strip: quads (default 8)"),
+    rings: z.number().int().min(1).max(16).default(2).describe("ellipse: rings of vertices inside (1 = only the centre)"),
     vertices: z.array(z.number()).optional(),
     uvs: z.array(z.number()).optional(),
     triangles: z.array(z.number().int()).optional(),
     hull: z.number().int().optional(),
     color: hex.default("#ffffff"),
+    colors: z.array(hex).optional().describe("Vertex colours: one per vertex (explicit vertices only), blended across each triangle"),
   }),
   apply(doc, a) {
     const img = get.image(doc, a.image);
@@ -472,13 +566,20 @@ defineOp({
       mesh = { vertices: a.vertices, uvs: a.uvs, triangles: a.triangles, hull: a.hull ?? a.vertices.length / 2 };
       if (a.uvs.length !== a.vertices.length) throw new Error("uvs and vertices must have the same length");
     } else {
-      mesh = gridMesh(a.width ?? img.width, a.height ?? img.height, a.cols, a.rows, a.x, a.y);
+      const w = a.width ?? img.width;
+      const h = a.height ?? img.height;
+      mesh =
+        a.shape === "ellipse"
+          ? ellipseMesh(w, h, a.segments ?? 16, a.rings, a.x, a.y)
+          : a.shape === "strip"
+            ? stripMesh(w, h, a.segments ?? 8, a.x, a.y)
+            : gridMesh(w, h, a.cols, a.rows, a.x, a.y);
     }
     return putAttachment(
       doc,
       a.slot,
       a.skin,
-      { type: "mesh", name: a.name ?? img.name, image: img.id, ...mesh, color: a.color },
+      { type: "mesh", name: a.name ?? img.name, image: img.id, ...mesh, color: a.color, ...(a.colors ? { colors: checkVertexColors(a.colors, mesh.vertices.length / 2) } : {}) },
       a.activate,
     );
   },
@@ -520,7 +621,8 @@ defineOp({
 defineOp({
   name: "addBoundingBox",
   group: "attachment",
-  description: "Attach a bounding-box polygon (hit area for listeners/pointer events). Give vertices or a rect.",
+  description:
+    "Attach a bounding box (hit area for listeners, pointer events and the game's collision queries): a polygon (vertices, or a rect of width x height), or a bounding circle (radius), centred at x,y in the slot bone's space.",
   schema: z.object({
     ...attTarget,
     activate: z.boolean().default(false),
@@ -529,8 +631,11 @@ defineOp({
     y: z.number().default(0),
     width: z.number().positive().optional(),
     height: z.number().positive().optional(),
+    radius: z.number().positive().optional().describe("A bounding circle of this radius instead of a polygon (cheaper to test)"),
   }),
   apply(doc, a) {
+    if (a.radius !== undefined)
+      return putAttachment(doc, a.slot, a.skin, { type: "boundingBox", name: a.name ?? "hitcircle", vertices: [], circle: { x: a.x, y: a.y, radius: a.radius } }, a.activate);
     let v = a.vertices;
     if (!v) {
       const w = (a.width ?? 100) / 2;
@@ -556,6 +661,7 @@ defineOp({
     points: z.array(z.number()).optional().describe("Polygon points flat [x0,y0,...] (shape polygon)"),
     vertices: z.array(z.number()).optional().describe("Raw outline flat [x0,y0,...] in slot-bone space; overrides shape"),
     end: ref("Last clipped slot").nullable().default(null).describe("Last slot that is clipped; null = every slot drawn after this one"),
+    inverse: z.boolean().default(false).describe("Hide what is inside the outline instead of outside it (cut-outs, holes, reveal wipes)"),
   }),
   apply(doc, a) {
     const vertices =
@@ -565,7 +671,7 @@ defineOp({
       );
     checkClipPolygon(vertices);
     const end = a.end === null ? null : get.slot(doc, a.end).id;
-    return putAttachment(doc, a.slot, a.skin, { type: "clipping", name: a.name ?? "mask", vertices, end }, a.activate);
+    return putAttachment(doc, a.slot, a.skin, { type: "clipping", name: a.name ?? "mask", vertices, end, ...(a.inverse ? { inverse: true } : {}) }, a.activate);
   },
 });
 
@@ -655,6 +761,28 @@ defineOp({
     if (att.type === "clipping") {
       if ("vertices" in props) checkClipPolygon(props.vertices);
       if ("end" in props) props.end = props.end == null ? null : get.slot(doc, String(props.end)).id;
+      if ("inverse" in props) {
+        if (typeof props.inverse !== "boolean") throw new Error("inverse must be true or false");
+        // false is the default: leave the field out rather than storing it.
+        if (!props.inverse) {
+          delete props.inverse;
+          delete att.inverse;
+        }
+      }
+    }
+    if (att.type === "boundingBox" && "circle" in props) {
+      const c = props.circle as { x?: unknown; y?: unknown; radius?: unknown } | null | undefined;
+      if (c == null) {
+        // circle: null turns a bounding circle back into a polygon.
+        delete props.circle;
+        delete att.circle;
+      } else {
+        if (typeof c !== "object" || !(typeof c.radius === "number" && c.radius > 0)) throw new Error("circle needs a radius above 0");
+        props.circle = { x: Number(c.x ?? att.circle?.x ?? 0), y: Number(c.y ?? att.circle?.y ?? 0), radius: c.radius };
+        // A circle has no polygon to weight.
+        if (!("vertices" in props)) props.vertices = [];
+        delete att.weights;
+      }
     }
     if (att.type === "path" && "weights" in props && props.weights == null) {
       // weights: null unbinds the path (its vertices are then used as given, in slot-bone space).
@@ -700,13 +828,17 @@ function rebindWeights(doc: OpenBoneDocument, slotBone: string, att: Weighted & 
  */
 function updateMesh(doc: OpenBoneDocument, slotBone: string, att: MeshAtt, props: Record<string, unknown>) {
   if (att.linked) {
-    const geometry = ["vertices", "uvs", "triangles", "hull", "weights"].filter((k) => k in props);
+    const geometry = ["vertices", "uvs", "triangles", "hull", "weights", "colors"].filter((k) => k in props);
     if (geometry.length && props.linked !== null)
       throw new Error(`"${att.name}" is a linked mesh: its ${geometry.join(", ")} come from "${att.linked.mesh}". Edit that mesh, or unlink this one first (props: {linked: null}).`);
   }
   if (props.linked === null) {
     delete att.linked;
     delete props.linked;
+  }
+  if (props.colors === null) {
+    delete att.colors;
+    delete props.colors;
   }
   const oldN = att.vertices.length / 2;
   const next = { ...att, ...props } as MeshAtt;
@@ -725,6 +857,9 @@ function updateMesh(doc: OpenBoneDocument, slotBone: string, att: MeshAtt, props
     throw new Error(`triangles must be index triples in 0..${n - 1}`);
   // Re-bind the weighted mesh so the new vertex positions take effect.
   if ("vertices" in props && !("weights" in props) && att.weights) next.weights = rebindWeights(doc, slotBone, { vertices: att.vertices, weights: att.weights }, next.vertices);
+  // Vertex colours follow the vertices: a new vertex takes the colour of the nearest old one.
+  if ("vertices" in props && !("colors" in props) && att.colors && n !== oldN) next.colors = nearestColors(doc, slotBone, { ...att, colors: att.colors }, next.vertices);
+  if (next.colors) next.colors = checkVertexColors(next.colors, n);
   if (next.weights) {
     if (!Array.isArray(next.weights) || next.weights.length !== n) throw new Error(`weights must have one entry per vertex (${n})`);
     for (const list of next.weights)
@@ -733,6 +868,82 @@ function updateMesh(doc: OpenBoneDocument, slotBone: string, att: MeshAtt, props
   Object.assign(att, next);
   return { vertices: n, triangles: next.triangles.length / 3 };
 }
+
+/** Validate vertex colours: one hex colour per vertex. */
+function checkVertexColors(colors: unknown, n: number): string[] {
+  if (!Array.isArray(colors) || colors.length !== n || colors.some((c) => typeof c !== "string" || !hex.safeParse(c).success))
+    throw new Error(`colors must have one hex colour per vertex (${n})`);
+  return colors as string[];
+}
+
+/** Vertex colours for new `vertices` (slot-bone local): each takes the colour of the nearest old vertex in the setup pose. */
+function nearestColors(doc: OpenBoneDocument, slotBone: string, att: MeshAtt & { colors: string[] }, vertices: number[]): string[] {
+  const world = setupWorld(doc);
+  const slotM = world.get(slotBone)!;
+  const old = Array.from({ length: att.vertices.length / 2 }, (_, v) => vertexSetupWorld(att, world, slotBone, v));
+  return Array.from({ length: vertices.length / 2 }, (_, v) => {
+    const [wx, wy] = applyM(slotM, vertices[v * 2], vertices[v * 2 + 1]);
+    let best = Infinity;
+    let from = 0;
+    old.forEach(([ox, oy], i) => {
+      const d = (ox - wx) ** 2 + (oy - wy) ** 2;
+      if (d < best) [best, from] = [d, i];
+    });
+    return att.colors[Math.min(from, att.colors.length - 1)];
+  });
+}
+
+defineOp({
+  name: "setVertexColors",
+  group: "attachment",
+  description:
+    "Colour a mesh's vertices (multiplied with its image; blended smoothly across each triangle). Give `color` for some or all vertices, a `gradient` between two setup-pose world points, or `clear: true` to remove vertex colours.",
+  schema: z.object({
+    slot: ref("Slot"),
+    attachment: z.string(),
+    skin: ref("Skin").optional(),
+    color: hex.optional().describe("Colour for `vertices` (default every vertex)"),
+    vertices: z.array(z.number().int().min(0)).optional().describe("Vertex indices to colour (default all)"),
+    gradient: z
+      .object({
+        from: z.object({ x: z.number(), y: z.number() }),
+        to: z.object({ x: z.number(), y: z.number() }),
+        colors: z.array(hex).length(2).describe("Colour at `from` and at `to`"),
+      })
+      .optional()
+      .describe("Linear gradient across the mesh, in setup-pose world coordinates (applied to `vertices`, default all)"),
+    clear: z.boolean().optional().describe("Remove the vertex colours"),
+  }),
+  apply(doc, a) {
+    const slot = get.slot(doc, a.slot);
+    const att = getAttachment(doc, slot.id, a.attachment, a.skin ? get.skin(doc, a.skin).id : undefined);
+    if (!att || att.type !== "mesh") throw new Error(`"${a.attachment}" on slot "${slot.name}" is not a mesh`);
+    if (att.linked) throw new Error(`"${att.name}" is a linked mesh: its vertex colours come from "${att.linked.mesh}"`);
+    if (a.clear) {
+      delete att.colors;
+      return { vertices: 0 };
+    }
+    if (!a.color && !a.gradient) throw new Error("Give a color, a gradient or clear: true");
+    const n = att.vertices.length / 2;
+    const verts = a.vertices ?? Array.from({ length: n }, (_, i) => i);
+    for (const v of verts) if (v >= n) throw new Error(`Vertex ${v} is out of range (the mesh has ${n})`);
+    const colors = att.colors?.length === n ? att.colors.slice() : Array.from({ length: n }, () => "#ffffff");
+    const world = a.gradient ? setupWorld(doc) : null;
+    for (const v of verts) {
+      if (a.gradient && world) {
+        const { from, to } = a.gradient;
+        const [wx, wy] = vertexSetupWorld(att, world, slot.bone, v);
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 > 1e-12 ? Math.min(1, Math.max(0, ((wx - from.x) * dx + (wy - from.y) * dy) / len2)) : 0;
+        colors[v] = toHex(lerpColor(parseHex(a.gradient.colors[0]), parseHex(a.gradient.colors[1]), t));
+      } else colors[v] = a.color!;
+    }
+    att.colors = colors.map((c) => toHex(parseHex(c)));
+    return { vertices: verts.length };
+  },
+});
 
 defineOp({
   name: "deleteAttachment",
@@ -753,6 +964,23 @@ defineOp({
   },
 });
 
+/** Extra meshes for the weight ops: the same operation on several meshes, as one step. */
+const moreMeshes = z
+  .array(z.object({ slot: ref("Slot"), attachment: z.string(), skin: ref("Skin").optional() }))
+  .optional()
+  .describe("More meshes to do the same to, in the same step");
+
+type MeshRef = { slot: string; attachment: string; skin?: string };
+
+/** Run `fn` on the op's own mesh, then on each of `more`; a single mesh returns its own result. */
+function forEachMesh(a: MeshRef & { more?: MeshRef[] }, fn: (t: MeshRef, first: boolean) => Record<string, unknown>) {
+  const first = fn({ slot: a.slot, attachment: a.attachment, skin: a.skin }, true);
+  if (!a.more?.length) return first;
+  let vertices = Number(first.vertices ?? 0);
+  for (const t of a.more) vertices += Number(fn({ slot: t.slot, attachment: t.attachment, skin: t.skin }, false).vertices ?? 0);
+  return { meshes: a.more.length + 1, vertices };
+}
+
 defineOp({
   name: "autoWeights",
   group: "attachment",
@@ -765,37 +993,43 @@ defineOp({
     bones: z.array(ref("Bone")).min(1).describe("Bones that may influence the mesh"),
     maxInfluences: z.number().int().min(1).max(4).default(2),
     falloff: z.number().positive().default(2).describe("Higher = sharper transitions"),
+    maxDistance: z
+      .number()
+      .positive()
+      .optional()
+      .describe("Reach in skeleton units: bones farther than this from a vertex don't influence it (its nearest bone always does). Default: no limit"),
+    more: moreMeshes,
   }),
-  apply(doc, a) {
+  apply: (doc, a) => forEachMesh(a, (t) => autoWeightsOne(doc, { ...a, ...t })),
+});
+
+function autoWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: string; skin?: string; bones: string[]; maxInfluences: number; falloff: number; maxDistance?: number }) {
+  {
     const slot = get.slot(doc, a.slot);
     const att = getAttachment(doc, slot.id, a.attachment, a.skin ? get.skin(doc, a.skin).id : undefined);
     if (!att || (att.type !== "mesh" && att.type !== "path" && att.type !== "boundingBox")) throw new Error("autoWeights needs a mesh, path or bounding-box attachment");
     const world = setupWorld(doc);
     const slotM = world.get(slot.bone)!;
     const bones = a.bones.map((r) => get.bone(doc, r));
+    const segs: BoneSegment[] = bones.map((b) => {
+      const m = world.get(b.id)!;
+      const [ex, ey] = applyM(m, Math.max(b.length, 1e-3), 0);
+      return { id: b.id, ax: m.x, ay: m.y, ex, ey };
+    });
     const weights: VertexWeight[][] = [];
     for (let i = 0; i < att.vertices.length; i += 2) {
       const [wx, wy] = applyM(slotM, att.vertices[i], att.vertices[i + 1]);
-      const scored = bones.map((b) => {
-        const m = world.get(b.id)!;
-        const [ex, ey] = applyM(m, Math.max(b.length, 1e-3), 0);
-        const d = Math.sqrt(distToSegmentSq(wx, wy, m.x, m.y, ex, ey));
-        return { b, m, score: 1 / Math.pow(d + 1, a.falloff) };
-      });
-      scored.sort((p, q) => q.score - p.score);
-      const top = scored.slice(0, a.maxInfluences);
-      const total = top.reduce((s, t) => s + t.score, 0);
       weights.push(
-        top.map(({ b, m, score }) => {
-          const [lx, ly] = applyM(invert(m), wx, wy);
-          return { bone: b.id, x: lx, y: ly, weight: score / total };
+        autoWeightsAt(wx, wy, segs, a.maxInfluences, a.falloff, a.maxDistance).map(({ id, weight }) => {
+          const [lx, ly] = applyM(invert(world.get(id)!), wx, wy);
+          return { bone: id, x: lx, y: ly, weight };
         }),
       );
     }
     att.weights = weights;
     return { vertices: weights.length };
-  },
-});
+  }
+}
 
 type MeshAtt = Extract<Attachment, { type: "mesh" }>;
 type World = ReturnType<typeof setupWorld>;
@@ -996,10 +1230,15 @@ defineOp({
     slot: ref("Slot"),
     attachment: z.string(),
     skin: ref("Skin").optional(),
-    vertices: z.array(z.number().int().min(0)).optional().describe("Vertex indices (default all)"),
+    vertices: z.array(z.number().int().min(0)).optional().describe("Vertex indices (default all; only for the first mesh)"),
     strength: z.number().min(0).max(1).default(0.5),
+    more: moreMeshes,
   }),
-  apply(doc, a) {
+  apply: (doc, a) => forEachMesh(a, (t, first) => smoothWeightsOne(doc, { ...a, ...t, vertices: first ? a.vertices : undefined })),
+});
+
+function smoothWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: string; skin?: string; vertices?: number[]; strength: number }) {
+  {
     const { att, table, n } = meshWeightTable(doc, a.slot, a.attachment, a.skin);
     const verts = a.vertices ?? Array.from({ length: n }, (_, i) => i);
     const nb = new Map<number, Set<number>>();
@@ -1019,8 +1258,8 @@ defineOp({
     });
     verts.forEach((v, i) => (table[v] = next[i]));
     return writeWeights(doc, a.slot, a.attachment, toEdits(table, verts), "smoothWeights", a.skin);
-  },
-});
+  }
+}
 
 defineOp({
   name: "pruneWeights",
@@ -1030,11 +1269,16 @@ defineOp({
     slot: ref("Slot"),
     attachment: z.string(),
     skin: ref("Skin").optional(),
-    vertices: z.array(z.number().int().min(0)).optional(),
+    vertices: z.array(z.number().int().min(0)).optional().describe("Vertex indices (default all; only for the first mesh)"),
     threshold: z.number().min(0).max(1).default(0.05),
     maxInfluences: z.number().int().min(1).max(8).default(4),
+    more: moreMeshes,
   }),
-  apply(doc, a) {
+  apply: (doc, a) => forEachMesh(a, (t, first) => pruneWeightsOne(doc, { ...a, ...t, vertices: first ? a.vertices : undefined })),
+});
+
+function pruneWeightsOne(doc: OpenBoneDocument, a: { slot: string; attachment: string; skin?: string; vertices?: number[]; threshold: number; maxInfluences: number }) {
+  {
     const { table, n } = meshWeightTable(doc, a.slot, a.attachment, a.skin);
     const verts = (a.vertices ?? Array.from({ length: n }, (_, i) => i)).filter((v) => {
       const kept = [...table[v]].sort((x, y) => y[1] - x[1]).filter(([, w], i) => i === 0 || (w >= a.threshold && i < a.maxInfluences));
@@ -1045,8 +1289,8 @@ defineOp({
     });
     if (!verts.length) return { vertices: 0 };
     return writeWeights(doc, a.slot, a.attachment, toEdits(table, verts), "pruneWeights", a.skin);
-  },
-});
+  }
+}
 
 defineOp({
   name: "swapWeights",
@@ -1483,6 +1727,7 @@ defineOp({
     sk.physics = sk.physics.filter((c) => !match(c));
     if (count() === before) throw new Error(`Constraint "${a.constraint}" not found`);
     dropConstraintTimelines(doc);
+    pruneNested(doc);
     return {};
   },
 });

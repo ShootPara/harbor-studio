@@ -1,7 +1,7 @@
 import { animationDuration } from "@openbone/core";
 import { bakeConstraints } from "@openbone/runtime";
 import { askForm } from "./dialogs.tsx";
-import { activeSkin, apply, doc, toast, transaction } from "./state.ts";
+import { apply, doc, shownSkinId, toast, transaction } from "./state.ts";
 
 /**
  * Bake constraints into keys ("key constrained"): asks for the range, sample rate and key tolerance, then writes the
@@ -58,7 +58,7 @@ export async function bakeConstraintsAsk(animationId: string, selectedBone?: str
       fps: Number(r.fps),
       tolerance: Number(r.tolerance),
       disableConstraints: r.disable === "off",
-      skin: activeSkin()?.id,
+      skin: shownSkinId(),
     });
     if (!res.ops.length) return toast("Nothing to bake: the constrained bones never leave their setup pose");
     transaction("Bake constraints", () => {

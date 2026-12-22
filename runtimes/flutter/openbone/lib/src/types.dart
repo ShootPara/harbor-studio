@@ -85,6 +85,7 @@ class OpenBoneTexture {
     required this.isAtlasPage,
     required this.premultipliedAlpha,
     this.sampling = const OpenBoneTextureSampling(),
+    this.skin,
   });
   final String id, name, src;
   final double width, height;
@@ -95,6 +96,9 @@ class OpenBoneTexture {
 
   /// How to sample it: the document's `textureFilter` and the atlas's own filters and wraps.
   final OpenBoneTextureSampling sampling;
+
+  /// Atlas per skin: the skin id whose images this page holds (null = shared, or not a page).
+  final String? skin;
 }
 
 /// Texture filters; mipmap filters name the texel part first, then the level part.
@@ -308,6 +312,7 @@ class OpenBoneDrawItem {
     this.dark,
     this.colors,
     required this.clip,
+    this.clipInverse = false,
     this.text,
     this.strokeColor,
     this.strokeWidth = 0,
@@ -334,11 +339,15 @@ class OpenBoneDrawItem {
   /// Two-colour tint dark RGB: output = dark + (color - dark) * texture.rgb. Null = plain multiply.
   final Float32List? dark;
 
-  /// Per-vertex straight RGBA (particles).
+  /// Per-vertex straight RGBA, tint included (replaces [color]): particle batches and meshes with vertex colours
+  /// (whose [color] stays the slot × attachment tint).
   final Float32List? colors;
 
   /// Index into [OpenBoneDrawList.clips], or -1.
   final int clip;
+
+  /// True when [clip] is an inverse mask: the item is drawn only outside the mask's polygon.
+  final bool clipInverse;
   final OpenBoneText? text;
 
   /// Shapes: stroke colour (null = no stroke) and width.
@@ -348,12 +357,15 @@ class OpenBoneDrawItem {
 }
 
 class OpenBoneClip {
-  const OpenBoneClip(this.slot, this.polygon, this.indices);
+  const OpenBoneClip(this.slot, this.polygon, this.indices, [this.inverse = false]);
   final String slot;
 
   /// x,y pairs.
   final Float32List polygon;
   final Uint16List indices;
+
+  /// Draw the clipped items only outside [polygon] instead of inside it.
+  final bool inverse;
 }
 
 class OpenBoneDrawList {

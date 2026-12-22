@@ -35,6 +35,8 @@ export interface OpenBoneFileConfig {
   baseUrl?: string;
   /** Map an image path from the document to the URL to load. */
   resolveImageUrl?: (src: string) => string;
+  /** Atlas per skin: load only the pages these skins need (names or ids; null = the shared pages). Default: every page. */
+  skins?: readonly (string | null)[];
   /** Load the QuickJS sandbox for documents with scripts (default true). */
   scripts?: boolean;
   xhrSettings?: Phaser.Types.Loader.XHRSettingsObject;
@@ -74,7 +76,7 @@ export class OpenBoneFile extends Phaser.Loader.File {
       const baseUrl = this.opts.baseUrl ?? folderOf(this.src);
       const textureKeys = new Map<string, string>();
       const textures = this.loader.textureManager;
-      for (const req of textureRequests(doc, baseUrl, this.opts.resolveImageUrl)) {
+      for (const req of textureRequests(doc, baseUrl, this.opts.resolveImageUrl, this.opts.skins)) {
         const key = textureKey(this.key, req.id);
         textureKeys.set(req.id, key);
         // Queued while the loader runs: it finishes only after these images too.

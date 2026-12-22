@@ -5,8 +5,8 @@ A drop-in `<openbone-player>` web component and a `Player` class for OpenBone an
 [![npm](https://img.shields.io/npm/v/@openbone/player)](https://www.npmjs.com/package/@openbone/player)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package is the quickest way to put an OpenBone file on
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package is the quickest way to put an OpenBone file on
 a web page. It loads a `.obone` or `.obonb` document and its images, runs the animation or state machine with
 [`@openbone/runtime`](https://www.npmjs.com/package/@openbone/runtime), draws with
 [`@openbone/render-webgl`](https://www.npmjs.com/package/@openbone/render-webgl) (falling back to

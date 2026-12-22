@@ -55,7 +55,7 @@ Skeleton space is **y-up**, with rotations in degrees counter-clockwise. The art
 
 ### A frame
 
-Animation values are **absolute** (as in Rive): a key says "rotation = 45", not "setup + 45". Each frame the runtime:
+Animation values are **absolute**: a key says "rotation = 45", not "setup + 45". Each frame the runtime:
 
 1. resets to the setup pose,
 2. applies the animation tracks or state-machine layers with their alpha, then script overrides,

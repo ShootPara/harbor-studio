@@ -26,6 +26,8 @@ export interface OpenBoneAsset {
 
 export interface LoadOptions extends FetchOptions {
   resolveImageUrl?: (src: string) => string;
+  /** Atlas per skin: load only the pages these skins need (names or ids; null = the shared pages). Default: every page. */
+  skins?: readonly (string | null)[];
   /** Generate mipmaps (default true: smoother when the object is small or seen at an angle). */
   mipmaps?: boolean;
 }
@@ -61,7 +63,7 @@ export function prepareTexture<T extends THREE.Texture>(t: T, mipmaps = true, pr
 /** Load a .obone / .obonb document and its images (atlas pages when packed) as Three.js textures. */
 export async function loadOpenBone(src: OpenBoneSource, opts: LoadOptions = {}): Promise<OpenBoneAsset> {
   const { doc, baseUrl } = await loadDocument(src, opts);
-  const images = await loadTextures(doc, baseUrl, { resolveImageUrl: opts.resolveImageUrl });
+  const images = await loadTextures(doc, baseUrl, { resolveImageUrl: opts.resolveImageUrl, skins: opts.skins });
   const textures = new Map<string, THREE.Texture>();
   const pma = premultipliedTextures(doc);
   const sampling = textureSamplings(doc);
@@ -138,7 +140,7 @@ function warnWithoutStencil(renderer: THREE.WebGLRenderer) {
 let stencilRef = 0;
 const nextStencilRef = () => (stencilRef = (stencilRef % 255) + 1);
 
-type MaterialKind = { kind: "draw"; stencil: number; dark?: boolean } | { kind: "mask"; stencil: number };
+type MaterialKind = { kind: "draw"; stencil: number; dark?: boolean; inverse?: boolean } | { kind: "mask"; stencil: number };
 
 /** A batch mesh whose buffers grow as needed and are re-filled each frame (no per-frame allocations). */
 class BatchMesh extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
@@ -330,7 +332,8 @@ export class OpenBoneObject3D extends THREE.Group {
 
   private material(texture: THREE.Texture, blend: Batch["blend"], k: MaterialKind): THREE.ShaderMaterial {
     const dark = k.kind === "draw" && !!k.dark;
-    const key = `${texture.uuid}|${blend}|${k.kind}|${k.stencil}${dark ? "|dark" : ""}`;
+    const inverse = k.kind === "draw" && !!k.inverse;
+    const key = `${texture.uuid}|${blend}|${k.kind}|${k.stencil}${dark ? "|dark" : ""}${inverse ? "|inverse" : ""}`;
     let m = this.materials.get(key);
     if (m) {
       m.uniforms.opacity.value = this.opacity;
@@ -362,7 +365,8 @@ export class OpenBoneObject3D extends THREE.Group {
       m.stencilWrite = true;
       m.stencilWriteMask = 0;
       m.stencilRef = k.stencil;
-      m.stencilFunc = THREE.EqualStencilFunc;
+      // Inverse masks draw everywhere the mask did not write its reference.
+      m.stencilFunc = inverse ? THREE.NotEqualStencilFunc : THREE.EqualStencilFunc;
       m.stencilFail = m.stencilZFail = m.stencilZPass = THREE.KeepStencilOp;
     }
     this.materials.set(key, m);
@@ -431,7 +435,7 @@ export class OpenBoneObject3D extends THREE.Group {
       }
       const mesh = (this.meshes[i] ??= new BatchMesh());
       mesh.fill(b.vertices, b.indices, b.uvs, b.colors, b.dark);
-      mesh.material = this.material(this.textureFor(b), b.blend, { kind: "draw", stencil: ref, dark: !!b.dark });
+      mesh.material = this.material(this.textureFor(b), b.blend, { kind: "draw", stencil: ref, dark: !!b.dark, inverse: !!clip?.inverse });
       mesh.renderOrder = order++;
       this.add(mesh);
     });

@@ -59,6 +59,9 @@ class OpenBoneDocument implements Finalizable {
   late final double width, height, originX, originY;
   late final List<OpenBoneAnimationInfo> animations;
   late final List<String> skins;
+
+  /// Skin set names: `setSkin` takes one like a skin and shows its skins together (a later skin's attachment wins).
+  late final List<String> skinSets;
   late final List<OpenBoneStateMachineInfo> stateMachines;
 
   /// Atlas pages first, then images.
@@ -111,6 +114,22 @@ class OpenBoneDocument implements Finalizable {
   }
 
   /// Creates a playable instance. With [scripts], document scripts run in the embedded QuickJS sandbox.
+  /// Atlas per skin: the atlas pages a game needs to show these skins (names or ids; null, unknown names and the
+  /// default skin add nothing): every shared page and the given skins' pages, in file order.
+  List<OpenBoneTexture> atlasPagesForSkins(List<String?> skins) => using((arena) {
+        final refs = arena<Pointer<Char>>(skins.isEmpty ? 1 : skins.length);
+        for (var i = 0; i < skins.length; i++) {
+          final s = skins[i];
+          refs[i] = s == null ? nullptr : s.toNativeUtf8(allocator: arena).cast();
+        }
+        final b = OpenBoneNative.bindings;
+        final n = b.ob_document_atlas_pages_for_skins(handle, refs, skins.length, nullptr, 0);
+        if (n <= 0) return <OpenBoneTexture>[];
+        final out = arena<Int>(n);
+        b.ob_document_atlas_pages_for_skins(handle, refs, skins.length, out, n);
+        return [for (var i = 0; i < n; i++) if (out[i] < textures.length) textures[out[i]]];
+      });
+
   OpenBoneInstance createInstance({bool scripts = true}) => OpenBoneInstance(this, scripts: scripts);
 
   /// Artboard coordinates (y down, origin top-left) to skeleton space (y up).
@@ -142,6 +161,7 @@ class OpenBoneDocument implements Finalizable {
           OpenBoneAnimationInfo(b.ob_document_animation_name(_ptr, i).dart, b.ob_document_animation_duration(_ptr, i)),
       ];
       skins = [for (var i = 0; i < b.ob_document_skin_count(_ptr); i++) b.ob_document_skin_name(_ptr, i).dart];
+      skinSets = [for (var i = 0; i < b.ob_document_skin_set_count(_ptr); i++) b.ob_document_skin_set_name(_ptr, i).dart];
 
       final name = arena<Pointer<Char>>();
       final value = arena<ob_value>();
@@ -183,6 +203,7 @@ class OpenBoneDocument implements Finalizable {
               isAtlasPage: tex.ref.is_atlas_page != 0,
               premultipliedAlpha: tex.ref.premultiplied_alpha != 0,
               sampling: sampling(i),
+              skin: b.ob_document_atlas_page_skin(_ptr, i).dartOrNull,
             ),
       ];
 

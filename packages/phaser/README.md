@@ -5,8 +5,8 @@ OpenBone runtime for Phaser 3.60+ and Phaser 4: a scene plugin, a loader file ty
 [![npm](https://img.shields.io/npm/v/@openbone/phaser)](https://www.npmjs.com/package/@openbone/phaser)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package plays OpenBone documents in Phaser 3.60+ and
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package plays OpenBone documents in Phaser 3.60+ and
 Phaser 4 games, with state machines, pointer listeners, events, skins, scripts and sound, on both the WebGL and the
 Canvas renderer. Playback comes from [`@openbone/engine-kit`](https://www.npmjs.com/package/@openbone/engine-kit);
 WebGL drawing streams the same batches as [`@openbone/render-webgl`](https://www.npmjs.com/package/@openbone/render-webgl)

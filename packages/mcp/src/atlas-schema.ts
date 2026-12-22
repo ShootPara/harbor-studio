@@ -39,5 +39,9 @@ export const atlasSettingsShape = {
   jpegQuality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 90)"),
   resample: z.enum(["bilinear", "bicubic", "nearest"]).optional().describe("Resampling for scaled packs (default bilinear)"),
   debug: z.boolean().optional().describe("Draw a magenta outline around every region on the pages (for checking a pack)"),
+  perSkin: z
+    .boolean()
+    .optional()
+    .describe("Atlas per skin: images only one skin uses go on that skin's own pages, so a game loads only the skins it shows (default false)"),
 };
 export const atlasSettingsSchema = z.object(atlasSettingsShape);

@@ -12,7 +12,7 @@ export type KeyKind = "number" | "array" | "color" | "step";
 
 export function keyKind(tl: Pick<Timeline, "target" | "property">): KeyKind {
   if (tl.target === "slot") return tl.property === "color" || tl.property === "dark" ? "color" : "step";
-  if (tl.target === "drawOrder") return "step";
+  if (tl.target === "drawOrder" || tl.target === "skin") return "step";
   if (tl.target === "deform") return "array";
   if (tl.target === "bone" && tl.property === "inherit") return "step";
   if (tl.target === "particles" && tl.property === "emitting") return "step";

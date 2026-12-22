@@ -13,10 +13,11 @@ import { askForm } from "./dialogs.tsx";
 import type { MenuItem } from "./menu.tsx";
 import { anyLocked, cycleVisTo, isIsolated, isLocked, showImages, toggleLock, unlockAll, visOf } from "./visibility.ts";
 import { view3d, zView } from "./zview.ts";
+import { viewFlipped, viewTurned } from "./view-orient.ts";
 import { type AttTransform, type BoneTransform, attTransformsFor, transformAttachment, transformBone } from "./transform-actions.ts";
 import { attachmentOwner, getAttachment } from "@openbone/core";
 import { retraceMesh, traceRegion } from "./mesh-trace.ts";
-import { activeSkin, compensate } from "./state.ts";
+import { compensate, shownSkinId } from "./state.ts";
 import { importFromProject } from "./panels/ImportDialog.tsx";
 import { pickForeignSkeleton } from "./skeleton-import.ts";
 import { runAutoRig } from "./autorig-ui.ts";
@@ -63,9 +64,9 @@ const boneTransformMenu = (boneId: string): MenuItem => {
 };
 /** Mesh actions for a part (also in the Inspector): trace an image into a mesh, re-trace or edit a mesh. */
 function meshItems(slotId: string, attName: string | null | undefined): MenuItem[] {
-  const att = attName ? getAttachment(store.doc, slotId, attName, activeSkin()?.id) : null;
+  const att = attName ? getAttachment(store.doc, slotId, attName, shownSkinId()) : null;
   if (!att || !attName) return [];
-  const owner = attachmentOwner(store.doc, slotId, attName, activeSkin()?.id);
+  const owner = attachmentOwner(store.doc, slotId, attName, shownSkinId());
   if (!owner) return [];
   if (att.type === "region") return [{ label: "Trace mesh… (follow the image's outline)", action: () => void traceRegion(slotId, owner.id, att) }];
   if (att.type === "mesh")
@@ -78,7 +79,7 @@ function meshItems(slotId: string, attName: string | null | undefined): MenuItem
 
 /** Transform submenu for one attachment (flip, rotate, skew, reset the image itself; the bone is untouched). */
 function partTransformMenu(slotId: string, attName: string | null | undefined): MenuItem[] {
-  const att = attName ? getAttachment(store.doc, slotId, attName, activeSkin()?.id) : null;
+  const att = attName ? getAttachment(store.doc, slotId, attName, shownSkinId()) : null;
   const ops = attTransformsFor(att);
   if (!att || !attName || !ops.length) return [];
   return [
@@ -248,7 +249,7 @@ export function selectionItems(): MenuItem[] {
       { label: isLocked(b.id) ? "Unlock" : "Lock (it and everything under it)", action: () => toggleLock(b.id) },
       "sep",
       { label: "Duplicate", shortcut: "edit.duplicate", disabled: !b.parent },
-      { label: "Focus in viewport", shortcut: "view.focus" },
+      { label: "Frame in viewport", shortcut: "view.focus" },
       ...(mode() === "animate" ? [{ label: "Set key", shortcut: "anim.setKey" } as MenuItem] : []),
       "sep",
       { label: `Delete “${b.name}”`, shortcut: "edit.delete", danger: true, disabled: !b.parent },
@@ -279,7 +280,7 @@ export function selectionItems(): MenuItem[] {
       "sep",
       { label: "Duplicate", shortcut: "edit.duplicate" },
       { label: slot.folder ? `Move to folder… (now “${slot.folder}”)` : "Move to folder…", action: () => void moveToFolder("slot", slot.id, slot.folder) },
-      { label: "Focus in viewport", shortcut: "view.focus" },
+      { label: "Frame in viewport", shortcut: "view.focus" },
       ...(mode() === "animate" ? [{ label: "Set key", shortcut: "anim.setKey" } as MenuItem] : []),
       "sep",
       { label: `Delete “${slot.name}”`, shortcut: "edit.delete", danger: true },
@@ -312,6 +313,11 @@ export function contextItems(target: HTMLElement): MenuItem[] | null {
       "sep",
       { label: "Fit artboard", shortcut: "view.fit" },
       { label: "Zoom to 100%", shortcut: "view.zoom100" },
+      { label: "Frame selection", shortcut: "view.focus" },
+      { label: "Rotate view left", shortcut: "view.rotateLeft" },
+      { label: "Rotate view right", shortcut: "view.rotateRight" },
+      { label: "Flip view", shortcut: "view.flip", checked: viewFlipped() },
+      { label: "Reset rotation and flip", shortcut: "view.resetOrientation", disabled: !viewTurned() },
       "sep",
       { label: "Bones", shortcut: "view.bones", checked: showBones() },
       { label: "Mesh wireframe", shortcut: "view.mesh", checked: showMesh() },

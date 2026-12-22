@@ -1,6 +1,7 @@
 import {
   type Affine,
   type Attachment,
+  type BoundingBoxAttachment,
   type AtlasPage,
   type UvMap,
   type BoneData,
@@ -35,6 +36,7 @@ import {
   boneWorld,
   buildSpline,
   defaultSkin,
+  findSkin,
   formatTemplate,
   identity,
   invert,
@@ -55,10 +57,11 @@ import {
   worldScaleX,
   worldScaleY,
 } from "@openbone/core";
-import { applyAnimation } from "./animation.ts";
+import { applyAdditive, applyAnimation, inheritKeyed, localTime, splitBoneTimelines } from "./animation.ts";
 import { SkeletonBounds } from "./bounds.ts";
 import { type EmitterValues, MAX_PARTICLE_STEPS, PARTICLE_STEP, ParticleEmitter, hashString } from "./particles.ts";
 import type { TextDraw } from "./text.ts";
+import type { EmitterState, PhysicsParticleState, SkeletonState } from "./playback-state.ts";
 
 export class Bone {
   parent: Bone | null = null;
@@ -73,8 +76,13 @@ export class Bone {
   shearY = 0;
   /** Inherit mode used this frame (setup value, or an `inherit` timeline's key). */
   inherit: InheritMode = "normal";
-  /** False while the bone is skin-only and the current skin does not list it: not posed, its slots not drawn. */
+  /**
+   * False while the bone is skin-only and the current skin does not list it, or belongs to a hidden nested skeleton:
+   * not posed, its slots not drawn.
+   */
   active = true;
+  /** The skin part of `active` (nested skeletons hide bones on top of it each frame). */
+  skinActive = true;
   /**
    * Local values actually used for the world transform this frame: a copy of the pose above
    * that local-space constraints (IK, local transform constraints) may change.
@@ -146,6 +154,12 @@ export class Slot {
   /** Two-colour tint: what the image's dark parts become (alpha unused), or null for none (black). */
   dark: RGBA | null = null;
   attachmentName: string | null = null;
+  /**
+   * Attachment fade (a keyed `fade`): how far the fade is (0..1; 1 = not fading) and the attachment fading out (null:
+   * fading in from nothing). While fading, the old attachment is drawn under the shown one; reset by setToSetupPose.
+   */
+  fadeFrom: string | null = null;
+  fadeProgress = 1;
   /** Mesh/path deform offsets by attachment name. */
   deform = new Map<string, number[]>();
   /** Keyed sequence frame counters by attachment name (written by `sequence` timelines). */
@@ -163,6 +177,8 @@ export class Slot {
     this.color = parseHex(this.data.color);
     this.dark = this.data.dark ? parseHex(this.data.dark) : null;
     this.attachmentName = this.data.attachment;
+    this.fadeFrom = null;
+    this.fadeProgress = 1;
     this.deform.clear();
     this.sequenceFrames.clear();
   }
@@ -201,7 +217,10 @@ export interface DrawItem {
   stroke?: { color: RGBA; width: number; outline: Float32Array };
   /** Clipping mask this item is drawn inside (shared object for consecutive items under the same mask). */
   clip?: ClipRegion;
-  /** Per-vertex RGBA (4 floats per vertex, slot tint included); when set it replaces `color`. */
+  /**
+   * Per-vertex RGBA (4 floats per vertex, slot tint included); when set it replaces `color`. Set on particle batches
+   * and on meshes with vertex colours (whose `color` stays the slot × attachment tint, for renderers that ignore it).
+   */
   colors?: Float32Array;
   /**
    * Set on particle batches: `count` quads (4 vertices each: TL, TR, BR, BL). `look` circle/spark sample a soft
@@ -224,6 +243,8 @@ export interface ClipRegion {
   slot: Slot;
   polygon: Float32Array;
   indices: Uint16Array;
+  /** Draw only outside the polygon instead of inside it. */
+  inverse: boolean;
 }
 
 /** One simulated point of a physics constraint. */
@@ -326,6 +347,14 @@ export class Skeleton {
   private physicsState = new Map<Id, PhysicsState>();
   /** Seconds passed to update(); drives sequences when no animation is applied. */
   clock = 0;
+  /**
+   * Nested skeletons (`skeleton.nested`, same order): each one's clock (seconds, starting at its `offset`) and the
+   * animation it plays (its data's, unless `setNestedAnimation` changed it). Advanced by update().
+   */
+  nestedClocks: number[] = [];
+  nestedAnimations: (Id | null)[] = [];
+  /** Constraints of hidden nested skeletons, skipped this frame. */
+  private nestedOff = new Set<Id>();
   /** Local time of the (dominant) animation applied this frame, or null; sequences follow it. Reset by setToSetupPose. */
   animationTime: number | null = null;
   /** Live number input values (by input id) that sequences bound to an input read. Set by the state machine. */
@@ -427,10 +456,111 @@ export class Skeleton {
   }
 
   setSkin(ref: string | null) {
-    const skin = ref ? (this.doc.skeleton.skins.find((s) => s.id === ref || s.name === ref) ?? null) : null;
+    // A skin, or a skin set (its skins shown together as one combined skin).
+    const skin = findSkin(this.doc, ref);
+    this.keyedSkin = false;
     if (skin === this.skin && this.activeFor === skin) return;
     this.skin = skin;
     this.updateActive();
+  }
+
+  /** True while a skin key set the skin: the next setup pose puts back `skinBeforeKeys`. */
+  private keyedSkin = false;
+  private skinBeforeKeys: SkinData | null = null;
+
+  /** A snapshot of what moves in this skeleton (placement, skin, physics, particles, texts); see PlaybackState. */
+  saveState(): SkeletonState {
+    const p6 = (q: Particle): PhysicsParticleState => [q.x, q.y, q.vx, q.vy, q.px, q.py];
+    const physics: SkeletonState["physics"] = {};
+    for (const [id, st] of this.physicsState) physics[id] = { origin: p6(st.origin), tip: p6(st.tip), lastO: [...st.lastO], lastT: [...st.lastT], time: st.time, steps: st.steps };
+    const emitters: Record<Id, EmitterState> = {};
+    for (const [id, em] of this.emitters) {
+      const slot = this.slotById.get(id);
+      const name = slot && this.attachmentNameOf(slot, em.data);
+      if (name !== undefined) emitters[id] = em.saveState(name);
+    }
+    return {
+      x: this.x,
+      y: this.y,
+      scaleX: this.scaleX,
+      scaleY: this.scaleY,
+      skin: this.skin?.id ?? null,
+      keyedSkin: this.keyedSkin,
+      skinBeforeKeys: this.skinBeforeKeys?.id ?? null,
+      clock: this.clock,
+      pendingDt: this.pendingDt,
+      particlePending: this.particlePending,
+      texts: Object.fromEntries(this.textOverrides),
+      physics,
+      particles: { steps: this.particleSteps, frac: this.particleFrac, emitters, bursts: Object.fromEntries(this.pendingBursts) },
+      ...(this.doc.skeleton.nested?.length
+        ? { nested: this.doc.skeleton.nested.map((n, i) => ({ time: this.nestedClock(i), animation: i in this.nestedAnimations ? this.nestedAnimations[i] : n.animation })) }
+        : {}),
+    };
+  }
+
+  /** Put back a snapshot from `saveState` (of a skeleton of the same document). Pose it again before drawing. */
+  restoreState(st: SkeletonState) {
+    const skin = (id: Id | null) => (id === null ? null : findSkin(this.doc, id));
+    this.x = st.x;
+    this.y = st.y;
+    this.scaleX = st.scaleX;
+    this.scaleY = st.scaleY;
+    this.skin = skin(st.skin);
+    this.keyedSkin = st.keyedSkin;
+    this.skinBeforeKeys = skin(st.skinBeforeKeys);
+    this.updateActive();
+    this.clock = st.clock;
+    this.pendingDt = st.pendingDt;
+    this.particlePending = st.particlePending;
+    this.nestedClocks = (st.nested ?? []).map((n) => n.time);
+    this.nestedAnimations = [];
+    (st.nested ?? []).forEach((n, i) => {
+      if (n.animation !== this.doc.skeleton.nested?.[i]?.animation) this.nestedAnimations[i] = n.animation;
+    });
+    this.textOverrides = new Map(Object.entries(st.texts));
+    const p = (q: PhysicsParticleState): Particle => ({ x: q[0], y: q[1], vx: q[2], vy: q[3], px: q[4], py: q[5] });
+    this.physicsState = new Map(
+      Object.entries(st.physics).map(([id, v]) => [id, { origin: p(v.origin), tip: p(v.tip), lastO: [v.lastO[0], v.lastO[1]], lastT: [v.lastT[0], v.lastT[1]], time: v.time, steps: v.steps }]),
+    );
+    this.particleSteps = st.particles.steps;
+    this.particleFrac = st.particles.frac;
+    this.pendingBursts = new Map(Object.entries(st.particles.bursts));
+    this.emitters.clear();
+    for (const [id, es] of Object.entries(st.particles.emitters)) {
+      const slot = this.slotById.get(id);
+      const att = slot && this.getAttachment(slot, es.attachment);
+      if (!slot || !att || att.type !== "particles") continue;
+      const em = new ParticleEmitter(att, hashString(slot.data.name));
+      em.restoreState(es);
+      this.emitters.set(id, em);
+    }
+  }
+
+  /** The name a slot shows an attachment under (its current skin first, then the default skin), if any. */
+  private attachmentNameOf(slot: Slot, att: Attachment): string | undefined {
+    for (const skin of [this.skin, this.doc.skeleton.skins[0]]) {
+      const atts = skin?.attachments[slot.data.id];
+      if (atts) for (const [name, a] of Object.entries(atts)) if (a === att) return name;
+    }
+    for (const skin of this.doc.skeleton.skins) {
+      const atts = skin.attachments[slot.data.id];
+      if (atts) for (const [name, a] of Object.entries(atts)) if (a === att) return name;
+    }
+    return undefined;
+  }
+
+  /** Apply a skin key: a skin id, or null for the skin set before any skin key (the game's). Used by animations. */
+  applySkinKey(id: Id | null) {
+    if (!this.keyedSkin) {
+      this.skinBeforeKeys = this.skin;
+      this.keyedSkin = true;
+    }
+    const skin = id === null ? this.skinBeforeKeys : (findSkin(this.doc, id) ?? this.skinBeforeKeys);
+    if (skin !== this.skin) {
+      this.skin = skin;
+      this.updateActive();
+    }
   }
 
   /** Skin the active flags were computed for (undefined = never). */
@@ -447,7 +577,7 @@ export class Skeleton {
     const sk = this.doc.skeleton;
     const req = skinRequired(sk);
     const active = req.bones.size ? activeBones(sk, this.skin) : null;
-    for (const b of this.bones) b.active = !active || active.has(b.data.id);
+    for (const b of this.bones) b.active = b.skinActive = !active || active.has(b.data.id);
     this.inactiveConstraints.clear();
     const mine = new Set(this.skin?.constraints ?? []);
     const off = (id: Id) => !(this.boneById.get(id)?.active ?? true);
@@ -470,6 +600,13 @@ export class Skeleton {
   }
 
   setToSetupPose() {
+    if (this.keyedSkin) {
+      this.keyedSkin = false;
+      if (this.skin !== this.skinBeforeKeys) {
+        this.skin = this.skinBeforeKeys;
+        this.updateActive();
+      }
+    }
     for (const b of this.bones) b.setToSetupPose();
     for (const s of this.slots) s.setToSetupPose();
     this.drawOrder = this.slots.slice();
@@ -493,7 +630,77 @@ export class Skeleton {
       this.pendingDt += dt;
       this.clock += dt;
       this.particlePending += dt;
+      const list = this.doc.skeleton.nested ?? [];
+      for (let i = 0; i < list.length; i++) this.nestedClocks[i] = this.nestedClock(i) + dt * list[i].speed;
     }
+  }
+
+  // ---------------- Nested skeletons ----------------
+
+  private nestedClock(i: number): number {
+    return this.nestedClocks[i] ?? this.doc.skeleton.nested![i].offset;
+  }
+
+  private nestedIndex(name: string): number {
+    const list = this.doc.skeleton.nested ?? [];
+    const i = list.findIndex((n) => n.name === name || n.id === name);
+    if (i < 0) throw new Error(`Nested skeleton "${name}" not found. Nested skeletons: ${list.map((n) => n.name).join(", ") || "(none)"}`);
+    return i;
+  }
+
+  /** A nested skeleton's clock (seconds). */
+  getNestedTime(name: string): number {
+    return this.nestedClock(this.nestedIndex(name));
+  }
+
+  /** Set a nested skeleton's clock (seconds), e.g. 0 to play its animation from the start again. */
+  setNestedTime(name: string, time: number) {
+    this.nestedClocks[this.nestedIndex(name)] = time;
+  }
+
+  /**
+   * Play another of a nested skeleton's animations (name, with or without the `nested/` prefix, or id), or null to hold
+   * its setup pose. Its clock restarts at 0 unless `restart` is false.
+   */
+  setNestedAnimation(name: string, animation: string | null, restart = true) {
+    const i = this.nestedIndex(name);
+    const n = this.doc.skeleton.nested![i];
+    let id: Id | null = null;
+    if (animation !== null) {
+      const a = this.doc.animations.find((x) => n.animations.includes(x.id) && (x.id === animation || x.name === animation || x.name === `${n.name}/${animation}`));
+      if (!a) throw new Error(`"${animation}" is not an animation of the nested skeleton "${n.name}"`);
+      id = a.id;
+    }
+    this.nestedAnimations[i] = id;
+    if (restart) this.nestedClocks[i] = 0;
+  }
+
+  /**
+   * Show or hide each nested skeleton (shown while its host slot has an attachment) and pose the shown ones with their
+   * animation at their clock. Runs first in updateWorldTransform, before sliders.
+   */
+  private applyNested() {
+    const list = this.doc.skeleton.nested;
+    this.nestedOff.clear();
+    if (!list?.length) return;
+    const savedTime = this.animationTime;
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i];
+      const host = this.slotById.get(n.slot);
+      const shown = !!host && host.bone.active && this.getAttachment(host) !== null;
+      for (const id of n.bones) {
+        const b = this.boneById.get(id);
+        if (b) b.active = shown && b.skinActive;
+      }
+      if (!shown) {
+        for (const c of n.constraints) this.nestedOff.add(c);
+        continue;
+      }
+      const animId = i in this.nestedAnimations ? this.nestedAnimations[i] : n.animation;
+      const anim = animId ? this.doc.animations.find((a) => a.id === animId) : undefined;
+      if (anim) applyAnimation(this, anim, localTime(anim, this.nestedClock(i), n.loop), 1);
+    }
+    this.animationTime = savedTime;
   }
 
   // ---------------- Particles ----------------
@@ -611,6 +818,7 @@ export class Skeleton {
    * transform, path, physics). Inactive (skin-only) bones and constraints are skipped.
    */
   updateWorldTransform() {
+    this.applyNested();
     this.applySliders();
     const root = this.rootMatrix;
     for (const b of this.bones) {
@@ -621,7 +829,7 @@ export class Skeleton {
     const dt = this.pendingDt;
     this.pendingDt = 0;
     for (const e of constraintOrder(this.doc.skeleton)) {
-      if (this.inactiveConstraints.has(e.data.id)) continue;
+      if (this.inactiveConstraints.has(e.data.id) || this.nestedOff.has(e.data.id)) continue;
       switch (e.kind) {
         case "ik":
           this.applyIk(e.data, this.values("ik", e.data));
@@ -668,27 +876,11 @@ export class Skeleton {
         applyAnimation(this, anim, t, sl.mix);
         continue;
       }
-      // Additive: add the animation's change from the setup pose on top of the current pose.
-      const props = ["x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"] as const;
-      const before = this.bones.map((b) => props.map((p) => b[p]));
-      const inherits = this.bones.map((b) => b.inherit);
-      for (const b of this.bones) b.setToSetupPose();
-      // Bone keys add their change from the setup pose; everything else (colours, constraint values…) mixes in by `mix`.
-      applyAnimation(this, { ...anim, timelines: anim.timelines.filter((tl) => tl.target === "bone") }, t, 1);
-      this.bones.forEach((b, i) => {
-        props.forEach((p, k) => {
-          const delta = p === "rotation" ? wrap(b[p] - b.data[p]) : b[p] - b.data[p];
-          b[p] = before[i][k] + delta * sl.mix;
-        });
-      });
-      // Inherit modes aren't additive: the pose underneath keeps its mode (an inherit key here switches it only
-      // when the slider is at least half mixed in, like any stepped key).
-      const keysInherit = new Set(anim.timelines.filter((tl) => tl.target === "bone" && tl.property === "inherit").map((tl) => tl.id));
-      this.bones.forEach((b, i) => {
-        if (sl.mix < 0.5 || !keysInherit.has(b.data.id)) b.inherit = inherits[i];
-      });
-      const other = anim.timelines.filter((tl) => tl.target !== "bone");
-      if (other.length) applyAnimation(this, { ...anim, timelines: other }, t, sl.mix);
+      // Additive: bone keys add their change from the setup pose on top of the current pose; everything else
+      // (colours, constraint values…) mixes in by `mix`.
+      const [boneTls, other] = splitBoneTimelines(anim);
+      applyAdditive(this, sl.mix, () => applyAnimation(this, boneTls, t, 1), inheritKeyed(anim));
+      if (other.timelines.length) applyAnimation(this, other, t, sl.mix);
     }
     this.animationTime = savedTime;
   }
@@ -1320,9 +1512,18 @@ export class Skeleton {
     let clipEnd: Id | null = null;
     for (const slot of this.drawOrder) {
       // Slots on inactive (skin-only) bones are not drawn.
-      const att = slot.bone.active ? this.getAttachment(slot) : null;
+      const shown = slot.bone.active ? this.getAttachment(slot) : null;
       const first = items.length;
-      draw: if (att) {
+      // Attachment fade: the old attachment under the new one, alphas min(1, 2(1-p)) and min(1, 2p), so where both
+      // cover the background never shows through; with only one of them, it fades linearly. Masks don't fade.
+      const p = slot.fadeProgress;
+      const old = p < 1 && slot.bone.active && slot.fadeFrom !== null ? this.getAttachment(slot, slot.fadeFrom) : null;
+      const fading = p < 1 && slot.bone.active && old !== shown && old?.type !== "clipping" && shown?.type !== "clipping";
+      const both = !!old && !!shown;
+      const passes: [Attachment | null, number][] = fading ? [[old, both ? Math.min(1, 2 * (1 - p)) : 1 - p], [shown, both ? Math.min(1, 2 * p) : p]] : [[shown, 1]];
+      for (const [att, fade] of passes) {
+      const start = items.length;
+      draw: if (att && fade > 0) {
       if (att.type === "clipping") {
         // One mask at a time (as in Spine): a mask inside another mask's range is ignored.
         if (!clip && att.vertices.length >= 6) {
@@ -1332,7 +1533,7 @@ export class Skeleton {
             cached = { key, indices: new Uint16Array(triangulate(att.vertices)) };
             this.clipCache.set(att, cached);
           }
-          clip = { slot, polygon: this.attachmentWorldVertices(slot, att), indices: cached.indices };
+          clip = { slot, polygon: this.attachmentWorldVertices(slot, att), indices: cached.indices, inverse: !!att.inverse };
           clipEnd = att.end;
         }
         break draw;
@@ -1370,6 +1571,7 @@ export class Skeleton {
           uvs,
           indices,
           color,
+          ...(att.type === "mesh" && att.colors?.length === vertices.length / 2 ? { colors: vertexColors(att.colors, color) } : {}),
           ...(slot.dark ? { dark: slot.dark } : {}),
           blend: slot.data.blend,
         });
@@ -1433,6 +1635,8 @@ export class Skeleton {
         });
       }
       }
+      if (fade < 1) for (let i = start; i < items.length; i++) fadeItem(items[i], fade);
+      }
       if (clip && clip.slot !== slot) for (let i = first; i < items.length; i++) items[i].clip = clip;
       if (clip && slot.data.id === clipEnd) {
         clip = null;
@@ -1486,13 +1690,10 @@ export class Skeleton {
 
   /** World polygon of the slot's bounding box: the active attachment if it is one, else the first bbox on the slot. */
   hitPolygon(slot: Slot): Float32Array | null {
-    let att = this.getAttachment(slot);
-    if (!att || att.type !== "boundingBox") {
-      const all = { ...defaultSkin(this.doc).attachments[slot.data.id], ...(this.skin?.attachments[slot.data.id] ?? {}) };
-      att = Object.values(all).find((a) => a.type === "boundingBox") ?? att;
-    }
+    const att = this.hitAttachment(slot);
     if (!att) return null;
-    if (att.type === "boundingBox" || att.type === "shape" || att.type === "clipping") return this.attachmentWorldVertices(slot, att);
+    if (att.type === "boundingBox") return this.boundingOutline(slot, att);
+    if (att.type === "shape" || att.type === "clipping") return this.attachmentWorldVertices(slot, att);
     if (att.type === "region" || att.type === "sequence" || att.type === "text") return this.attachmentWorldVertices(slot, att);
     if (att.type === "mesh") {
       const v = this.attachmentWorldVertices(slot, att);
@@ -1509,8 +1710,47 @@ export class Skeleton {
     return new SkeletonBounds(this);
   }
 
+  /** The attachment a slot's listeners hit-test: its current one, or else its bounding box in the skin. */
+  private hitAttachment(slot: Slot): Attachment | null {
+    let att = this.getAttachment(slot);
+    if (!att || att.type !== "boundingBox") {
+      const all = { ...defaultSkin(this.doc).attachments[slot.data.id], ...(this.skin?.attachments[slot.data.id] ?? {}) };
+      att = Object.values(all).find((a) => a.type === "boundingBox") ?? att;
+    }
+    return att ?? null;
+  }
+
+  /**
+   * World centre and radius of a bounding circle: the centre through the slot bone's world transform, the radius
+   * scaled by √|det| of it (the bone's average scale).
+   */
+  boundingCircle(slot: Slot, att: BoundingBoxAttachment): [number, number, number] {
+    const c = att.circle ?? { x: 0, y: 0, radius: 0 };
+    const w = slot.bone.world;
+    const [x, y] = apply(w, c.x, c.y);
+    return [x, y, c.radius * Math.sqrt(Math.abs(w.a * w.d - w.b * w.c))];
+  }
+
+  /** World outline of a bounding box: its polygon, or a bounding circle as 32 points (for drawing and picking). */
+  boundingOutline(slot: Slot, att: BoundingBoxAttachment): Float32Array {
+    if (!att.circle) return this.attachmentWorldVertices(slot, att);
+    const [cx, cy, r] = this.boundingCircle(slot, att);
+    const out = new Float32Array(64);
+    for (let i = 0; i < 32; i++) {
+      const t = (i / 32) * Math.PI * 2;
+      out[i * 2] = cx + Math.cos(t) * r;
+      out[i * 2 + 1] = cy + Math.sin(t) * r;
+    }
+    return out;
+  }
+
   hitTest(slot: Slot, x: number, y: number): boolean {
     if (!slot.bone.active) return false;
+    const att = this.hitAttachment(slot);
+    if (att?.type === "boundingBox" && att.circle) {
+      const [cx, cy, r] = this.boundingCircle(slot, att);
+      return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
+    }
     const poly = this.hitPolygon(slot);
     return !!poly && pointInPolygon(x, y, poly);
   }
@@ -1574,9 +1814,42 @@ function quadPoints(q: Float32Array, uv: Float32Array): Float32Array {
 
 const mulColor = (a: RGBA, b: RGBA): RGBA => [a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]];
 
+/** Parsed vertex colours, per colours array (ops replace the array rather than editing it in place). */
+const parsedVertexColors = new WeakMap<readonly string[], Float32Array>();
+
+/** A mesh's vertex colours (RGBA per vertex) multiplied by `tint` (slot × attachment colour). */
+function vertexColors(hexes: readonly string[], tint: RGBA): Float32Array {
+  let base = parsedVertexColors.get(hexes);
+  if (!base) {
+    base = new Float32Array(hexes.length * 4);
+    hexes.forEach((h, i) => base!.set(parseHex(h), i * 4));
+    parsedVertexColors.set(hexes, base);
+  }
+  const out = new Float32Array(base.length);
+  for (let i = 0; i < base.length; i += 4) {
+    out[i] = base[i] * tint[0];
+    out[i + 1] = base[i + 1] * tint[1];
+    out[i + 2] = base[i + 2] * tint[2];
+    out[i + 3] = base[i + 3] * tint[3];
+  }
+  return out;
+}
+
 function wrap(d: number) {
   d %= 360;
   if (d > 180) d -= 360;
   else if (d <= -180) d += 360;
   return d;
+}
+
+/** Multiply a draw item's alpha by `k` (attachment fades). Colours are copied: some are shared with the slot. */
+function fadeItem(item: DrawItem, k: number) {
+  item.color = [item.color[0], item.color[1], item.color[2], item.color[3] * k];
+  if (item.colors) {
+    const c = item.colors.slice();
+    for (let i = 3; i < c.length; i += 4) c[i] *= k;
+    item.colors = c;
+  }
+  if (item.stroke) item.stroke = { ...item.stroke, color: [item.stroke.color[0], item.stroke.color[1], item.stroke.color[2], item.stroke.color[3] * k] };
+  // Text multiplies its fill and outline by `color`, so fading `color` fades it.
 }

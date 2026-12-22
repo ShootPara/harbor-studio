@@ -1,0 +1,339 @@
+{
+  "format": "openbone",
+  "version": 2,
+  "name": "clipping",
+  "width": 400,
+  "height": 400,
+  "originX": 200,
+  "originY": 300,
+  "background": null,
+  "fps": 30,
+  "images": [
+    {
+      "id": "img_card",
+      "name": "card",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "width": 120,
+      "height": 160
+    }
+  ],
+  "skeleton": {
+    "bones": [
+      {
+        "id": "bone_mrvy15n",
+        "name": "root",
+        "parent": null,
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_n3jxz5o",
+        "name": "hole",
+        "parent": "bone_mrvy15n",
+        "length": 20,
+        "x": -40,
+        "y": 60,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      }
+    ],
+    "slots": [
+      {
+        "id": "slot_qjzs45p",
+        "name": "window",
+        "bone": "bone_mrvy15n",
+        "color": "#ffffff",
+        "attachment": "mask",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_5qjg05q",
+        "name": "front",
+        "bone": "bone_mrvy15n",
+        "color": "#ffffff",
+        "attachment": "card",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_u95kc5r",
+        "name": "cutter",
+        "bone": "bone_n3jxz5o",
+        "color": "#ffffff",
+        "attachment": "mask",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_lj1q05s",
+        "name": "back",
+        "bone": "bone_mrvy15n",
+        "color": "#ffffff",
+        "attachment": "card",
+        "blend": "normal"
+      },
+      {
+        "id": "slot_6zvgx5t",
+        "name": "rest",
+        "bone": "bone_mrvy15n",
+        "color": "#ffffff",
+        "attachment": "card",
+        "blend": "normal"
+      }
+    ],
+    "skins": [
+      {
+        "id": "skin_default",
+        "name": "default",
+        "attachments": {
+          "slot_qjzs45p": {
+            "mask": {
+              "type": "clipping",
+              "name": "mask",
+              "vertices": [
+                -40,
+                10,
+                -36.098,
+                10.384,
+                -32.346,
+                11.522,
+                -28.889,
+                13.371,
+                -25.858,
+                15.858,
+                -23.371,
+                18.889,
+                -21.522,
+                22.346,
+                -20.384,
+                26.098,
+                -20,
+                30,
+                -20,
+                130,
+                -20.384,
+                133.902,
+                -21.522,
+                137.654,
+                -23.371,
+                141.111,
+                -25.858,
+                144.142,
+                -28.889,
+                146.629,
+                -32.346,
+                148.478,
+                -36.098,
+                149.616,
+                -40,
+                150,
+                -120,
+                150,
+                -123.902,
+                149.616,
+                -127.654,
+                148.478,
+                -131.111,
+                146.629,
+                -134.142,
+                144.142,
+                -136.629,
+                141.111,
+                -138.478,
+                137.654,
+                -139.616,
+                133.902,
+                -140,
+                130,
+                -140,
+                30,
+                -139.616,
+                26.098,
+                -138.478,
+                22.346,
+                -136.629,
+                18.889,
+                -134.142,
+                15.858,
+                -131.111,
+                13.371,
+                -127.654,
+                11.522,
+                -123.902,
+                10.384,
+                -120,
+                10
+              ],
+              "end": "slot_5qjg05q"
+            }
+          },
+          "slot_5qjg05q": {
+            "card": {
+              "type": "region",
+              "name": "card",
+              "image": "img_card",
+              "x": -80,
+              "y": 80,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 120,
+              "height": 160,
+              "color": "#ffffff"
+            }
+          },
+          "slot_u95kc5r": {
+            "mask": {
+              "type": "clipping",
+              "name": "mask",
+              "vertices": [
+                25,
+                0,
+                24.52,
+                4.877,
+                23.097,
+                9.567,
+                20.787,
+                13.889,
+                17.678,
+                17.678,
+                13.889,
+                20.787,
+                9.567,
+                23.097,
+                4.877,
+                24.52,
+                0,
+                25,
+                -4.877,
+                24.52,
+                -9.567,
+                23.097,
+                -13.889,
+                20.787,
+                -17.678,
+                17.678,
+                -20.787,
+                13.889,
+                -23.097,
+                9.567,
+                -24.52,
+                4.877,
+                -25,
+                0,
+                -24.52,
+                -4.877,
+                -23.097,
+                -9.567,
+                -20.787,
+                -13.889,
+                -17.678,
+                -17.678,
+                -13.889,
+                -20.787,
+                -9.567,
+                -23.097,
+                -4.877,
+                -24.52,
+                0,
+                -25,
+                4.877,
+                -24.52,
+                9.567,
+                -23.097,
+                13.889,
+                -20.787,
+                17.678,
+                -17.678,
+                20.787,
+                -13.889,
+                23.097,
+                -9.567,
+                24.52,
+                -4.877
+              ],
+              "end": null,
+              "inverse": true
+            }
+          },
+          "slot_lj1q05s": {
+            "card": {
+              "type": "region",
+              "name": "card",
+              "image": "img_card",
+              "x": 80,
+              "y": 80,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 120,
+              "height": 160,
+              "color": "#ffffff"
+            }
+          },
+          "slot_6zvgx5t": {
+            "card": {
+              "type": "region",
+              "name": "card",
+              "image": "img_card",
+              "x": 80,
+              "y": -80,
+              "rotation": 0,
+              "scaleX": 1,
+              "scaleY": 1,
+              "width": 120,
+              "height": 160,
+              "color": "#ffffff"
+            }
+          }
+        }
+      }
+    ],
+    "ik": [],
+    "transform": [],
+    "path": [],
+    "physics": []
+  },
+  "events": [],
+  "animations": [
+    {
+      "id": "anim_993ko5u",
+      "name": "sweep",
+      "duration": 0,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_n3jxz5o",
+          "property": "x",
+          "keys": [
+            {
+              "time": 0,
+              "value": -40,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": 140,
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": []
+    }
+  ],
+  "stateMachines": [],
+  "scripts": [],
+  "requires": [
+    "inverseClipping"
+  ]
+}

@@ -49,6 +49,20 @@ struct Stage: View {
 }
 ```
 
+Tracks, skins and playback state:
+
+```swift
+try inst.play("breathe", track: 1)
+try inst.setTrackAdditive(1, true)          // right after play: adds its change on top of the tracks below
+try inst.setTrackAlpha(1, 0.6)
+try inst.setSkin("parade")                  // a skin or a skin set, by name
+try inst.setNestedAnimation("lantern", "swing")
+
+let saved = try inst.saveState()            // JSON: tracks or state machine, physics, particles, skin
+try inst.restoreState(saved)                // also a state saved by any other OpenBone runtime
+let copy = try inst.clone()
+```
+
 `OpenBoneView` (an `MTKView`) advances its instance every frame, draws with Metal (blend modes, two-colour tint,
 stencil clipping, particles, CoreText text) and turns touches or mouse events into pointer input for the state
 machine's listeners.

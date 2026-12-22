@@ -58,6 +58,21 @@ export function validate(d: OpenBoneDocument): Issue[] {
     if (sl.input && !d.stateMachines.some((m) => m.inputs.some((x) => x.id === sl.input))) err(where, `input ${sl.input} missing`, x);
     if (!sl.bone && !sl.input) err(where, "no driver (bone or input)", x);
   });
+  (sk.nested ?? []).forEach((n, i) => {
+    const where = `skeleton.nested[${i}]`;
+    const x = { fix: issueFix(`Remove nested skeleton "${n.name}"`, "deleteNestedSkeleton", { nested: n.id }) };
+    if (!slotIds.has(n.slot)) err(where, `host slot ${n.slot} missing`, x);
+    if (!boneIds.has(n.root)) err(where, `root bone ${n.root} missing`, x);
+    if (n.bones[0] !== n.root) err(where, "bones must start with the root bone", x);
+    for (const b of n.bones) if (!boneIds.has(b)) err(where, `bone ${b} missing`, x);
+    for (const s of n.slots) if (!slotIds.has(s)) err(where, `slot ${s} missing`, x);
+    const cons = new Set([...sk.ik, ...sk.transform, ...sk.path, ...sk.physics].map((c) => c.id));
+    for (const c of n.constraints) if (!cons.has(c)) err(where, `constraint ${c} missing`, x);
+    for (const a of n.animations) if (!d.animations.some((y) => y.id === a)) err(where, `animation ${a} missing`, x);
+    if (n.animation !== null && !n.animations.includes(n.animation)) err(where, `animation ${n.animation} is not one of its animations`, x);
+    if (!Number.isFinite(n.speed) || !Number.isFinite(n.offset)) err(where, "speed and offset must be numbers", x);
+    if (sk.nested!.findIndex((y) => y.name === n.name) !== i) err(where, `duplicate name "${n.name}"`, x);
+  });
   if (d.atlas) {
     const pages = new Map(d.atlas.pages.map((p) => [p.id, p]));
     const packed = new Set<string>();
@@ -75,6 +90,7 @@ export function validate(d: OpenBoneDocument): Issue[] {
       }
     });
     if (d.atlas.white && !pages.has(d.atlas.white.page)) err("atlas.white", `page ${d.atlas.white.page} missing`);
+    d.atlas.pages.forEach((p, i) => p.skin !== undefined && !d.skeleton.skins.some((k) => k.id === p.skin) && err(`atlas.pages[${i}]`, `skin ${p.skin} missing`));
     d.images.forEach((img, i) => !img.src && !packed.has(img.id) && err(`images[${i}]`, `"${img.name}" has no src and no atlas region`, { ref: { kind: "image", id: img.id } }));
   } else d.images.forEach((img, i) => !img.src && err(`images[${i}]`, `"${img.name}" has no src`, { ref: { kind: "image", id: img.id } }));
   sk.slots.forEach((s, i) => {
@@ -107,7 +123,9 @@ export function validate(d: OpenBoneDocument): Issue[] {
           if (a.vertices.length < 6 || a.vertices.length % 2) err(`clipping ${a.name}`, "needs at least 3 points", slotRef);
           if (a.end && !slotIds.has(a.end)) err(`clipping ${a.name}`, `end slot ${a.end} missing`, slotRef);
         }
-        if (a.type === "boundingBox") {
+        if (a.type === "boundingBox" && a.circle) {
+          if (!(a.circle.radius > 0)) warn(`bounding circle ${a.name}`, "needs a radius above 0", slotRef);
+        } else if (a.type === "boundingBox") {
           if (a.vertices.length < 6 || a.vertices.length % 2) warn(`bounding box ${a.name}`, "needs at least 3 points", slotRef);
           if (a.weights && a.weights.length !== a.vertices.length / 2) err(`bounding box ${a.name}`, "weights length mismatch", slotRef);
           a.weights?.forEach((w) => w.forEach((x) => !boneIds.has(x.bone) && err(`bounding box ${a.name}`, `weight bone ${x.bone} missing`, slotRef)));
@@ -123,6 +141,7 @@ export function validate(d: OpenBoneDocument): Issue[] {
           if (a.triangles.some((t) => t >= n)) err(`mesh ${a.name}`, "triangle index out of range", slotRef);
           if (a.weights && a.weights.length !== n) err(`mesh ${a.name}`, "weights length mismatch", slotRef);
           a.weights?.forEach((w) => w.forEach((x) => !boneIds.has(x.bone) && err(`mesh ${a.name}`, `weight bone ${x.bone} missing`, slotRef)));
+          if (a.colors && a.colors.length !== n) warn(`mesh ${a.name}`, `vertex colours length mismatch (${a.colors.length}, needs ${n}): they are ignored`, slotRef);
         }
       }
     }
@@ -185,8 +204,17 @@ export function validate(d: OpenBoneDocument): Issue[] {
     for (const b of skin.bones ?? []) if (!boneIds.has(b)) err(`skins.${skin.name}`, `skin bone ${b} missing`);
     for (const c of skin.constraints ?? []) if (!allConstraintIds.has(c)) err(`skins.${skin.name}`, `skin constraint ${c} missing`);
   }
+  const realSkins = new Set(sk.skins.slice(1).map((s) => s.id));
+  const skinNames = new Set(sk.skins.map((s) => s.name));
+  for (const set of sk.skinSets ?? []) {
+    if (!set.skins.length) err(`skinSets.${set.name}`, "skin set has no skins");
+    for (const id of set.skins) if (!realSkins.has(id)) err(`skinSets.${set.name}`, id === sk.skins[0]?.id ? "the default skin can't be in a skin set" : `skin ${id} missing`);
+    if (skinNames.has(set.name)) err(`skinSets.${set.name}`, `a skin is also named "${set.name}"`);
+    skinNames.add(set.name);
+  }
   if (sk.referenceScale !== undefined && !(sk.referenceScale > 0)) err("skeleton", "referenceScale must be positive");
   const animIds = new Set(d.animations.map((a) => a.id));
+  const skinIds = new Set([...sk.skins.map((s) => s.id), ...(sk.skinSets ?? []).map((s) => s.id)]);
   const eventIds = new Set(d.events.map((e) => e.id));
   for (const a of d.animations) {
     const broken = { ref: { kind: "animation" as const, id: a.id }, fix: issueFix(`Remove broken keys from "${a.name}"`, "removeBrokenKeys", { animation: a.id }) };
@@ -197,8 +225,19 @@ export function validate(d: OpenBoneDocument): Issue[] {
         err(`animation ${a.name}`, `slot ${t.id} missing`, broken);
       if (t.target in constraintIds && !constraintIds[t.target as keyof typeof constraintIds].has(t.id))
         err(`animation ${a.name}`, `${t.target} constraint ${t.id} missing`, broken);
+      if (t.target === "skin")
+        for (const k of t.keys) if (k.value !== null && !skinIds.has(k.value)) err(`animation ${a.name}`, `skin ${k.value} missing`, broken);
+      if (t.target === "drawOrder" && "slots" in t) {
+        for (const id of t.slots) if (!slotIds.has(id)) err(`animation ${a.name}`, `draw order folder ${t.id}: slot ${id} missing`, broken);
+        if (new Set(t.slots).size < 2) err(`animation ${a.name}`, `draw order folder ${t.id} needs at least 2 slots`, aref);
+        const inside = new Set(t.slots);
+        for (const k of t.keys) if (k.value.some((id) => !inside.has(id))) err(`animation ${a.name}`, `draw order folder ${t.id} keys a slot outside it`, aref);
+      } else if (t.target === "drawOrder" && (t as { id: string }).id !== "skeleton") err(`animation ${a.name}`, `draw order timeline ${(t as { id: string }).id} has no slots`, aref);
       for (let i = 1; i < t.keys.length; i++)
         if (t.keys[i].time < t.keys[i - 1].time) err(`animation ${a.name}`, "keys not sorted", aref);
+      for (const k of t.keys as { fade?: number }[])
+        if (k.fade !== undefined && (!(k.fade >= 0) || !(t.target === "slot" && t.property === "attachment")))
+          err(`animation ${a.name}`, "fade is only for attachment keys and can't be negative", aref);
     }
     for (const e of a.events) if (!eventIds.has(e.event)) err(`animation ${a.name}`, `event ${e.event} missing`, broken);
   }

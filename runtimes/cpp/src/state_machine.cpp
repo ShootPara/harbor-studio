@@ -45,13 +45,31 @@ struct StateInstance {
   std::vector<std::unique_ptr<ScriptHandle>> scripts;
 };
 
+/** A state in a layer's chain of cross-fades, fading in over the next (older) one. `state` null: the layer's exit. */
+struct Fade {
+  std::shared_ptr<StateInstance> state;
+  double mixTime = 0, mixDuration = 0;
+  Curve curve;
+};
+
+/** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+constexpr size_t MAX_MIX_CHAIN = 8;
+
 struct LayerInstance {
   explicit LayerInstance(const LayerData* d) : data(d) {}
   const LayerData* data;
-  std::shared_ptr<StateInstance> current, from;
-  double mixTime = 0, mixDuration = 0;
+  std::shared_ptr<StateInstance> current;
+  /** The cross-fade chain, newest first (`fades[0].state` is `current`). The oldest one isn't fading in. */
+  std::vector<Fade> fades;
   bool exited = false;
 };
+
+/** A fade's eased weight: 1 once it is over (or for the oldest state, which fades over nothing). */
+double fadeWeight(const Fade& f, bool older) {
+  if (!older) return 1;
+  // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+  return std::min(1.0, std::max(0.0, evalCurve(f.curve, f.mixDuration > 0 ? std::min(1.0, f.mixTime / f.mixDuration) : 1)));
+}
 
 struct BoneOverride {
   std::optional<double> v[7];
@@ -284,44 +302,32 @@ struct StateMachineInstance::Impl {
     }
   }
 
-  void enter(LayerInstance& l, const StateData& state, double mix) {
+  void enter(LayerInstance& l, const StateData& state, double mix, const Curve& curve = Curve()) {
     std::shared_ptr<StateInstance> prev = l.current;
     if (prev) {
       prev->scripts.clear();
       sm.audio.stopOwner(prev->uid, mix);
       stateSounds(*prev->data, false, nullptr);
     }
+    // A fade that is still running keeps fading out under the new one, so interrupting it doesn't pop.
+    std::vector<Fade> fades;
+    if (mix > 0) fades.assign(l.fades.begin(), l.fades.begin() + (std::ptrdiff_t)std::min(l.fades.size(), MAX_MIX_CHAIN - 1));
     if (state.type == StateType::Exit) {
       l.exited = true;
-      l.from = prev;
       l.current = nullptr;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      fades.insert(fades.begin(), Fade{nullptr, 0, mix, curve});
+      l.fades = std::move(fades);
     } else {
       auto inst = std::make_shared<StateInstance>(&state);
-      l.from = mix > 0 ? prev : nullptr;
       l.current = inst;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      fades.insert(fades.begin(), Fade{inst, 0, mix, curve});
+      l.fades = std::move(fades);
       l.exited = false;
       stateSounds(state, true, &inst->uid);
       for (const auto& e : state.emitters) sm.setEmitter(e.slot, e.emitting);
       for (const auto& x : state.inputs)
         if (input(x.input)) sm.setInput(x.input, x.value);
-      for (const auto& id : state.scripts) {
-        const ScriptData* s = nullptr;
-        for (const auto& sc : sm.skeleton.doc.scripts)
-          if (sc.id == id) s = &sc;
-        if (!s || !host) continue;
-        try {
-          auto h = host->load(*s, makeApi());
-          ScriptHandle* raw = h.get();
-          inst->scripts.push_back(std::move(h));
-          safeCall(raw, "onStart");
-        } catch (const std::exception& e) {
-          error(e.what());
-        }
-      }
+      startStateScripts(*inst);
     }
     if (sm.onStateChange) {
       const std::string* from = prev ? &prev->data->name : nullptr;
@@ -414,7 +420,7 @@ struct StateMachineInstance::Impl {
       for (const auto& s : l.data->states)
         if (s.id == t->to) to = &s;
       if (!to) continue;
-      enter(l, *to, t->duration);
+      enter(l, *to, t->duration, t->curve);
       return t;
     }
     if (cur && cur->data->onComplete && !cur->data->onComplete->empty() && progress(*cur) >= 1) {
@@ -563,25 +569,23 @@ struct StateMachineInstance::Impl {
     return out;
   }
 
-  void applyOne(const AnimationData& a, double time, double alpha, const std::vector<const AnimationData*>* into, double outAlpha) {
-    if (into) applyAnimation(sm.skeleton, a, time, alpha, MixOut{*into, outAlpha});
-    else applyAnimation(sm.skeleton, a, time, alpha);
-  }
-
-  /**
-   * Pose a state at weight `alpha`. With `into` (the state being faded to) and its outgoing weight `outAlpha`, the
-   * blending values none of `into` key are applied at `outAlpha` instead, so they fade towards the pose underneath.
-   */
-  void applyState(const StateInstance& s, double alpha, const std::vector<const AnimationData*>* into = nullptr, double outAlpha = 0) {
+  /** Pose a state at weight `alpha`, as a member of its layer's cross-fade chain (see MixChain). */
+  void applyState(const StateInstance& s, double alpha, const MixChain& chain) {
     const StateData& d = *s.data;
     if (d.type == StateType::Animation) {
-      if (const AnimationData* a = anim(d.animation)) applyOne(*a, localTime(*a, s.time, d.loop), alpha, into, outAlpha);
+      const AnimationData* a = anim(d.animation);
+      if (sm.skeleton.rootMotion) sm.skeleton.rootMotion->record(a, s.prevTime, s.time, d.loop, alpha * chain.weight);
+      if (a) applyAnimation(sm.skeleton, *a, localTime(*a, s.time, d.loop), alpha, chain);
     } else if (d.type == StateType::Blend1d) {
       auto pair = blendPair(d);
       if (!pair) return;
-      if (pair->lo) applyOne(*pair->lo, localTime(*pair->lo, s.time, d.loop), alpha, into, outAlpha);
+      if (sm.skeleton.rootMotion) {
+        sm.skeleton.rootMotion->record(pair->lo, s.prevTime, s.time, d.loop, alpha * chain.weight);
+        if (pair->hi != pair->lo && pair->t > 0) sm.skeleton.rootMotion->record(pair->hi, s.prevTime, s.time, d.loop, alpha * chain.weight * pair->t);
+      }
+      if (pair->lo) applyAnimation(sm.skeleton, *pair->lo, localTime(*pair->lo, s.time, d.loop), alpha, chain);
       if (pair->hi && pair->hi != pair->lo && pair->t > 0)
-        applyOne(*pair->hi, localTime(*pair->hi, s.time, d.loop), alpha * pair->t, into, outAlpha * pair->t);
+        applyAnimation(sm.skeleton, *pair->hi, localTime(*pair->hi, s.time, d.loop), alpha * pair->t, chain);
     }
   }
 
@@ -657,31 +661,64 @@ struct StateMachineInstance::Impl {
     for (auto& l : layers) settle(l);
     fired.clear();
     for (auto& l : layers) {
-      for (StateInstance* s : {l.current.get(), l.from.get()}) {
+      for (Fade& f : l.fades) {
+        StateInstance* s = f.state.get();
         if (!s) continue;
         s->prevTime = s->time > 0 ? s->time : std::min(s->prevTime, s->time);
         s->time += dt * s->data->speed;
       }
       if (l.current && dt > 0) collectEvents(*l.current);
-      if (l.from) {
-        l.mixTime += dt;
-        if (l.mixTime >= l.mixDuration) l.from = nullptr;
+      // A finished fade lets go of everything under it.
+      for (size_t i = 0; i + 1 < l.fades.size(); i++) {
+        Fade& f = l.fades[i];
+        f.mixTime += dt;
+        if (f.mixTime >= f.mixDuration) {
+          l.fades.resize(i + 1);
+          break;
+        }
       }
     }
+    pose(dt);
+    std::vector<FiredEvent> evs;
+    evs.swap(pendingEvents);
+    for (const auto& e : evs) {
+      if (sm.onEvent) sm.onEvent(e);
+      const std::string args = eventJson(e);
+      for (ScriptHandle* h : scripts) safeCall(h, "onEvent", args);
+      for (auto& l : layers)
+        if (l.current)
+          for (auto& h : l.current->scripts) safeCall(h.get(), "onEvent", args);
+    }
+  }
+
+  /** Pose the skeleton from the layers' states, overrides and bindings, passing `dt` to physics and particles. */
+  void pose(double dt) {
     Skeleton& sk = sm.skeleton;
     sk.setToSetupPose();
     for (auto& l : layers) {
-      const double mixA = l.mixDuration > 0 ? std::min(1.0, l.mixTime / l.mixDuration) : 1;
       auto apply = [&] {
-        if (l.from) {
-          // Fading to a state: what it doesn't key fades from the old state's value to the pose underneath.
-          if (l.current) {
-            const auto into = stateAnimations(*l.current);
-            applyState(*l.from, 1, &into, 1 - mixA);
-          } else
-            applyState(*l.from, l.exited ? 1 - mixA : 1);
+        const std::vector<Fade>& fades = l.fades;
+        if (fades.empty()) return;
+        // Fading to the exit: everything under it fades out to the pose underneath.
+        const bool exiting = !fades[0].state;
+        const double scale = exiting ? 1 - fadeWeight(fades[0], fades.size() > 1) : 1;
+        const size_t first = exiting ? 1 : 0;
+        const size_t n = fades.size() - first;
+        std::vector<MixLink> links;
+        links.reserve(n);
+        for (size_t i = 0; i < n; i++) {
+          const Fade& f = fades[first + i];
+          links.push_back({f.state ? stateAnimations(*f.state) : std::vector<const AnimationData*>{}, fadeWeight(f, i + 1 < n)});
         }
-        if (l.current) applyState(*l.current, l.from ? mixA : 1);
+        // Oldest first, each over the ones before it: what a newer state doesn't key eases to the pose underneath.
+        for (size_t i = n; i-- > 0;) {
+          const StateInstance* s = fades[first + i].state.get();
+          if (!s) continue;
+          MixChain mc;
+          mc.newer.assign(links.begin(), links.begin() + (std::ptrdiff_t)i);
+          mc.weight = links[i].weight;
+          applyState(*s, scale, mc);
+        }
       };
       if (l.data->blend == LayerBlend::Add) additive(apply);
       else apply();
@@ -694,7 +731,12 @@ struct StateMachineInstance::Impl {
       Slot* s = sk.slotById(id);
       if (!s) continue;
       if (o.color && !o.color->empty()) s->color = parseHex(*o.color);
-      if (o.hasAttachment) s->attachmentName = o.attachment;
+      if (o.hasAttachment) {
+        // A hard switch: it ends any keyed attachment fade on the slot.
+        s->attachmentName = o.attachment;
+        s->fadeFrom.reset();
+        s->fadeProgress = 1;
+      }
     }
     for (const auto& [id, v] : inputs)
       if (v.isNumber()) sk.inputValues[id] = v.n;
@@ -702,15 +744,23 @@ struct StateMachineInstance::Impl {
     sm.applyBindings();
     sk.update(dt);
     sk.updateWorldTransform();
-    std::vector<FiredEvent> evs;
-    evs.swap(pendingEvents);
-    for (const auto& e : evs) {
-      if (sm.onEvent) sm.onEvent(e);
-      const std::string args = eventJson(e);
-      for (ScriptHandle* h : scripts) safeCall(h, "onEvent", args);
-      for (auto& l : layers)
-        if (l.current)
-          for (auto& h : l.current->scripts) safeCall(h.get(), "onEvent", args);
+  }
+
+  /** Load a state's scripts into its instance and run their onStart (as on entering it). */
+  void startStateScripts(StateInstance& inst) {
+    for (const auto& id : inst.data->scripts) {
+      const ScriptData* s = nullptr;
+      for (const auto& sc : sm.skeleton.doc.scripts)
+        if (sc.id == id) s = &sc;
+      if (!s || !host) continue;
+      try {
+        auto h = host->load(*s, makeApi());
+        ScriptHandle* raw = h.get();
+        inst.scripts.push_back(std::move(h));
+        safeCall(raw, "onStart");
+      } catch (const std::exception& e) {
+        error(e.what());
+      }
     }
   }
 };
@@ -943,6 +993,513 @@ void Instance::pointer(PointerEvent type, double x, double y) {
 void Instance::dispose() {
   if (stateMachine) stateMachine->dispose();
   animationState->clearTracks();
+}
+
+// ---------------- Playback state (spec §13) ----------------
+
+namespace {
+constexpr const char* PLAYBACK_FORMAT = "openbone-playback";
+const char* const BONE_OVERRIDE_NAMES[7] = {"x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"};
+
+/** A number as JSON: whole numbers as integers (as JSON.stringify writes them), NaN / infinities as null. */
+json jnum(double v) {
+  if (!std::isfinite(v)) return nullptr;
+  if (v == std::trunc(v) && std::fabs(v) < 9007199254740992.0) return (long long)v;
+  return v;
+}
+double rnum(const json& o, const char* key, double fallback = 0) {
+  if (!o.is_object()) return fallback;
+  auto it = o.find(key);
+  return it != o.end() && it->is_number() ? it->get<double>() : fallback;
+}
+double rnum(const json& v, double fallback = 0) { return v.is_number() ? v.get<double>() : fallback; }
+bool rbool(const json& o, const char* key) {
+  if (!o.is_object()) return false;
+  auto it = o.find(key);
+  return it != o.end() && it->is_boolean() && it->get<bool>();
+}
+const json& rget(const json& o, const char* key) {
+  static const json nul;
+  if (!o.is_object()) return nul;
+  auto it = o.find(key);
+  return it == o.end() ? nul : *it;
+}
+std::optional<std::string> rstr(const json& o, const char* key) {
+  const json& v = rget(o, key);
+  return v.is_string() ? std::optional<std::string>(v.get<std::string>()) : std::nullopt;
+}
+json curveJson(const Curve& c) {
+  if (c.kind == Curve::Kind::Stepped) return "stepped";
+  if (c.kind == Curve::Kind::Bezier) return json::array({jnum(c.x1), jnum(c.y1), jnum(c.x2), jnum(c.y2)});
+  return "linear";
+}
+Curve curveFrom(const json& j) {
+  Curve c;
+  if (j.is_string() && j.get<std::string>() == "stepped") c.kind = Curve::Kind::Stepped;
+  else if (j.is_array() && j.size() >= 4) {
+    c.kind = Curve::Kind::Bezier;
+    c.x1 = rnum(j[0]);
+    c.y1 = rnum(j[1]);
+    c.x2 = rnum(j[2]);
+    c.y2 = rnum(j[3]);
+  }
+  return c;
+}
+json parseState(const std::string& text) {
+  json j = json::parse(text, nullptr, false);
+  if (j.is_discarded()) throw std::runtime_error("Not an OpenBone playback state (invalid JSON)");
+  return j;
+}
+/** Throw a clear error for something that isn't a version 1 snapshot. */
+void checkPlaybackState(const json& o) {
+  const json& f = rget(o, "format");
+  const json& sk = rget(o, "skeleton");
+  if (!f.is_string() || f.get<std::string>() != PLAYBACK_FORMAT || sk.is_null() || (sk.is_boolean() && !sk.get<bool>()))
+    throw std::runtime_error("Not an OpenBone playback state");
+  const json& v = rget(o, "version");
+  if (!(v.is_number() && v.get<double>() == 1)) {
+    const std::string shown = v.is_number() ? jsNumberToString(v.get<double>()) : v.is_null() ? "undefined" : v.is_string() ? v.get<std::string>() : v.dump();
+    throw std::runtime_error("Playback state version " + shown + " needs a newer runtime (this one reads version 1)");
+  }
+}
+}  // namespace
+
+struct PlaybackStateIO {
+  /** The name a slot shows an attachment under (its current skin first, then the default skin), if any. */
+  static std::optional<std::string> attachmentNameOf(const Skeleton& sk, const Slot& slot, const Attachment* att) {
+    auto in = [&](const SkinData* skin) -> std::optional<std::string> {
+      if (!skin) return std::nullopt;
+      auto it = skin->attachments.find(slot.data->id);
+      if (it == skin->attachments.end()) return std::nullopt;
+      for (const std::string& key : it->second.keys)
+        if (it->second.find(key) == att) return key;
+      return std::nullopt;
+    };
+    const auto& skins = sk.doc.skeleton.skins;
+    if (auto n = in(sk.skin)) return n;
+    if (!skins.empty())
+      if (auto n = in(&skins[0])) return n;
+    for (const auto& k : skins)
+      if (auto n = in(&k)) return n;
+    return std::nullopt;
+  }
+
+  static json saveSkeleton(const Skeleton& sk) {
+    auto p6 = [](const PhysParticle& q) { return json::array({jnum(q.x), jnum(q.y), jnum(q.vx), jnum(q.vy), jnum(q.px), jnum(q.py)}); };
+    json physics = json::object();
+    for (const auto& [id, st] : sk.physicsState)
+      physics[id] = {{"origin", p6(st->origin)},
+                     {"tip", p6(st->tip)},
+                     {"lastO", json::array({jnum(st->lastO[0]), jnum(st->lastO[1])})},
+                     {"lastT", json::array({jnum(st->lastT[0]), jnum(st->lastT[1])})},
+                     {"time", jnum(st->time)},
+                     {"steps", jnum(st->steps)}};
+    json emitters = json::object();
+    for (const auto& [id, em] : sk.emitters) {
+      const Slot* slot = sk.slotById(id);
+      std::optional<std::string> name = slot ? attachmentNameOf(sk, *slot, em->data) : std::nullopt;
+      if (!name) continue;
+      json parts = json::array();
+      for (const auto& q : em->particles)
+        parts.push_back(json::array({jnum(q.x), jnum(q.y), jnum(q.vx), jnum(q.vy), jnum(q.age), jnum(q.life), jnum(q.size0), jnum(q.size1),
+                                     jnum(q.rot0), jnum(q.rot1), jnum(q.spin)}));
+      emitters[id] = {{"attachment", *name},
+                      {"cycle", jnum(em->cycle)},
+                      {"steps", em->steps},
+                      {"pending", jnum(em->pending)},
+                      {"acc", jnum(em->acc)},
+                      {"wasEmitting", em->wasEmitting},
+                      {"rng", em->rngState},
+                      {"lastX", jnum(em->lastX)},
+                      {"lastY", jnum(em->lastY)},
+                      {"particles", std::move(parts)}};
+    }
+    json texts = json::object();
+    for (const auto& [id, t] : sk.textOverrides) texts[id] = t;
+    json bursts = json::object();
+    for (const auto& [id, n] : sk.pendingBursts) bursts[id] = jnum(n);
+    json out = {{"x", jnum(sk.x)},
+            {"y", jnum(sk.y)},
+            {"scaleX", jnum(sk.scaleX)},
+            {"scaleY", jnum(sk.scaleY)},
+            {"skin", sk.skin ? json(sk.skin->id) : json(nullptr)},
+            {"keyedSkin", sk.keyedSkin},
+            {"skinBeforeKeys", sk.skinBeforeKeys ? json(sk.skinBeforeKeys->id) : json(nullptr)},
+            {"clock", jnum(sk.clock)},
+            {"pendingDt", jnum(sk.pendingDt)},
+            {"particlePending", jnum(sk.particlePending)},
+            {"texts", std::move(texts)},
+            {"physics", std::move(physics)},
+            {"particles", {{"steps", sk.particleSteps}, {"frac", jnum(sk.particleFrac)}, {"emitters", std::move(emitters)}, {"bursts", std::move(bursts)}}}};
+    const auto& nested = sk.doc.skeleton.nested;
+    if (!nested.empty()) {
+      json list = json::array();
+      for (size_t i = 0; i < nested.size(); i++) {
+        const std::optional<Id>& a = sk.nestedAnimationAt(i);
+        list.push_back({{"time", jnum(sk.nestedClock(i))}, {"animation", a ? json(*a) : json(nullptr)}});
+      }
+      out["nested"] = std::move(list);
+    }
+    return out;
+  }
+
+  static void restoreSkeleton(Skeleton& sk, const json& st) {
+    auto skin = [&](const json& id) -> const SkinData* {
+      return id.is_string() ? sk.doc.findSkin(id.get<std::string>()) : nullptr;
+    };
+    sk.x = rnum(st, "x");
+    sk.y = rnum(st, "y");
+    sk.scaleX = rnum(st, "scaleX", 1);
+    sk.scaleY = rnum(st, "scaleY", 1);
+    sk.skin = skin(rget(st, "skin"));
+    sk.keyedSkin = rbool(st, "keyedSkin");
+    sk.skinBeforeKeys = skin(rget(st, "skinBeforeKeys"));
+    sk.updateActive();
+    sk.clock = rnum(st, "clock");
+    sk.pendingDt = rnum(st, "pendingDt");
+    sk.particlePending = rnum(st, "particlePending");
+    sk.nestedClocks.clear();
+    sk.nestedAnimations.clear();
+    const json& nested = rget(st, "nested");
+    if (nested.is_array()) {
+      const auto& data = sk.doc.skeleton.nested;
+      sk.nestedClocks.resize(nested.size());
+      sk.nestedAnimations.resize(nested.size());
+      for (size_t i = 0; i < nested.size(); i++) {
+        const json& t = rget(nested[i], "time");
+        if (t.is_number()) sk.nestedClocks[i] = t.get<double>();
+        const json& a = rget(nested[i], "animation");
+        const std::optional<Id> anim = a.is_string() ? std::optional<Id>(a.get<std::string>()) : std::nullopt;
+        if (i >= data.size() || anim != data[i].animation) sk.nestedAnimations[i] = anim;
+      }
+    }
+    sk.textOverrides.clear();
+    const json& texts = rget(st, "texts");
+    if (texts.is_object())
+      for (auto it = texts.begin(); it != texts.end(); ++it)
+        if (it.value().is_string()) sk.textOverrides[it.key()] = it.value().get<std::string>();
+    auto particle = [](const json& q) {
+      PhysParticle p{};
+      if (q.is_array() && q.size() >= 6) p = {rnum(q[0]), rnum(q[1]), rnum(q[2]), rnum(q[3]), rnum(q[4]), rnum(q[5])};
+      return p;
+    };
+    auto pair = [](const json& q, double out[2]) {
+      out[0] = q.is_array() && q.size() > 0 ? rnum(q[0]) : 0;
+      out[1] = q.is_array() && q.size() > 1 ? rnum(q[1]) : 0;
+    };
+    sk.physicsState.clear();
+    const json& physics = rget(st, "physics");
+    if (physics.is_object())
+      for (auto it = physics.begin(); it != physics.end(); ++it) {
+        const json& v = it.value();
+        auto ps = std::make_unique<PhysicsState>();
+        ps->origin = particle(rget(v, "origin"));
+        ps->tip = particle(rget(v, "tip"));
+        pair(rget(v, "lastO"), ps->lastO);
+        pair(rget(v, "lastT"), ps->lastT);
+        ps->time = rnum(v, "time");
+        ps->steps = rnum(v, "steps");
+        sk.physicsState[it.key()] = std::move(ps);
+      }
+    const json& parts = rget(st, "particles");
+    sk.particleSteps = (long long)rnum(parts, "steps");
+    sk.particleFrac = rnum(parts, "frac");
+    sk.pendingBursts.clear();
+    const json& bursts = rget(parts, "bursts");
+    if (bursts.is_object())
+      for (auto it = bursts.begin(); it != bursts.end(); ++it) sk.pendingBursts.push_back({it.key(), rnum(it.value())});
+    sk.emitters.clear();
+    const json& ems = rget(parts, "emitters");
+    if (ems.is_object())
+      for (auto it = ems.begin(); it != ems.end(); ++it) {
+        const json& es = it.value();
+        Slot* slot = sk.slotById(it.key());
+        const std::optional<std::string> name = rstr(es, "attachment");
+        const Attachment* att = slot && name ? sk.getAttachment(*slot, name) : nullptr;
+        if (!att || att->type != AttachmentType::Particles) continue;
+        auto em = std::make_unique<ParticleEmitter>(att, hashString(slot->data->name));
+        em->cycle = rnum(es, "cycle");
+        em->steps = (long long)rnum(es, "steps");
+        em->pending = rnum(es, "pending");
+        em->acc = rnum(es, "acc");
+        em->wasEmitting = rbool(es, "wasEmitting");
+        double rng = std::fmod(std::trunc(rnum(es, "rng")), 4294967296.0);
+        if (rng < 0) rng += 4294967296.0;
+        em->rngState = uint32_t(rng);
+        em->lastX = rnum(es, "lastX", NAN);
+        em->lastY = rnum(es, "lastY", NAN);
+        const json& ps = rget(es, "particles");
+        if (ps.is_array())
+          for (const json& q : ps) {
+            ParticleEmitter::P p{};
+            if (q.is_array() && q.size() >= 11)
+              p = {rnum(q[0]), rnum(q[1]), rnum(q[2]), rnum(q[3]), rnum(q[4]), rnum(q[5]), rnum(q[6]), rnum(q[7]), rnum(q[8]), rnum(q[9]), rnum(q[10])};
+            em->particles.push_back(p);
+          }
+        sk.emitters[it.key()] = std::move(em);
+      }
+  }
+
+  static json saveEntry(const TrackEntry& e) {
+    json j = {{"animation", e.animation->id},
+            {"loop", e.loop},
+            {"time", jnum(e.time)},
+            {"prevTime", jnum(e.prevTime)},
+            {"speed", jnum(e.speed)},
+            {"alpha", jnum(e.alpha)},
+            {"mixTime", jnum(e.mixTime)},
+            {"mixDuration", jnum(e.mixDuration)},
+            {"mixCurve", curveJson(e.mixCurve)},
+            {"completedLoops", jnum(e.completedLoops)}};
+    if (e.additive) j["additive"] = true;
+    j["mixingFrom"] = e.mixingFrom ? saveEntry(*e.mixingFrom) : json(nullptr);
+    return j;
+  }
+
+  static std::shared_ptr<TrackEntry> restoreEntry(const AnimationState& as, const json& s) {
+    const std::optional<std::string> id = rstr(s, "animation");
+    auto e = std::make_shared<TrackEntry>(as.resolve(id.value_or("")), rbool(s, "loop"));
+    e->time = rnum(s, "time");
+    e->prevTime = rnum(s, "prevTime");
+    e->speed = rnum(s, "speed", 1);
+    e->alpha = rnum(s, "alpha", 1);
+    e->mixTime = rnum(s, "mixTime");
+    e->mixDuration = rnum(s, "mixDuration");
+    e->mixCurve = curveFrom(rget(s, "mixCurve"));
+    e->completedLoops = rnum(s, "completedLoops");
+    e->additive = rbool(s, "additive");
+    const json& from = rget(s, "mixingFrom");
+    if (from.is_object()) e->mixingFrom = restoreEntry(as, from);
+    return e;
+  }
+
+  static json saveAnimationState(const AnimationState& as) {
+    json tracks = json::array();
+    for (const auto& e : as.tracks) tracks.push_back(e ? saveEntry(*e) : json(nullptr));
+    json queue = json::array();
+    for (const auto& q : as.queue) queue.push_back({{"track", q.track}, {"entry", saveEntry(*q.entry)}, {"delay", jnum(q.delay)}, {"mix", jnum(q.mix)}});
+    return {{"defaultMix", jnum(as.defaultMix)}, {"defaultMixCurve", curveJson(as.defaultMixCurve)}, {"tracks", std::move(tracks)}, {"queue", std::move(queue)}};
+  }
+
+  static void restoreAnimationState(AnimationState& as, const json& st) {
+    std::vector<std::shared_ptr<TrackEntry>> tracks;
+    const json& ts = rget(st, "tracks");
+    if (ts.is_array())
+      for (const json& t : ts) tracks.push_back(t.is_object() ? restoreEntry(as, t) : nullptr);
+    std::vector<AnimationState::Queued> queue;
+    const json& qs = rget(st, "queue");
+    if (qs.is_array())
+      for (const json& q : qs) queue.push_back({(int)rnum(q, "track"), restoreEntry(as, rget(q, "entry")), rnum(q, "delay"), rnum(q, "mix")});
+    as.defaultMix = rnum(st, "defaultMix", 0.2);
+    as.defaultMixCurve = curveFrom(rget(st, "defaultMixCurve"));
+    as.tracks = std::move(tracks);
+    as.queue = std::move(queue);
+  }
+
+  static json saveMachine(const StateMachineInstance& m) {
+    const auto& im = *m.impl;
+    json inputs = json::object();
+    for (const auto& [id, v] : im.inputs)
+      if (!v.isUndefined()) inputs[id] = v.isNumber() ? jnum(v.n) : valueToJson(v);
+    json layers = json::array();
+    for (const auto& l : im.layers) {
+      json fades = json::array();
+      for (const auto& f : l.fades)
+        fades.push_back({{"state", f.state ? json(f.state->data->id) : json(nullptr)},
+                         {"time", jnum(f.state ? f.state->time : 0)},
+                         {"prevTime", jnum(f.state ? f.state->prevTime : 0)},
+                         {"mixTime", jnum(f.mixTime)},
+                         {"mixDuration", jnum(f.mixDuration)},
+                         {"curve", curveJson(f.curve)}});
+      layers.push_back({{"id", l.data->id}, {"exited", l.exited}, {"fades", std::move(fades)}});
+    }
+    json bones = json::object();
+    for (const auto& [id, o] : im.boneOverrides) {
+      json b = json::object();
+      for (int k = 0; k < 7; k++)
+        if (o.v[k]) b[BONE_OVERRIDE_NAMES[k]] = jnum(*o.v[k]);
+      bones[id] = std::move(b);
+    }
+    json slots = json::object();
+    for (const auto& [id, o] : im.slotOverrides) {
+      json x = json::object();
+      if (o.color) x["color"] = *o.color;
+      if (o.hasAttachment) x["attachment"] = o.attachment ? json(*o.attachment) : json(nullptr);
+      slots[id] = std::move(x);
+    }
+    json emitters = json::object();
+    for (const auto& [id, on] : im.emitterOverrides) emitters[id] = on;
+    return {{"id", m.data.id},
+            {"started", im.started},
+            {"elapsed", jnum(im.elapsed)},
+            {"inputs", std::move(inputs)},
+            {"fired", im.fired},
+            {"layers", std::move(layers)},
+            {"pointer", {{"x", jnum(im.px)}, {"y", jnum(im.py)}, {"down", im.pdown}}},
+            {"hovered", std::vector<Id>(im.hovered.begin(), im.hovered.end())},
+            {"pressed", std::vector<Id>(im.pressed.begin(), im.pressed.end())},
+            {"boneOverrides", std::move(bones)},
+            {"slotOverrides", std::move(slots)},
+            {"emitterOverrides", std::move(emitters)}};
+  }
+
+  static void restoreMachine(StateMachineInstance& m, const json& st) {
+    auto& im = *m.impl;
+    const std::string id = rstr(st, "id").value_or("");
+    if (id != m.data.id) throw std::runtime_error("Playback state is for state machine \"" + id + "\", not \"" + m.data.id + "\"");
+    for (auto& l : im.layers)
+      if (l.current) l.current->scripts.clear();
+    im.started = rbool(st, "started");
+    im.elapsed = rnum(st, "elapsed");
+    const json& inputs = rget(st, "inputs");
+    for (const auto& i : m.data.inputs) {
+      const json& v = rget(inputs, i.id.c_str());
+      if (!inputs.is_object() || !inputs.contains(i.id)) continue;
+      Value val = v.is_boolean() ? Value::boolean(v.get<bool>()) : v.is_number() ? Value::number(v.get<double>()) : v.is_string() ? Value::string(v.get<std::string>()) : Value::null();
+      if (Value* cur = im.inputValue(i.id)) *cur = val;
+      else im.inputs.push_back({i.id, val});
+      // An input that owns a bus's mute keeps the bus in step.
+      if (i.type == InputType::Bool && i.ownsMute) m.audio.setMute(i.mutes, v.is_boolean() && v.get<bool>());
+    }
+    im.fired.clear();
+    const json& fired = rget(st, "fired");
+    if (fired.is_array())
+      for (const json& f : fired)
+        if (f.is_string()) im.fired.push_back(f.get<std::string>());
+    const json& layers = rget(st, "layers");
+    if (layers.is_array())
+      for (const json& ls : layers) {
+        const std::optional<std::string> lid = rstr(ls, "id");
+        LayerInstance* l = nullptr;
+        for (auto& x : im.layers)
+          if (lid && x.data->id == *lid) {
+            l = &x;
+            break;
+          }
+        if (!l) continue;
+        l->exited = rbool(ls, "exited");
+        l->fades.clear();
+        const json& fades = rget(ls, "fades");
+        if (fades.is_array())
+          for (const json& f : fades) {
+            const json& sid = rget(f, "state");
+            std::shared_ptr<StateInstance> inst;
+            if (!sid.is_null()) {
+              const StateData* data = nullptr;
+              for (const auto& x : l->data->states)
+                if (sid.is_string() && x.id == sid.get<std::string>()) {
+                  data = &x;
+                  break;
+                }
+              if (!data) continue;
+              inst = std::make_shared<StateInstance>(data);
+              inst->time = rnum(f, "time");
+              inst->prevTime = rnum(f, "prevTime");
+            }
+            l->fades.push_back(Fade{inst, rnum(f, "mixTime"), rnum(f, "mixDuration"), curveFrom(rget(f, "curve"))});
+          }
+        l->current = l->exited || l->fades.empty() ? nullptr : l->fades[0].state;
+      }
+    const json& ptr = rget(st, "pointer");
+    im.px = rnum(ptr, "x");
+    im.py = rnum(ptr, "y");
+    im.pdown = rbool(ptr, "down");
+    auto idSet = [&](const char* key) {
+      std::unordered_set<Id> out;
+      const json& a = rget(st, key);
+      if (a.is_array())
+        for (const json& x : a)
+          if (x.is_string()) out.insert(x.get<std::string>());
+      return out;
+    };
+    im.hovered = idSet("hovered");
+    im.pressed = idSet("pressed");
+    im.boneOverrides.clear();
+    const json& bones = rget(st, "boneOverrides");
+    if (bones.is_object())
+      for (auto it = bones.begin(); it != bones.end(); ++it) {
+        BoneOverride o;
+        for (int k = 0; k < 7; k++) {
+          const json& v = rget(it.value(), BONE_OVERRIDE_NAMES[k]);
+          if (v.is_number()) o.v[k] = v.get<double>();
+        }
+        im.boneOverrides.push_back({it.key(), o});
+      }
+    im.slotOverrides.clear();
+    const json& slots = rget(st, "slotOverrides");
+    if (slots.is_object())
+      for (auto it = slots.begin(); it != slots.end(); ++it) {
+        SlotOverride o;
+        o.color = rstr(it.value(), "color");
+        if (it.value().is_object() && it.value().contains("attachment")) {
+          o.hasAttachment = true;
+          o.attachment = rstr(it.value(), "attachment");
+        }
+        im.slotOverrides.push_back({it.key(), o});
+      }
+    im.emitterOverrides.clear();
+    const json& ems = rget(st, "emitterOverrides");
+    if (ems.is_object())
+      for (auto it = ems.begin(); it != ems.end(); ++it) im.emitterOverrides.push_back({it.key(), it.value().is_boolean() && it.value().get<bool>()});
+    im.pending.clear();
+    im.pendingEvents.clear();
+    if (im.started) {
+      // Scripts start over: the machine's own, then the current states' (as on entering them).
+      if (im.scripts.empty())
+        for (const auto& sid : m.data.scripts)
+          if (ScriptHandle* h = im.scriptFor(sid)) {
+            im.scripts.push_back(h);
+            im.safeCall(h, "onStart");
+          }
+      for (auto& l : im.layers)
+        if (l.current) im.startStateScripts(*l.current);
+    }
+    im.pose(0);
+  }
+};
+
+std::string Skeleton::saveState() const { return PlaybackStateIO::saveSkeleton(*this).dump(); }
+void Skeleton::restoreState(const std::string& text) { PlaybackStateIO::restoreSkeleton(*this, parseState(text)); }
+std::string AnimationState::saveState() const { return PlaybackStateIO::saveAnimationState(*this).dump(); }
+void AnimationState::restoreState(const std::string& text) { PlaybackStateIO::restoreAnimationState(*this, parseState(text)); }
+std::string StateMachineInstance::saveState() const { return PlaybackStateIO::saveMachine(*this).dump(); }
+void StateMachineInstance::restoreState(const std::string& text) { PlaybackStateIO::restoreMachine(*this, parseState(text)); }
+
+std::string Instance::saveState() const {
+  json o = {{"format", PLAYBACK_FORMAT}, {"version", 1}, {"skeleton", PlaybackStateIO::saveSkeleton(*skeleton)}};
+  if (stateMachine) o["stateMachine"] = PlaybackStateIO::saveMachine(*stateMachine);
+  else o["animationState"] = PlaybackStateIO::saveAnimationState(*animationState);
+  return o.dump();
+}
+
+void Instance::restoreState(const std::string& text) {
+  const json st = parseState(text);
+  checkPlaybackState(st);
+  const json& machine = rget(st, "stateMachine");
+  if (machine.is_object()) {
+    const std::string id = rstr(machine, "id").value_or("");
+    StateMachineInstance* sm = stateMachine && stateMachine->data.id == id ? stateMachine.get() : &useStateMachine(id);
+    PlaybackStateIO::restoreSkeleton(*skeleton, st["skeleton"]);
+    PlaybackStateIO::restoreMachine(*sm, machine);
+    return;
+  }
+  if (stateMachine) {
+    stateMachine->dispose();
+    stateMachine.reset();
+  }
+  PlaybackStateIO::restoreSkeleton(*skeleton, st["skeleton"]);
+  const json& anims = rget(st, "animationState");
+  if (anims.is_object()) PlaybackStateIO::restoreAnimationState(*animationState, anims);
+  else animationState->clearTracks();
+  skeleton->setToSetupPose();
+  animationState->apply();
+  skeleton->updateWorldTransform();
+}
+
+std::unique_ptr<Instance> Instance::clone() const {
+  auto copy = std::make_unique<Instance>(doc, host);
+  copy->restoreState(saveState());
+  return copy;
 }
 
 }  // namespace openbone

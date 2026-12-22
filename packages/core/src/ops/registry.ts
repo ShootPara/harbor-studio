@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { hasLinkedMeshes, syncLinkedMeshes } from "../linked.ts";
-import type { OpenBoneDocument } from "../types.ts";
+import type { Curve, OpenBoneDocument } from "../types.ts";
 
 export type OpGroup = "project" | "rig" | "attachment" | "constraint" | "animation" | "interactivity" | "audio";
 
@@ -79,3 +79,8 @@ export const EASINGS: Record<string, [number, number, number, number]> = {
   easeInOut: [0.42, 0, 0.58, 1],
   backOut: [0.34, 1.56, 0.64, 1],
 };
+
+/** A curve, or one of the EASINGS names (turned into its bezier handles). */
+export const namedCurve = z
+  .union([curve, z.enum(["easeIn", "easeOut", "easeInOut", "backOut"])])
+  .transform((c): Curve => (typeof c === "string" && c in EASINGS ? EASINGS[c] : (c as Curve)));

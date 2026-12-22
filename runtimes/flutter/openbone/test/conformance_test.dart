@@ -65,7 +65,13 @@ class BoundsProbe {
       final aabb = b.aabb;
       return {
         'boxes': [
-          for (final x in b.boxes) {'slot': x.slot, 'attachment': x.attachment, 'vertices': x.vertices},
+          for (final x in b.boxes)
+            {
+              'slot': x.slot,
+              'attachment': x.attachment,
+              'vertices': x.vertices,
+              if (x.circle != null) 'circle': [x.circle!.x, x.circle!.y, x.circle!.radius],
+            },
         ],
         'aabb': aabb == null ? null : [aabb.$1, aabb.$2, aabb.$3, aabb.$4],
         'points': [
@@ -179,6 +185,7 @@ class Recorder {
                 }
                 return idx;
               }(),
+            if (it.clip >= 0 && it.clipInverse) 'clipInverse': true,
             if (it.text != null) 'text': it.text!.content,
           },
       ],
@@ -306,6 +313,7 @@ class Compare {
           }
         }
         exact('$q.clip', x['clip'], y['clip']);
+        exact('$q.clipInverse', x['clipInverse'] == true, y['clipInverse'] == true); // absent means false
         exact('$q.text', x['text'], y['text']);
       }
     }
@@ -352,6 +360,11 @@ class Compare {
           exact('$q.slot', mx[i]['slot'], rx[i]['slot']);
           exact('$q.attachment', mx[i]['attachment'], rx[i]['attachment']);
           numbers('$q.vertices', mx[i]['vertices'], rx[i]['vertices'], 1e-3);
+          if ((mx[i] as Map).containsKey('circle') != (rx[i] as Map).containsKey('circle')) {
+            fail('$q.circle', (mx[i] as Map).containsKey('circle') ? 'unexpected' : 'missing');
+          } else if ((rx[i] as Map).containsKey('circle')) {
+            numbers('$q.circle', mx[i]['circle'], rx[i]['circle'], 1e-3);
+          }
         }
       }
       if (rb['aabb'] == null || mb['aabb'] == null) {
@@ -374,16 +387,35 @@ List<Map<String, Object?>> runCase(OpenBoneDocument doc, Map<String, dynamic> c,
   final inst = doc.createInstance(scripts: true);
   try {
     final rec = Recorder(inst, bounds);
-    if (kind != 'stateMachine' && c['skin'] is String) inst.setSkin(c['skin'] as String);
+    final restore = kind == 'restore';
+    if (kind != 'stateMachine' && !restore && c['skin'] is String) inst.setSkin(c['skin'] as String);
     if (kind == 'animation') inst.play(c['animation'] as String, loop: true);
-    final machine = kind == 'stateMachine';
-    if (machine) inst.useStateMachine(c['stateMachine'] as String);
+    final machine = kind == 'stateMachine' || (restore && (c['state'] as Map).containsKey('stateMachine'));
+    if (kind == 'stateMachine') inst.useStateMachine(c['stateMachine'] as String);
     final out = <Map<String, Object?>>[];
-    inst.advance(0);
-    out.add(rec.sample(inst, 0, machine));
+    var first = 1;
+    if (restore) {
+      // Put back the reference's snapshot (saved at `at`) and sample right away, with no advance.
+      inst.restoreState(jsonEncode(c['state']));
+      final mid = ((c['at'] as num) / dt).round();
+      out.add(rec.sample(inst, mid * dt, machine));
+      first = mid + 1;
+    } else {
+      inst.advance(0);
+      out.add(rec.sample(inst, 0, machine));
+    }
     final actions = (c['actions'] as List?) ?? const [];
-    for (var i = 1; i <= steps; i++) {
+    // kind "tracks" (and its restore case): play with a linear fade, then the entry's additive flag and alpha.
+    final tracks = (c['tracks'] as List?) ?? const [];
+    for (var i = first; i <= steps; i++) {
       final t = (i - 1) * dt;
+      for (final a in tracks.cast<Map<String, dynamic>>()) {
+        if (((a['t'] as num) - t).abs() > dt / 2) continue;
+        final track = (a['track'] as num).toInt();
+        inst.play(a['animation'] as String, loop: a['loop'] as bool, track: track, mix: (a['mix'] as num).toDouble());
+        inst.setTrackAdditive(track, a['additive'] as bool);
+        if (a['alpha'] != null) inst.setTrackAlpha(track, (a['alpha'] as num).toDouble());
+      }
       for (final a in actions.cast<Map<String, dynamic>>()) {
         if (((a['t'] as num) - t).abs() > dt / 2) continue;
         try {
@@ -462,8 +494,8 @@ void main() {
     });
   }
 
-  test('suite has 24 files / 107 cases', () {
-    expect(files.length, 24);
-    expect(total, 107);
+  test('suite has 32 files / 214 cases', () {
+    expect(files.length, 32);
+    expect(total, 214);
   });
 }

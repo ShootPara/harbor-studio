@@ -164,6 +164,10 @@ export const [weightBone, setWeightBone] = createSignal<string | null>(null);
 export const [brushRadius, setBrushRadius] = createSignal(30);
 export const [brushStrength, setBrushStrength] = createSignal(0.5);
 export const [brushMode, setBrushMode] = createSignal<"add" | "subtract">("add");
+/** How the weight brush fades from its centre to its edge (see `falloff` in mesh-edit.ts). */
+export const [brushShape, setBrushShape] = createSignal<BrushShape>("dome");
+/** Auto weights reach (skeleton units): bones farther than this from a vertex don't weight it; 0 = no limit. */
+export const [autoReach, setAutoReach] = createSignal(0);
 /** Weights tool: locked bones keep their weights while painting, smoothing, pruning or auto-weighting (like Spine's weight locks). */
 export const [lockedBones, setLockedBones] = createSignal<string[]>([]);
 export const toggleLockedBone = (id: string) => setLockedBones((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
@@ -207,12 +211,21 @@ export function toggleInSelection(kind: "slot" | "bone", id: string, e: { shiftK
 /** Mesh tool soft selection: dragging vertices also pulls unselected ones within `softRadius` screen px, with falloff. */
 export const [softSelect, setSoftSelect] = createSignal(false);
 export const [softRadius, setSoftRadius] = createSignal(60);
+/** Soft selection: how far the pulled vertices follow (1 = as far as their falloff allows) and the falloff shape. */
+export const [softStrength, setSoftStrength] = createSignal(1);
+export const [softShape, setSoftShape] = createSignal<BrushShape>("smooth");
+/** Falloff shapes shared by the weight brush and soft selection. */
+export type BrushShape = "smooth" | "dome" | "linear" | "sharp" | "constant";
 /** Weights tool: paint with the brush, or select vertices and set their weights directly. */
 export const [weightMode, setWeightMode] = createSignal<"brush" | "direct">("brush");
 /** Onion skin: ghost poses at ±step·i frames for i = 1..count (Animate mode). */
 export const [onionSkin, setOnionSkin] = createSignal(false);
 export const [onionCount, setOnionCount] = createSignal(2);
 export const [onionStep, setOnionStep] = createSignal(2);
+/** Onion skin of another animation (its id; null = the current one), to line up transitions: one blue ghost of it. */
+export const [onionFrom, setOnionFrom] = createSignal<string | null>(null);
+/** Where the other animation's ghost is taken: at the playhead's time, or its first or last frame. */
+export const [onionAt, setOnionAt] = createSignal<"same" | "start" | "end">("end");
 /** Motion paths: the path the selected bones take over the current animation, drawn in the viewport (Animate mode). */
 export const [motionPaths, setMotionPaths] = createSignal(false);
 export const [stateMachineId, setStateMachineId] = createSignal<string | null>(null);
@@ -246,6 +259,21 @@ export const activeSkin = (): SkinData | null => {
   return (id && skins.slice(1).find((s) => s.id === id)) || null;
 };
 
+/** The shown skin or skin set id (undefined for the default skin): what lookups of shown attachments take. */
+export const shownSkinId = (): string | undefined => {
+  const id = activeSkinId();
+  const sk = doc().skeleton;
+  if (!id) return undefined;
+  if (sk.skins.slice(1).some((s) => s.id === id) || sk.skinSets?.some((s) => s.id === id)) return id;
+  return undefined;
+};
+
+/** The shown skin set, if a set (not a single skin) is shown. */
+export const activeSkinSet = () => {
+  const id = activeSkinId();
+  return (id && doc().skeleton.skinSets?.find((s) => s.id === id)) || null;
+};
+
 /** `{ skin }` op argument for the active skin, so new attachments land in it. Empty for the default skin. */
 export const skinArg = (): { skin?: string } => {
   const s = activeSkin();
@@ -254,7 +282,7 @@ export const skinArg = (): { skin?: string } => {
 
 /** `{ skin }` op argument for the skin that owns the attachment a slot shows under the active skin. */
 export function ownerSkinArg(slotId: string, name: string): { skin?: string } {
-  const owner = attachmentOwner(store.doc, slotId, name, activeSkin()?.id);
+  const owner = attachmentOwner(store.doc, slotId, name, shownSkinId());
   return owner && owner !== store.doc.skeleton.skins[0] ? { skin: owner.id } : {};
 }
 
@@ -285,7 +313,7 @@ export function selectedAttachment(): { slotId: string; att: Attachment } | null
   const slot = doc().skeleton.slots.find((x) => x.id === s.id);
   if (!slot) return null;
   const name = s.attachment ?? slot.attachment;
-  const att = getAttachment(doc(), slot.id, name, activeSkin()?.id);
+  const att = getAttachment(doc(), slot.id, name, shownSkinId());
   return att ? { slotId: slot.id, att } : null;
 }
 

@@ -336,7 +336,7 @@ function readAttachment(ctx: Ctx, slot: SlotData, key: string, a: J, linked: Lin
     case "clipping": {
       const v = readVertices(ctx, a.vertices ?? [], a.vertexCount ?? (a.vertices?.length ?? 0) / 2);
       const end = a.end ? (ctx.slotByName.get(a.end)?.id ?? null) : null;
-      return { type: "clipping", name, vertices: v.weights ? weightedToLocalSafe(ctx, v.weights, slot.bone) : v.vertices, end };
+      return { type: "clipping", name, vertices: v.weights ? weightedToLocalSafe(ctx, v.weights, slot.bone) : v.vertices, end, ...(a.inverse ? { inverse: true } : {}) };
     }
     default:
       ctx.warnings.add(`Attachment type "${type}" is not supported; skipped.`);

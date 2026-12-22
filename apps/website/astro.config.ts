@@ -35,7 +35,7 @@ export default defineConfig({
     },
     starlight({
       title: "OpenBone",
-      description: "Open-source 2D skeletal animation: rig it like Spine, make it interactive like Rive, play it in every engine, and let an AI agent animate it for you.",
+      description: "Open-source 2D skeletal animation: rig with bones and weighted meshes, make it interactive with state machines, play it in every engine, and let an AI agent animate it for you.",
       logo: { src: "../../brand/logo.svg", alt: "OpenBone" },
       favicon: "/favicon.svg",
       head: [
@@ -55,7 +55,7 @@ export default defineConfig({
         starlightLlmsTxt({
           projectName: "OpenBone",
           description:
-            "OpenBone is open-source (MIT) 2D skeletal animation: a desktop and web editor for Spine-style rigging (bones, weighted meshes, IK, path and physics constraints), Rive-style interactive state machines, sound and lip sync, exports to every format, native runtimes for web, Unity, Godot, Flutter, Swift, Android/libGDX, MonoGame and C/C++, a CLI, and an MCP server so AI agents can animate.",
+            "OpenBone is open-source (MIT) 2D skeletal animation: a desktop and web editor for skeletal rigging (bones, weighted meshes, IK, path and physics constraints), interactive state machines, sound and lip sync, exports to every format, native runtimes for web, Unity, Godot, Flutter, Swift, Android/libGDX, MonoGame and C/C++, a CLI, and an MCP server so AI agents can animate.",
           customSets: [
             { label: "Guides", paths: ["getting-started/**", "guides/**"], description: "how to rig, animate, make interactive, add sound, export, and use the CLI and the MCP server" },
             { label: "Engine quick starts", paths: ["engines/**", "runtimes/**", "packages/**"], description: "playing OpenBone files in each engine and runtime" },
@@ -76,6 +76,7 @@ export default defineConfig({
             "guides/first-rig",
             "guides/import-and-autorig",
             "guides/animating",
+            "guides/skins",
             "guides/state-machines",
             "guides/audio-lip-sync",
             "guides/video-to-animation",

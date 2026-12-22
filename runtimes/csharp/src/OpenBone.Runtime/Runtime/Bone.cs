@@ -11,8 +11,13 @@ namespace OpenBone
         public double X, Y, Rotation, ScaleX = 1, ScaleY = 1, ShearX, ShearY;
         /// <summary>Inherit mode used this frame (setup value, or an inherit key).</summary>
         public string Inherit = "normal";
-        /// <summary>False while the bone is skin-only and the current skin doesn't list it.</summary>
+        /// <summary>
+        /// False while the bone is skin-only and the current skin doesn't list it, or belongs to a hidden nested
+        /// skeleton: not posed, its slots not drawn.
+        /// </summary>
         public bool Active = true;
+        /// <summary>The skin part of <see cref="Active"/> (nested skeletons hide bones on top of it each frame).</summary>
+        public bool SkinActive = true;
         /// <summary>Local values actually used for the world transform this frame (constraints may change them).</summary>
         public readonly LocalTransform Applied = new LocalTransform();
         public Affine World = Affine.Identity();
@@ -119,6 +124,13 @@ namespace OpenBone
         /// <summary>Two-colour tint dark colour (alpha unused), or null for none.</summary>
         public double[] Dark;
         public string AttachmentName;
+        /// <summary>
+        /// Attachment fade (a keyed <c>fade</c>): the attachment fading out (null: none, fading in from nothing), and how far
+        /// the fade is (0..1; 1 = no fade). While it runs, the old attachment is drawn under the shown one; reset by
+        /// <see cref="SetToSetupPose"/>.
+        /// </summary>
+        public string FadeFrom;
+        public double FadeProgress = 1;
         /// <summary>Mesh/path deform offsets by attachment name.</summary>
         public readonly Dictionary<string, double[]> Deform = new Dictionary<string, double[]>();
         /// <summary>Keyed sequence frame counters by attachment name.</summary>
@@ -138,6 +150,8 @@ namespace OpenBone
             Color = MathUtil.ParseHex(Data.Color);
             Dark = !string.IsNullOrEmpty(Data.Dark) ? MathUtil.ParseHex(Data.Dark) : null;
             AttachmentName = Data.Attachment;
+            FadeFrom = null;
+            FadeProgress = 1;
             Deform.Clear();
             SequenceFrames.Clear();
         }

@@ -3,6 +3,7 @@
 #include "exact_math.h"  // first: no FMA contraction (bit-exact results)
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -16,12 +17,13 @@ struct Located {
   const Key* a;
   const Key* b;
   double t;
+  size_t i;  // index of `a`
 };
 
 Located locate(const std::vector<Key>& keys, double time) {
-  if (time <= keys[0].time) return {&keys[0], nullptr, 0};
+  if (time <= keys[0].time) return {&keys[0], nullptr, 0, 0};
   const Key& last = keys.back();
-  if (time >= last.time) return {&last, nullptr, 0};
+  if (time >= last.time) return {&last, nullptr, 0, keys.size() - 1};
   size_t lo = 0, hi = keys.size() - 1;
   while (hi - lo > 1) {
     const size_t mid = (lo + hi) >> 1;
@@ -31,7 +33,7 @@ Located locate(const std::vector<Key>& keys, double time) {
   const Key& a = keys[lo];
   const Key& b = keys[hi];
   const double f = (time - a.time) / orNum(b.time - a.time, 1);
-  return {&a, &b, evalCurve(a.curve, f)};
+  return {&a, &b, evalCurve(a.curve, f), lo};
 }
 
 double keyNumber(const Key& k) { return k.value.toNumber(); }
@@ -91,15 +93,32 @@ bool keyedBy(const std::vector<const AnimationData*>& anims, const Timeline& tl)
 
 }  // namespace
 
+double chainAlpha(const MixChain& chain, const Timeline& tl) {
+  double remaining = 1;
+  double claimed = 0;
+  for (const MixLink& link : chain.newer) {
+    if (keyedBy(link.animations, tl)) claimed += remaining * link.weight;
+    remaining *= 1 - link.weight;
+  }
+  const double share = remaining * chain.weight;
+  const double free = 1 - claimed;
+  return free > 1e-9 ? std::min(1.0, share / free) : 0;
+}
+
 /** filter: 0 = every timeline, 1 = bone timelines only, 2 = everything but bone timelines. */
-void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double full, int filter, const MixOut* mixOut) {
-  if (full <= 0) return;
-  if (full >= 0.5 || !sk.animationTime) sk.animationTime = time;
+void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double base, int filter, const MixChain* chain) {
+  if (base <= 0) return;
+  // Switches (attachments, inherit modes, IK steps) follow the fade's own weight: they change at its halfway point.
+  const double own = chain ? base * chain->weight : base;
+  // Sequences follow the dominant animation's time.
+  if (own >= 0.5 || !sk.animationTime) sk.animationTime = time;
+  // Draw order folders apply after the skeleton-wide draw order, which would otherwise replace them.
+  std::vector<std::pair<const Timeline*, const Key*>> folders;
   for (const Timeline& tl : anim.timelines) {
     if (tl.keys.empty()) continue;
     if (filter == 1 && tl.target != TimelineTarget::Bone) continue;
     if (filter == 2 && tl.target == TimelineTarget::Bone) continue;
-    const double alpha = mixOut && blends(tl) && !keyedBy(mixOut->into, tl) ? mixOut->alpha : full;
+    const double alpha = chain && blends(tl) ? base * chainAlpha(*chain, tl) : own;
     if (alpha <= 0) continue;
     switch (tl.target) {
       case TimelineTarget::Bone: {
@@ -125,9 +144,22 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
           if (tl.property == "color") slot->color = alpha >= 1 ? v : lerpColor(slot->color, v, alpha);
           else slot->dark = alpha >= 1 ? v : lerpColor(slot->dark ? *slot->dark : RGBA{0, 0, 0, 1}, v, alpha);
         } else if (alpha >= 0.5) {
-          const Value& v = sampleStep(tl.keys, time).value;
-          if (v.isString()) slot->attachmentName = v.s;
-          else slot->attachmentName.reset();
+          // A key with `fade` fades from the attachment before it (the previous key's, or what the slot showed for
+          // the first key) over `fade` seconds from the key's time. Before a first key with a fade, the slot keeps
+          // what it shows.
+          const Located l = locate(tl.keys, time);
+          const Key& a = *l.a;
+          if (l.i == 0 && time < a.time && a.fade > 0) break;
+          auto name = [](const Value& v) { return v.isString() ? std::optional<std::string>(v.s) : std::nullopt; };
+          const std::optional<std::string> from = l.i > 0 ? name(tl.keys[l.i - 1].value) : slot->attachmentName;
+          slot->attachmentName = name(a.value);
+          if (a.fade > 0 && time >= a.time && time < a.time + a.fade && from != slot->attachmentName) {
+            slot->fadeFrom = from;
+            slot->fadeProgress = (time - a.time) / a.fade;
+          } else {
+            slot->fadeFrom.reset();
+            slot->fadeProgress = 1;
+          }
         }
         break;
       }
@@ -177,9 +209,21 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
         if (alpha >= 0.5) slot->sequenceFrames[tl.attachment] = sampleNumber(tl.keys, time);
         break;
       }
+      case TimelineTarget::Skin: {
+        // Switches like attachments: the stronger side of a mix wins.
+        if (alpha >= 0.5) {
+          const Value& v = sampleStep(tl.keys, time).value;
+          sk.applySkinKey(v.isString() ? std::optional<Id>(v.s) : std::nullopt);
+        }
+        break;
+      }
       case TimelineTarget::DrawOrder: {
         if (alpha < 0.5) break;
         const Key& k = sampleStep(tl.keys, time);
+        if (tl.folder) {
+          folders.push_back({&tl, &k});
+          break;
+        }
         std::vector<Slot*> listed;
         for (const auto& id : k.ids)
           if (Slot* s = sk.slotById(id)) listed.push_back(s);
@@ -198,11 +242,45 @@ void applyTimelines(Skeleton& sk, const AnimationData& anim, double time, double
       default: break;
     }
   }
+  for (const auto& f : folders) applyFolderOrder(sk, f.first->slots, f.second->ids);
+}
+
+void applyFolderOrder(Skeleton& sk, const std::vector<Id>& slots, const std::vector<Id>& order) {
+  const std::unordered_set<Id> inFolder(slots.begin(), slots.end());
+  std::vector<size_t> places;
+  for (size_t i = 0; i < sk.drawOrder.size(); i++)
+    if (inFolder.count(sk.drawOrder[i]->data->id)) places.push_back(i);
+  if (places.size() < 2) return;
+  // The folder's slots in setup (document) order.
+  std::unordered_map<const Slot*, size_t> setup;
+  for (size_t i = 0; i < sk.slots.size(); i++) setup[sk.slots[i].get()] = i;
+  std::vector<Slot*> members;
+  for (size_t p : places) members.push_back(sk.drawOrder[p]);
+  std::stable_sort(members.begin(), members.end(), [&](const Slot* a, const Slot* b) { return setup[a] < setup[b]; });
+  std::vector<Slot*> listed;
+  for (const Id& id : order) {
+    Slot* s = sk.slotById(id);
+    if (s && inFolder.count(id) && std::find(listed.begin(), listed.end(), s) == listed.end()) listed.push_back(s);
+  }
+  const std::unordered_set<Slot*> placed(listed.begin(), listed.end());
+  std::vector<Slot*> out;
+  for (Slot* m : members) out.push_back(placed.count(m) ? nullptr : m);
+  size_t next = 0;
+  for (size_t i = 0; i < out.size() && next < listed.size(); i++)
+    if (!out[i]) out[i] = listed[next++];
+  for (size_t i = 0; i < places.size(); i++) sk.drawOrder[places[i]] = out[i];
 }
 
 void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha) { applyTimelines(sk, anim, time, alpha, 0, nullptr); }
 void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha, const MixOut& mixOut) {
-  applyTimelines(sk, anim, time, alpha, 0, &mixOut);
+  // Same as a chain with one newer link: `into` fading in at 1 - alpha.
+  MixChain chain;
+  chain.newer.push_back({mixOut.into, 1 - mixOut.alpha});
+  chain.weight = 1;
+  applyTimelines(sk, anim, time, alpha, 0, &chain);
+}
+void applyAnimation(Skeleton& sk, const AnimationData& anim, double time, double alpha, const MixChain& chain) {
+  applyTimelines(sk, anim, time, alpha, 0, &chain);
 }
 
 double localTime(const AnimationData& anim, double total, bool loop) {
@@ -426,6 +504,26 @@ long long entryCounter = 0;
 
 TrackEntry::TrackEntry(const AnimationData* a, bool l) : uid("entry_" + std::to_string(++entryCounter)), animation(a), loop(l) {}
 
+double TrackEntry::mixWeight() const {
+  if (!mixingFrom) return 1;
+  // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+  return std::min(1.0, std::max(0.0, evalCurve(mixCurve, std::min(1.0, mixTime / orNum(mixDuration, 1)))));
+}
+
+namespace {
+/** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+constexpr int MAX_MIX_CHAIN = 8;
+
+void trimChain(TrackEntry& e) {
+  TrackEntry* n = &e;
+  for (int depth = 1; n->mixingFrom; depth++, n = n->mixingFrom.get())
+    if (depth >= MAX_MIX_CHAIN) {
+      n->mixingFrom = nullptr;
+      break;
+    }
+}
+}  // namespace
+
 double TrackEntry::localTime() const { return openbone::localTime(*animation, time, loop); }
 
 AnimationState::AnimationState(Skeleton& sk)
@@ -443,16 +541,19 @@ void AnimationState::endEntry(TrackEntry* e, double fade) {
   if (e) audio.stopOwner(e->uid, fade);
 }
 
-std::shared_ptr<TrackEntry> AnimationState::setAnimation(int track, const std::string& anim, bool loop, std::optional<double> mixOpt) {
+std::shared_ptr<TrackEntry> AnimationState::setAnimation(int track, const std::string& anim, bool loop, std::optional<double> mixOpt,
+                                                         std::optional<Curve> curve) {
   const double mix = mixOpt.value_or(defaultMix);
   auto entry = std::make_shared<TrackEntry>(resolve(anim), loop);
   if ((int)tracks.size() <= track) tracks.resize(track + 1);
   auto cur = tracks[track];
   endEntry(cur.get(), mix);
+  entry->mixCurve = curve.value_or(defaultMixCurve);
+  // A fade that is still running keeps fading out underneath, so interrupting it doesn't pop.
   if (cur && mix > 0) {
     entry->mixingFrom = cur;
-    cur->mixingFrom = nullptr;
     entry->mixDuration = mix;
+    trimChain(*entry);
   }
   tracks[track] = entry;
   queue.erase(std::remove_if(queue.begin(), queue.end(), [&](const Queued& q) { return q.track == track; }), queue.end());
@@ -460,9 +561,11 @@ std::shared_ptr<TrackEntry> AnimationState::setAnimation(int track, const std::s
   return entry;
 }
 
-std::shared_ptr<TrackEntry> AnimationState::addAnimation(int track, const std::string& anim, bool loop, double delay, std::optional<double> mixOpt) {
+std::shared_ptr<TrackEntry> AnimationState::addAnimation(int track, const std::string& anim, bool loop, double delay, std::optional<double> mixOpt,
+                                                         std::optional<Curve> curve) {
   const double mix = mixOpt.value_or(defaultMix);
   auto entry = std::make_shared<TrackEntry>(resolve(anim), loop);
+  entry->mixCurve = curve.value_or(defaultMixCurve);
   if ((int)tracks.size() <= track) tracks.resize(track + 1);
   if (!tracks[track]) {
     tracks[track] = entry;
@@ -492,11 +595,13 @@ void AnimationState::update(double dt) {
     if (!e) continue;
     e->prevTime = e->time > 0 ? e->time : std::min(e->prevTime, e->time);
     e->time += dt * e->speed;
-    if (e->mixingFrom) {
-      e->mixingFrom->prevTime = e->mixingFrom->time;
-      e->mixingFrom->time += dt * e->mixingFrom->speed;
-      e->mixTime += dt;
-      if (e->mixTime >= e->mixDuration) e->mixingFrom = nullptr;
+    // Every fade in the chain keeps running; a finished fade lets go of everything under it.
+    for (TrackEntry* n = e.get(); n && n->mixingFrom; n = n->mixingFrom.get()) {
+      TrackEntry& from = *n->mixingFrom;
+      from.prevTime = from.time;
+      from.time += dt * from.speed;
+      n->mixTime += dt;
+      if (n->mixTime >= n->mixDuration) n->mixingFrom = nullptr;
     }
     if (dt > 0) {
       playAudioKeys(audio, *e->animation, e->prevTime, e->time, e->loop, e->uid);
@@ -527,6 +632,7 @@ void AnimationState::update(double dt) {
       endEntry(e.get(), qq.mix);
       qq.entry->mixingFrom = e;
       qq.entry->mixDuration = qq.mix;
+      trimChain(*qq.entry);
       tracks[track] = qq.entry;
       if (onStart) onStart(*qq.entry, (int)track);
     }
@@ -538,15 +644,143 @@ void AnimationState::apply() { apply(skeleton); }
 void AnimationState::apply(Skeleton& sk) {
   for (const auto& e : tracks) {
     if (!e) continue;
-    if (e->mixingFrom) {
-      const double mix = std::min(1.0, e->mixTime / orNum(e->mixDuration, 1));
-      // What the new animation doesn't key fades from the old one's value to the pose underneath.
-      const std::vector<const AnimationData*> into{e->animation};
-      applyAnimation(sk, *e->mixingFrom->animation, e->mixingFrom->localTime(), e->alpha, MixOut{into, e->alpha * (1 - mix)});
-      applyAnimation(sk, *e->animation, e->localTime(), e->alpha * mix);
-    } else
-      applyAnimation(sk, *e->animation, e->localTime(), e->alpha);
+    // The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
+    std::vector<const TrackEntry*> chain;
+    for (const TrackEntry* n = e.get(); n; n = n->mixingFrom.get()) chain.push_back(n);
+    // filter: 0 = every timeline, 1 = bone timelines only, 2 = the rest. `record`: root motion (non-additive only).
+    auto play = [&](int filter, double alpha, bool record) {
+      if (chain.size() == 1) {
+        if (record && sk.rootMotion) sk.rootMotion->record(e->animation, e->prevTime, e->time, e->loop, e->alpha);
+        applyTimelines(sk, *e->animation, e->localTime(), alpha, filter, nullptr);
+        return;
+      }
+      std::vector<MixLink> links;
+      links.reserve(chain.size());
+      for (const TrackEntry* n : chain) links.push_back({{n->animation}, n->mixWeight()});
+      for (size_t i = chain.size(); i-- > 0;) {
+        MixChain mc;
+        mc.newer.assign(links.begin(), links.begin() + (std::ptrdiff_t)i);
+        mc.weight = links[i].weight;
+        if (record && sk.rootMotion)
+          sk.rootMotion->record(chain[i]->animation, chain[i]->prevTime, chain[i]->time, chain[i]->loop, e->alpha * (i == chain.size() - 1 ? 1 : links[i].weight));
+        applyTimelines(sk, *chain[i]->animation, chain[i]->localTime(), alpha, filter, &mc);
+      }
+    };
+    if (!e->additive) {
+      play(0, e->alpha, true);
+      continue;
+    }
+    // Additive: the chain poses the bones from the setup pose and that change is added; the rest blends by alpha.
+    std::unordered_set<Id> inherit;
+    for (const TrackEntry* n : chain)
+      for (const Id& id : inheritKeyed(*n->animation)) inherit.insert(id);
+    applyAdditive(sk, e->alpha, [&] { play(1, 1, false); }, &inherit);
+    play(2, e->alpha, false);
   }
+}
+
+void applyAdditive(Skeleton& sk, double mix, const std::function<void()>& poseBones, const std::unordered_set<Id>* keysInherit) {
+  if (mix <= 0) return;
+  static const BoneProp props[7] = {BoneProp::X, BoneProp::Y, BoneProp::Rotation, BoneProp::ScaleX, BoneProp::ScaleY, BoneProp::ShearX, BoneProp::ShearY};
+  auto& bones = sk.bones;
+  std::vector<std::array<double, 7>> before(bones.size());
+  std::vector<Inherit> inherits(bones.size());
+  for (size_t i = 0; i < bones.size(); i++) {
+    for (int k = 0; k < 7; k++) before[i][k] = bones[i]->get(props[k]);
+    inherits[i] = bones[i]->inherit;
+  }
+  for (auto& b : bones) b->setToSetupPose();
+  poseBones();
+  for (size_t i = 0; i < bones.size(); i++) {
+    Bone& b = *bones[i];
+    const BoneData& d = *b.data;
+    const double setup[7] = {d.x, d.y, d.rotation, d.scaleX, d.scaleY, d.shearX, d.shearY};
+    for (int k = 0; k < 7; k++) {
+      const double delta = b.get(props[k]) - setup[k];
+      b.set(props[k], before[i][k] + (props[k] == BoneProp::Rotation ? wrapDeg(delta) : delta) * mix);
+    }
+    if (mix < 0.5 || !keysInherit || !keysInherit->count(d.id)) b.inherit = inherits[i];
+  }
+}
+
+std::unordered_set<Id> inheritKeyed(const AnimationData& anim) {
+  std::unordered_set<Id> out;
+  for (const auto& tl : anim.timelines)
+    if (tl.target == TimelineTarget::Bone && tl.property == "inherit") out.insert(tl.id);
+  return out;
+}
+
+// ---------------- Root motion ----------------
+
+RootMotion::RootMotion(const Skeleton& skeleton, const std::string& ref) {
+  const Bone* b = nullptr;
+  if (ref.empty()) {
+    for (const auto& x : skeleton.bones)
+      if (!x->data->parent) {
+        b = x.get();
+        break;
+      }
+    if (!b) throw std::runtime_error("The skeleton has no bones");
+  } else {
+    b = skeleton.findBone(ref);
+    if (!b) throw std::runtime_error("Bone \"" + ref + "\" not found");
+  }
+  bone = b->data->id;
+}
+
+std::pair<double, double> RootMotion::take() {
+  std::pair<double, double> r{totalX + frameX, totalY + frameY};
+  totalX = totalY = frameX = frameY = 0;
+  return r;
+}
+
+std::pair<double, double> RootMotion::takeInSkeleton(const Skeleton& skeleton) {
+  auto [dx, dy] = take();
+  const Bone* b = skeleton.boneById(bone);
+  if (b && b->parent) {
+    const Affine& w = b->parent->world;
+    return {w.a * dx + w.b * dy, w.c * dx + w.d * dy};
+  }
+  return {skeleton.scaleX * dx, skeleton.scaleY * dy};
+}
+
+void RootMotion::beginFrame() {
+  totalX += frameX;
+  totalY += frameY;
+  frameX = frameY = 0;
+}
+
+void RootMotion::record(const AnimationData* anim, double from, double to, bool loop, double weight) {
+  if (!anim || weight <= 0) return;
+  const Timeline *tx = nullptr, *ty = nullptr;
+  for (const auto& tl : anim->timelines) {
+    if (tl.target != TimelineTarget::Bone || tl.id != bone || tl.keys.empty()) continue;
+    if (tl.property == "x") tx = &tl;
+    else if (tl.property == "y") ty = &tl;
+  }
+  const double w = std::min(1.0, weight);
+  if (tx && takeX) frameX += (displacement(*anim, *tx, from, to, loop) - frameX) * w;
+  if (ty && takeY) frameY += (displacement(*anim, *ty, from, to, loop) - frameY) * w;
+}
+
+void RootMotion::hold(Skeleton& skeleton) const {
+  Bone* b = skeleton.boneById(bone);
+  if (!b) return;
+  if (takeX) b->x = b->data->x;
+  if (takeY) b->y = b->data->y;
+}
+
+double RootMotion::displacement(const AnimationData& anim, const Timeline& tl, double from, double to, bool loop) {
+  const double d = anim.computedDuration;
+  from = std::max(0.0, from);
+  to = std::max(0.0, to);
+  if (d <= 0 || to == from) return 0;
+  auto at = [&](double t) { return sampleNumber(tl.keys, t); };
+  if (!loop) return at(std::min(to, d)) - at(std::min(from, d));
+  // Loop count and time in the loop from the same floor, so a time a hair under a loop's end can't land on both sides.
+  const double kf = std::floor(from / d), kt = std::floor(to / d);
+  const double lf = std::min(d, std::max(0.0, from - kf * d)), lt = std::min(d, std::max(0.0, to - kt * d));
+  return at(lt) - at(lf) + (kt - kf) * (at(d) - at(0));
 }
 
 }  // namespace openbone

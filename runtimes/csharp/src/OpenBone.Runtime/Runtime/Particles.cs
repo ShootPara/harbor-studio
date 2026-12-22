@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using OpenBone.Json;
 
 namespace OpenBone
 {
@@ -8,6 +9,13 @@ namespace OpenBone
     {
         uint _s;
         public Rng(uint seed) { _s = seed; }
+
+        /// <summary>The 32-bit state, to save and restore the sequence.</summary>
+        public uint State
+        {
+            get => _s;
+            set => _s = value;
+        }
 
         public double Next()
         {
@@ -82,6 +90,48 @@ namespace OpenBone
         }
 
         public int Alive => Particles.Count;
+
+        /// <summary>A snapshot of the simulation (see <see cref="PlaybackState"/>); <paramref name="attachment"/> is the name the slot shows it under.</summary>
+        internal JsonValue SaveState(string attachment)
+        {
+            var o = JsonValue.NewObject();
+            o.Set("attachment", JsonValue.String(attachment));
+            o.Set("cycle", JsonValue.Number(Cycle));
+            o.Set("steps", JsonValue.Number(Steps));
+            o.Set("pending", JsonValue.Number(Pending));
+            o.Set("acc", JsonValue.Number(_acc));
+            o.Set("wasEmitting", JsonValue.Bool(_wasEmitting));
+            o.Set("rng", JsonValue.Number(_rng.State));
+            o.Set("lastX", double.IsNaN(_lastX) ? JsonValue.Null : JsonValue.Number(_lastX));
+            o.Set("lastY", double.IsNaN(_lastY) ? JsonValue.Null : JsonValue.Number(_lastY));
+            var ps = JsonValue.NewArray();
+            foreach (var p in Particles)
+            {
+                var a = JsonValue.NewArray();
+                foreach (var v in new[] { p.X, p.Y, p.Vx, p.Vy, p.Age, p.Life, p.Size0, p.Size1, p.Rot0, p.Rot1, p.Spin }) a.Add(JsonValue.Number(v));
+                ps.Add(a);
+            }
+            o.Set("particles", ps);
+            return o;
+        }
+
+        internal void RestoreState(JsonValue st)
+        {
+            Cycle = st.Num("cycle");
+            Steps = (int)st.Num("steps");
+            Pending = st.Num("pending");
+            _acc = st.Num("acc");
+            _wasEmitting = st.Bool("wasEmitting");
+            _rng.State = Js.ToUint32(st.Num("rng"));
+            _lastX = st.Num("lastX", double.NaN);
+            _lastY = st.Num("lastY", double.NaN);
+            Particles.Clear();
+            foreach (var q in st.Arr("particles"))
+            {
+                double N(int i) => q.IsArray && i < q.Count && q[i].IsNumber ? q[i].AsNumber : 0;
+                Particles.Add(new Particle { X = N(0), Y = N(1), Vx = N(2), Vy = N(3), Age = N(4), Life = N(5), Size0 = N(6), Size1 = N(7), Rot0 = N(8), Rot1 = N(9), Spin = N(10) });
+            }
+        }
 
         public void Restart()
         {

@@ -1,6 +1,7 @@
 package com.openbone.runtime;
 
 import com.openbone.runtime.data.AnimationData;
+import com.openbone.runtime.data.Curve;
 import com.openbone.runtime.data.EventData;
 import com.openbone.runtime.data.Inherit;
 import com.openbone.runtime.data.OpenBoneDocument;
@@ -59,10 +60,35 @@ public final class StateMachineInstance {
     }
   }
 
+  /** A state in a layer's chain of cross-fades, fading in over the next (older) one. {@code state} null: the layer's exit. */
+  private static final class Fade {
+    final StateInstance state;
+    double mixTime;
+    final double mixDuration;
+    final Curve curve;
+
+    Fade(StateInstance state, double mixDuration, Curve curve) {
+      this.state = state;
+      this.mixDuration = mixDuration;
+      this.curve = curve != null ? curve : Curve.LINEAR;
+    }
+  }
+
+  /** Interrupted fades kept fading out at most this deep; older ones are dropped. */
+  private static final int MAX_MIX_CHAIN = 8;
+
+  /** A fade's eased weight: 1 once it is over (or for the oldest state, which fades over nothing). */
+  private static double fadeWeight(Fade f, boolean older) {
+    if (!older) return 1;
+    // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+    return Math.min(1, Math.max(0, f.curve.apply(f.mixDuration > 0 ? Math.min(1, f.mixTime / f.mixDuration) : 1)));
+  }
+
   private static final class LayerInstance {
     final Layer data;
-    StateInstance current, from;
-    double mixTime, mixDuration;
+    StateInstance current;
+    /** The cross-fade chain, newest first ({@code fades.get(0).state} is {@code current}). The oldest one isn't fading in. */
+    List<Fade> fades = new ArrayList<>();
     boolean exited;
 
     LayerInstance(Layer data) {
@@ -494,42 +520,51 @@ public final class StateMachineInstance {
   }
 
   private void enter(LayerInstance l, State state, double mix) {
+    enter(l, state, mix, Curve.LINEAR);
+  }
+
+  private void enter(LayerInstance l, State state, double mix, Curve curve) {
     StateInstance prev = l.current;
     if (prev != null) {
       for (ScriptHandle h : prev.scripts) disposeQuietly(h);
       audio.stopOwner(prev.uid, mix, false);
       stateSounds(prev.data, "exit", null);
     }
+    // A fade that is still running keeps fading out under the new one, so interrupting it doesn't pop.
+    List<Fade> fades = mix > 0 ? new ArrayList<>(l.fades.subList(0, Math.min(l.fades.size(), MAX_MIX_CHAIN - 1))) : new ArrayList<>();
     if (state.type.equals("exit")) {
       l.exited = true;
-      l.from = prev;
       l.current = null;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      fades.add(0, new Fade(null, mix, curve));
+      l.fades = fades;
     } else {
       StateInstance inst = new StateInstance(state);
-      l.from = mix > 0 ? prev : null;
       l.current = inst;
-      l.mixTime = 0;
-      l.mixDuration = mix;
+      fades.add(0, new Fade(inst, mix, curve));
+      l.fades = fades;
       l.exited = false;
       stateSounds(state, "enter", inst.uid);
       for (StateMachineData.Emitter e : state.emitters) setEmitter(e.slot, e.emitting);
       for (StateMachineData.StateInput x : state.inputs) if (input(x.input) != null) setInput(x.input, x.value);
-      for (String id : state.scripts) {
-        ScriptData s = doc.scriptById(id);
-        if (s == null || scriptHost == null) continue;
-        try {
-          ScriptHandle h = scriptHost.load(s, api);
-          inst.scripts.add(h);
-          safeCall(h, "onStart");
-        } catch (Throwable e) {
-          error(e);
-        }
-      }
+      startStateScripts(inst);
     }
     String from = prev != null ? prev.data.name : null;
     for (EventListener li : listeners) li.stateChange(l.data.name, from, state.name);
+  }
+
+  /** Load a state's scripts into its instance and run their onStart (as on entering it). */
+  private void startStateScripts(StateInstance inst) {
+    for (String id : inst.data.scripts) {
+      ScriptData s = doc.scriptById(id);
+      if (s == null || scriptHost == null) continue;
+      try {
+        ScriptHandle h = scriptHost.load(s, api);
+        inst.scripts.add(h);
+        safeCall(h, "onStart");
+      } catch (Throwable e) {
+        error(e);
+      }
+    }
   }
 
   private static void disposeQuietly(ScriptHandle h) {
@@ -596,7 +631,7 @@ public final class StateMachineInstance {
       if (!canTake(t, cur)) continue;
       State to = stateById(l, t.to);
       if (to == null) continue;
-      enter(l, to, t.duration);
+      enter(l, to, t.duration, t.curve);
       return t;
     }
     String next = cur != null ? cur.data.onComplete : null;
@@ -672,15 +707,25 @@ public final class StateMachineInstance {
     return out;
   }
 
-  /** A layer's from/current application (§9.1 step 8). */
+  /** A layer's cross-fade chain application (§9.1 step 8). */
   private void applyLayer(LayerInstance l) {
-    double mixA = l.mixDuration > 0 ? Math.min(1, l.mixTime / l.mixDuration) : 1;
-    if (l.from != null) {
-      // Fading to a state: what it doesn't key fades from the old state's value to the pose underneath.
-      if (l.current != null) applyState(l.from, 1, stateAnimations(l.current), 1 - mixA);
-      else applyState(l.from, l.exited ? 1 - mixA : 1);
+    List<Fade> fades = l.fades;
+    if (fades.isEmpty()) return;
+    // Fading to the exit: everything under it fades out to the pose underneath.
+    boolean exiting = fades.get(0).state == null;
+    double scale = exiting ? 1 - fadeWeight(fades.get(0), fades.size() > 1) : 1;
+    List<Fade> chain = exiting ? fades.subList(1, fades.size()) : fades;
+    int n = chain.size();
+    List<MixLink> links = new ArrayList<>(n);
+    for (int i = 0; i < n; i++) {
+      Fade f = chain.get(i);
+      links.add(new MixLink(f.state != null ? stateAnimations(f.state) : new ArrayList<>(), fadeWeight(f, i < n - 1)));
     }
-    if (l.current != null) applyState(l.current, l.from != null ? mixA : 1);
+    // Oldest first, each over the ones before it: what a newer state doesn't key eases to the pose underneath.
+    for (int i = n - 1; i >= 0; i--) {
+      StateInstance s = chain.get(i).state;
+      if (s != null) applyState(s, scale, new MixChain(links.subList(0, i), links.get(i).weight));
+    }
   }
 
   private static final String[] BONE_PROPS = {"x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"};
@@ -715,25 +760,18 @@ public final class StateMachineInstance {
     }
   }
 
-  private void applyState(StateInstance s, double alpha) {
-    applyState(s, alpha, null, 0);
-  }
-
-  /**
-   * Pose a state at weight {@code alpha}. With {@code into} (the state being faded to) and its outgoing weight
-   * {@code outAlpha}, the blending values none of {@code into} key are applied at {@code outAlpha} instead (spec §5.1a).
-   */
-  private void applyState(StateInstance s, double alpha, List<AnimationData> into, double outAlpha) {
+  /** Pose a state at weight {@code alpha}, as a member of its layer's cross-fade chain (see {@link MixChain}). */
+  private void applyState(StateInstance s, double alpha, MixChain chain) {
     State d = s.data;
     if (d.type.equals("animation")) {
       AnimationData anim = doc.animationById(d.animation);
-      if (anim != null) Animations.apply(skeleton, anim, Animations.localTime(anim, s.time, d.loop), alpha, into == null ? null : new MixOut(into, outAlpha));
+      if (anim != null) Animations.apply(skeleton, anim, Animations.localTime(anim, s.time, d.loop), alpha, chain);
     } else if (d.type.equals("blend1d")) {
       BlendPair pair = blendPair(d);
       if (pair == null) return;
-      if (pair.lo != null) Animations.apply(skeleton, pair.lo, Animations.localTime(pair.lo, s.time, d.loop), alpha, into == null ? null : new MixOut(into, outAlpha));
+      if (pair.lo != null) Animations.apply(skeleton, pair.lo, Animations.localTime(pair.lo, s.time, d.loop), alpha, chain);
       if (pair.hi != null && pair.hi != pair.lo && pair.t > 0)
-        Animations.apply(skeleton, pair.hi, Animations.localTime(pair.hi, s.time, d.loop), alpha * pair.t, into == null ? null : new MixOut(into, outAlpha * pair.t));
+        Animations.apply(skeleton, pair.hi, Animations.localTime(pair.hi, s.time, d.loop), alpha * pair.t, chain);
     }
   }
 
@@ -772,18 +810,38 @@ public final class StateMachineInstance {
     fired.clear();
 
     for (LayerInstance l : layers) {
-      for (StateInstance s : new StateInstance[] {l.current, l.from}) {
+      for (Fade f : l.fades) {
+        StateInstance s = f.state;
         if (s == null) continue;
         s.prevTime = s.time > 0 ? s.time : Math.min(s.prevTime, s.time);
         s.time += dt * s.data.speed;
       }
       if (l.current != null && dt > 0) collectEvents(l.current);
-      if (l.from != null) {
-        l.mixTime += dt;
-        if (l.mixTime >= l.mixDuration) l.from = null;
+      // A finished fade lets go of everything under it.
+      for (int i = 0; i < l.fades.size() - 1; i++) {
+        Fade f = l.fades.get(i);
+        f.mixTime += dt;
+        if (f.mixTime >= f.mixDuration) {
+          l.fades.subList(i + 1, l.fades.size()).clear();
+          break;
+        }
       }
     }
 
+    pose(dt);
+
+    List<FiredEvent> evs = pendingEvents;
+    pendingEvents = new ArrayList<>();
+    for (FiredEvent e : evs) {
+      for (EventListener l : listeners) l.event(e);
+      Map<String, Object> em = e.toMap();
+      for (ScriptHandle h : new ArrayList<>(scripts)) safeCall(h, "onEvent", em);
+      for (LayerInstance l : layers) if (l.current != null) for (ScriptHandle h : new ArrayList<>(l.current.scripts)) safeCall(h, "onEvent", em);
+    }
+  }
+
+  /** Pose the skeleton from the layers' states, overrides and bindings, passing {@code dt} to physics and particles. */
+  private void pose(double dt) {
     Skeleton sk = skeleton;
     sk.setToSetupPose();
     for (LayerInstance l : layers) {
@@ -802,7 +860,10 @@ public final class StateMachineInstance {
       if (JsNum.truthy(color)) s.color = MathUtil.parseHex(JsNum.str(color));
       if (o.containsKey("attachment")) {
         Object a = o.get("attachment");
+        // A hard switch: it ends any keyed attachment fade on the slot.
         s.attachmentName = a == null ? null : JsNum.str(a);
+        s.fadeFrom = null;
+        s.fadeProgress = 1;
       }
     }
     for (Map.Entry<String, Object> e : inputs.entrySet()) if (e.getValue() instanceof Double) sk.inputValues.put(e.getKey(), (Double) e.getValue());
@@ -815,15 +876,6 @@ public final class StateMachineInstance {
     applyBindings();
     sk.update(dt);
     sk.updateWorldTransform();
-
-    List<FiredEvent> evs = pendingEvents;
-    pendingEvents = new ArrayList<>();
-    for (FiredEvent e : evs) {
-      for (EventListener l : listeners) l.event(e);
-      Map<String, Object> em = e.toMap();
-      for (ScriptHandle h : new ArrayList<>(scripts)) safeCall(h, "onEvent", em);
-      for (LayerInstance l : layers) if (l.current != null) for (ScriptHandle h : new ArrayList<>(l.current.scripts)) safeCall(h, "onEvent", em);
-    }
   }
 
   /** Drive bound properties from their inputs (after animations and script overrides). */
@@ -864,6 +916,144 @@ public final class StateMachineInstance {
   public void clearOverrides() {
     boneOverrides.clear();
     slotOverrides.clear();
+  }
+
+  // ---------------- Playback state (spec §13) ----------------
+
+  /** A snapshot of the machine: inputs, each layer's states and fades, pointer and overrides (see {@link PlaybackState}). */
+  public Map<String, Object> saveState() {
+    Map<String, Object> ins = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> e : inputs.entrySet()) if (e.getValue() != null) ins.put(e.getKey(), e.getValue());
+    List<Object> ls = new ArrayList<>();
+    for (LayerInstance l : layers) {
+      List<Object> fades = new ArrayList<>();
+      for (Fade f : l.fades) {
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("state", f.state != null ? f.state.data.id : null);
+        o.put("time", f.state != null ? f.state.time : 0.0);
+        o.put("prevTime", f.state != null ? f.state.prevTime : 0.0);
+        o.put("mixTime", f.mixTime);
+        o.put("mixDuration", f.mixDuration);
+        o.put("curve", PlaybackState.curveJson(f.curve));
+        fades.add(o);
+      }
+      Map<String, Object> o = new LinkedHashMap<>();
+      o.put("id", l.data.id);
+      o.put("exited", l.exited);
+      o.put("fades", fades);
+      ls.add(o);
+    }
+    Map<String, Object> ptr = new LinkedHashMap<>();
+    ptr.put("x", pointerX);
+    ptr.put("y", pointerY);
+    ptr.put("down", pointerDown);
+    Map<String, Object> bones = new LinkedHashMap<>();
+    for (Map.Entry<String, Map<String, Double>> e : boneOverrides.entrySet()) bones.put(e.getKey(), new LinkedHashMap<String, Object>(e.getValue()));
+    Map<String, Object> slots = new LinkedHashMap<>();
+    for (Map.Entry<String, Map<String, Object>> e : slotOverrides.entrySet()) slots.put(e.getKey(), new LinkedHashMap<String, Object>(e.getValue()));
+    Map<String, Object> o = new LinkedHashMap<>();
+    o.put("id", data.id);
+    o.put("started", started);
+    o.put("elapsed", elapsed);
+    o.put("inputs", ins);
+    o.put("fired", new ArrayList<Object>(fired));
+    o.put("layers", ls);
+    o.put("pointer", ptr);
+    o.put("hovered", new ArrayList<Object>(hovered));
+    o.put("pressed", new ArrayList<Object>(pressed));
+    o.put("boneOverrides", bones);
+    o.put("slotOverrides", slots);
+    o.put("emitterOverrides", new LinkedHashMap<String, Object>(emitterOverrides));
+    return o;
+  }
+
+  /**
+   * Put back a snapshot from {@link #saveState()} (of this state machine; another id throws) and pose the skeleton from
+   * it. Scripts start again ({@code onStart} runs; their own variables are not saved); no sounds are started and no
+   * state changes are reported.
+   */
+  public void restoreState(Map<String, Object> st) {
+    String id = PlaybackState.str(st, "id");
+    if (!data.id.equals(id)) throw new IllegalArgumentException("Playback state is for state machine \"" + id + "\", not \"" + data.id + "\"");
+    for (LayerInstance l : layers) if (l.current != null) for (ScriptHandle h : l.current.scripts) disposeQuietly(h);
+    started = PlaybackState.bool(st, "started");
+    elapsed = PlaybackState.num(st, "elapsed", 0);
+    Map<String, Object> ins = PlaybackState.map(st.get("inputs"));
+    for (Input i : data.inputs) {
+      if (!ins.containsKey(i.id)) continue;
+      Object v = ins.get(i.id);
+      inputs.put(i.id, v);
+      // An input that owns a bus's mute keeps the bus in step.
+      if (i.type.equals("bool") && i.ownsMute) audio.setMute(i.mutes, Boolean.TRUE.equals(v));
+    }
+    fired.clear();
+    for (Object f : PlaybackState.list(st.get("fired"))) if (f instanceof String) fired.add((String) f);
+    for (Object x : PlaybackState.list(st.get("layers"))) {
+      Map<String, Object> ls = PlaybackState.map(x);
+      String lid = PlaybackState.str(ls, "id");
+      LayerInstance l = null;
+      for (LayerInstance y : layers)
+        if (y.data.id.equals(lid)) {
+          l = y;
+          break;
+        }
+      if (l == null) continue;
+      l.exited = PlaybackState.bool(ls, "exited");
+      List<Fade> fades = new ArrayList<>();
+      for (Object y : PlaybackState.list(ls.get("fades"))) {
+        Map<String, Object> f = PlaybackState.map(y);
+        Object sid = f.get("state");
+        StateInstance inst = null;
+        if (sid != null) {
+          State sd = sid instanceof String ? stateById(l, (String) sid) : null;
+          if (sd == null) continue;
+          inst = new StateInstance(sd);
+          inst.time = PlaybackState.num(f, "time", 0);
+          inst.prevTime = PlaybackState.num(f, "prevTime", 0);
+        }
+        Fade fade = new Fade(inst, PlaybackState.num(f, "mixDuration", 0), PlaybackState.curveFrom(f.get("curve")));
+        fade.mixTime = PlaybackState.num(f, "mixTime", 0);
+        fades.add(fade);
+      }
+      l.fades = fades;
+      l.current = l.exited || fades.isEmpty() ? null : fades.get(0).state;
+    }
+    Map<String, Object> ptr = PlaybackState.map(st.get("pointer"));
+    pointerX = PlaybackState.num(ptr, "x", 0);
+    pointerY = PlaybackState.num(ptr, "y", 0);
+    pointerDown = PlaybackState.bool(ptr, "down");
+    hovered.clear();
+    for (Object h : PlaybackState.list(st.get("hovered"))) if (h instanceof String) hovered.add((String) h);
+    pressed.clear();
+    for (Object h : PlaybackState.list(st.get("pressed"))) if (h instanceof String) pressed.add((String) h);
+    boneOverrides.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(st.get("boneOverrides")).entrySet()) {
+      Map<String, Double> o = new LinkedHashMap<>();
+      for (Map.Entry<String, Object> p : PlaybackState.map(e.getValue()).entrySet())
+        if (p.getValue() instanceof Number) o.put(p.getKey(), ((Number) p.getValue()).doubleValue());
+      boneOverrides.put(e.getKey(), o);
+    }
+    slotOverrides.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(st.get("slotOverrides")).entrySet())
+      slotOverrides.put(e.getKey(), new LinkedHashMap<>(PlaybackState.map(e.getValue())));
+    emitterOverrides.clear();
+    for (Map.Entry<String, Object> e : PlaybackState.map(st.get("emitterOverrides")).entrySet())
+      emitterOverrides.put(e.getKey(), Boolean.TRUE.equals(e.getValue()));
+    pending = new ArrayList<>();
+    pendingEvents = new ArrayList<>();
+    if (started) {
+      // Scripts start over: the machine's own, then the current states' (as on entering them).
+      if (scripts.isEmpty())
+        for (String sid : data.scripts) {
+          ScriptHandle h = scriptFor(sid);
+          if (h != null) {
+            scripts.add(h);
+            safeCall(h, "onStart");
+          }
+        }
+      for (LayerInstance l : layers) if (l.current != null) startStateScripts(l.current);
+    }
+    pose(0);
   }
 
   /** Stop every sound and release scripts. */

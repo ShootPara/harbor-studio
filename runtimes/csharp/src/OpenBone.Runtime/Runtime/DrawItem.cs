@@ -20,6 +20,8 @@ namespace OpenBone
         public Slot Slot;
         public float[] Polygon;
         public ushort[] Indices;
+        /// <summary>Draw the clipped items only outside the polygon instead of inside it.</summary>
+        public bool Inverse;
     }
 
     public sealed class ParticleBatch
@@ -63,7 +65,11 @@ namespace OpenBone
         public string Blend;
         public Stroke Stroke;
         public ClipRegion Clip;
-        /// <summary>Per-vertex RGBA (particles); replaces <see cref="Color"/>.</summary>
+        /// <summary>
+        /// Per-vertex RGBA (4 floats per vertex, slot tint included); replaces <see cref="Color"/>. Set on particle
+        /// batches and on meshes with vertex colours (whose <see cref="Color"/> stays the slot × attachment tint, for
+        /// renderers that ignore it).
+        /// </summary>
         public float[] Colors;
         public ParticleBatch Particles;
         public TextDraw Text;

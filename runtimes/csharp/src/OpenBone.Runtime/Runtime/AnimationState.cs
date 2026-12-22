@@ -16,9 +16,19 @@ namespace OpenBone
         public double PrevTime = -1e-6;
         public double Speed = 1;
         public double Alpha = 1;
+        /// <summary>The entry this one is fading in over (which may itself still be fading in over an older one).</summary>
         public TrackEntry MixingFrom;
         public double MixTime, MixDuration;
+        /// <summary>How the fade-in weight eases over <see cref="MixDuration"/>: linear or a bezier, like key curves.</summary>
+        public Curve MixCurve = Curve.Linear;
         public double CompletedLoops;
+        /// <summary>
+        /// Add this entry's change from the setup pose on top of the tracks below instead of replacing their pose: bone
+        /// x, y, rotation, scale and shear add (times <see cref="Alpha"/>); other keys (colours, attachments, constraint
+        /// values) blend in by <see cref="Alpha"/> as on any track. A fade on the track mixes the additive poses of its
+        /// entries; this entry's flag decides for the whole fade. Root motion records only non-additive entries.
+        /// </summary>
+        public bool Additive;
 
         public TrackEntry(AnimationData animation, bool loop)
         {
@@ -29,10 +39,22 @@ namespace OpenBone
         public double Duration => Animation.ComputedDuration();
         public double LocalTime => Animations.LocalTime(Animation, Time, Loop);
         public bool IsComplete => !Loop && Time >= Duration;
+
+        /// <summary>The eased fade-in weight, 0..1 (1 once the fade is over or when there is none).</summary>
+        public double MixWeight
+        {
+            get
+            {
+                if (MixingFrom == null) return 1;
+                double md = MixDuration == 0 || double.IsNaN(MixDuration) ? 1 : MixDuration;
+                // Clamped: an overshooting curve (backOut) mustn't push the mix past either pose.
+                return Math.Min(1, Math.Max(0, MathUtil.EvalCurve(MixCurve ?? Curve.Linear, Math.Min(1, MixTime / md))));
+            }
+        }
     }
 
     /// <summary>Plays animations on numbered tracks with cross-fading (runtime/animation-state.ts).</summary>
-    public sealed class AnimationState
+    public sealed partial class AnimationState
     {
         sealed class Queued
         {
@@ -45,7 +67,23 @@ namespace OpenBone
         public readonly List<TrackEntry> Tracks = new List<TrackEntry>();
         readonly List<Queued> _queue = new List<Queued>();
         public double DefaultMix = 0.2;
+        /// <summary>Curve new fades use unless one is given: linear or a bezier.</summary>
+        public Curve DefaultMixCurve = Curve.Linear;
         public readonly AudioDirector Audio;
+
+        /// <summary>Interrupted fades kept fading out at most this deep; older ones are dropped.</summary>
+        const int MaxMixChain = 8;
+
+        static void TrimChain(TrackEntry e)
+        {
+            var n = e;
+            for (int depth = 1; n.MixingFrom != null; depth++, n = n.MixingFrom)
+                if (depth >= MaxMixChain)
+                {
+                    n.MixingFrom = null;
+                    break;
+                }
+        }
 
         public event Action<FiredEvent, int> Event;
         public event Action<TrackEntry, int> Start;
@@ -73,19 +111,26 @@ namespace OpenBone
             Tracks[track] = e;
         }
 
-        public TrackEntry SetAnimation(int track, string animation, bool loop = true, double? mix = null) => SetAnimation(track, Resolve(animation), loop, mix);
+        /// <summary>
+        /// Play an animation on a track, fading from what it plays now over <paramref name="mix"/> seconds (default
+        /// <see cref="DefaultMix"/>) with <paramref name="curve"/> (default <see cref="DefaultMixCurve"/>). A fade that is
+        /// still running keeps fading out underneath, so interrupting a fade doesn't pop.
+        /// </summary>
+        public TrackEntry SetAnimation(int track, string animation, bool loop = true, double? mix = null, Curve curve = null) => SetAnimation(track, Resolve(animation), loop, mix, curve);
 
-        public TrackEntry SetAnimation(int track, AnimationData animation, bool loop = true, double? mix = null)
+        /// <inheritdoc cref="SetAnimation(int, string, bool, double?, Curve)"/>
+        public TrackEntry SetAnimation(int track, AnimationData animation, bool loop = true, double? mix = null, Curve curve = null)
         {
             double m = mix ?? DefaultMix;
             var entry = new TrackEntry(animation, loop);
             var cur = Get(track);
             EndEntry(cur, m);
+            entry.MixCurve = curve ?? DefaultMixCurve;
             if (cur != null && m > 0)
             {
                 entry.MixingFrom = cur;
-                cur.MixingFrom = null;
                 entry.MixDuration = m;
+                TrimChain(entry);
             }
             Put(track, entry);
             _queue.RemoveAll(q => q.Track == track);
@@ -94,9 +139,9 @@ namespace OpenBone
         }
 
         /// <summary>Queue an animation after the current one completes (non-looping) or after delay seconds.</summary>
-        public TrackEntry AddAnimation(int track, string animation, bool loop = true, double delay = 0, double? mix = null)
+        public TrackEntry AddAnimation(int track, string animation, bool loop = true, double delay = 0, double? mix = null, Curve curve = null)
         {
-            var entry = new TrackEntry(Resolve(animation), loop);
+            var entry = new TrackEntry(Resolve(animation), loop) { MixCurve = curve ?? DefaultMixCurve };
             if (Get(track) == null)
             {
                 Put(track, entry);
@@ -128,12 +173,14 @@ namespace OpenBone
                 if (e == null) continue;
                 e.PrevTime = e.Time > 0 ? e.Time : Math.Min(e.PrevTime, e.Time);
                 e.Time += dt * e.Speed;
-                if (e.MixingFrom != null)
+                // Every fade in the chain keeps running; a finished fade lets go of everything under it.
+                for (var n = e; n?.MixingFrom != null; n = n.MixingFrom)
                 {
-                    e.MixingFrom.PrevTime = e.MixingFrom.Time;
-                    e.MixingFrom.Time += dt * e.MixingFrom.Speed;
-                    e.MixTime += dt;
-                    if (e.MixTime >= e.MixDuration) e.MixingFrom = null;
+                    var from = n.MixingFrom;
+                    from.PrevTime = from.Time;
+                    from.Time += dt * from.Speed;
+                    n.MixTime += dt;
+                    if (n.MixTime >= n.MixDuration) n.MixingFrom = null;
                 }
                 if (dt > 0)
                 {
@@ -162,6 +209,7 @@ namespace OpenBone
                     EndEntry(e, q.Mix);
                     q.Entry.MixingFrom = e;
                     q.Entry.MixDuration = q.Mix;
+                    TrimChain(q.Entry);
                     Tracks[track] = q.Entry;
                     Start?.Invoke(q.Entry, track);
                 }
@@ -175,15 +223,39 @@ namespace OpenBone
             foreach (var e in Tracks)
             {
                 if (e == null) continue;
-                if (e.MixingFrom != null)
+                // The chain of fades, newest first; applied oldest first, each over the ones before it (see MixChain).
+                var chain = new List<TrackEntry>();
+                for (var n = e; n != null; n = n.MixingFrom) chain.Add(n);
+                // part: 0 = every timeline, 1 = bone timelines only, 2 = the rest. Root motion records non-additive entries only.
+                void Play(int part, double alpha, bool record)
                 {
-                    double md = e.MixDuration == 0 || double.IsNaN(e.MixDuration) ? 1 : e.MixDuration;
-                    double mix = Math.Min(1, e.MixTime / md);
-                    // What the new animation doesn't key fades from the old one's value to the pose underneath.
-                    Animations.Apply(sk, e.MixingFrom.Animation, e.MixingFrom.LocalTime, e.Alpha, new MixOut { Into = new[] { e.Animation }, Alpha = e.Alpha * (1 - mix) });
-                    Animations.Apply(sk, e.Animation, e.LocalTime, e.Alpha * mix);
+                    List<Timeline> Part(AnimationData a) => part == 0 ? a.Timelines : part == 1 ? Animations.SplitBoneTimelines(a).Bones : Animations.SplitBoneTimelines(a).Others;
+                    if (chain.Count == 1)
+                    {
+                        if (record) sk.RootMotion?.Record(e.Animation, e.PrevTime, e.Time, e.Loop, e.Alpha);
+                        Animations.Apply(sk, e.Animation, Part(e.Animation), e.LocalTime, alpha);
+                        return;
+                    }
+                    var links = new MixLink[chain.Count];
+                    for (int i = 0; i < chain.Count; i++) links[i] = new MixLink { Animations = new[] { chain[i].Animation }, Weight = chain[i].MixWeight };
+                    for (int i = chain.Count - 1; i >= 0; i--)
+                    {
+                        var newer = new MixLink[i];
+                        Array.Copy(links, newer, i);
+                        if (record) sk.RootMotion?.Record(chain[i].Animation, chain[i].PrevTime, chain[i].Time, chain[i].Loop, e.Alpha * (i == chain.Count - 1 ? 1 : links[i].Weight));
+                        Animations.Apply(sk, chain[i].Animation, Part(chain[i].Animation), chain[i].LocalTime, alpha, new MixChain { Newer = newer, Weight = links[i].Weight });
+                    }
                 }
-                else Animations.Apply(sk, e.Animation, e.LocalTime, e.Alpha);
+                if (!e.Additive)
+                {
+                    Play(0, e.Alpha, true);
+                    continue;
+                }
+                // Additive: the chain poses the bones from the setup pose and that change is added; the rest blends by alpha.
+                var inherit = new HashSet<string>();
+                foreach (var n in chain) inherit.UnionWith(Animations.InheritKeyed(n.Animation));
+                Animations.ApplyAdditive(sk, e.Alpha, () => Play(1, 1, false), inherit);
+                Play(2, e.Alpha, false);
             }
         }
     }

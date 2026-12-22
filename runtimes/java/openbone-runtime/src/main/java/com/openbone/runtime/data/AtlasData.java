@@ -11,12 +11,19 @@ public class AtlasData {
   public White white;
   public double padding, scale = 1;
   public boolean premultipliedAlpha, stripWhitespace, polygons;
+  /** Packed per skin: images only one skin uses are on pages marked with that skin (informational). */
+  public boolean perSkin;
   /** Sampling the atlas asks for its pages; null = not set. Filters: nearest | linear | mipmap…; wraps: clamp | repeat | mirroredRepeat. */
   public String filterMin, filterMag, wrapX, wrapY;
 
   public static class Page {
     public String id, name, src;
     public double width, height;
+    /**
+     * Atlas per skin: the page holds only images this skin uses (a game that never shows the skin needn't load the
+     * page); null = shared.
+     */
+    public String skin;
   }
 
   public static class Region {

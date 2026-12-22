@@ -22,6 +22,7 @@ import Clapperboard from "lucide-solid/icons/clapperboard";
 import Contrast from "lucide-solid/icons/contrast";
 import Copy from "lucide-solid/icons/copy";
 import Crosshair from "lucide-solid/icons/crosshair";
+import Pipette from "lucide-solid/icons/pipette";
 import Diamond from "lucide-solid/icons/diamond";
 import Dices from "lucide-solid/icons/dices";
 import Dot from "lucide-solid/icons/dot";
@@ -98,7 +99,18 @@ import VectorSquare from "lucide-solid/icons/vector-square";
 import Volume1 from "lucide-solid/icons/volume-1";
 import Volume2 from "lucide-solid/icons/volume-2";
 import VolumeX from "lucide-solid/icons/volume-x";
+import Pin from "lucide-solid/icons/pin";
+import KeySquare from "lucide-solid/icons/key-square";
+import AlignStartVertical from "lucide-solid/icons/align-start-vertical";
+import AlignCenterVertical from "lucide-solid/icons/align-center-vertical";
+import AlignEndVertical from "lucide-solid/icons/align-end-vertical";
+import AlignStartHorizontal from "lucide-solid/icons/align-start-horizontal";
+import AlignCenterHorizontal from "lucide-solid/icons/align-center-horizontal";
+import AlignEndHorizontal from "lucide-solid/icons/align-end-horizontal";
+import DistributeX from "lucide-solid/icons/align-horizontal-distribute-center";
+import DistributeY from "lucide-solid/icons/align-vertical-distribute-center";
 import Wind from "lucide-solid/icons/wind";
+import Shirt from "lucide-solid/icons/shirt";
 import Workflow from "lucide-solid/icons/workflow";
 import X from "lucide-solid/icons/x";
 import Zap from "lucide-solid/icons/zap";
@@ -161,6 +173,16 @@ const ICONS = {
   moveX: MoveHorizontal,
   moveY: MoveVertical,
   muted: VolumeX,
+  pin: Pin,
+  keyedOnly: KeySquare,
+  alignLeft: AlignStartVertical,
+  alignCenterX: AlignCenterVertical,
+  alignRight: AlignEndVertical,
+  alignTop: AlignStartHorizontal,
+  alignCenterY: AlignCenterHorizontal,
+  alignBottom: AlignEndHorizontal,
+  distributeX: DistributeX,
+  distributeY: DistributeY,
   number: Hash,
   onion: Ghost,
   particles: Sparkles,
@@ -168,6 +190,7 @@ const ICONS = {
   pause: Pause,
   pen: PenTool,
   physics: Wind,
+  pipette: Pipette,
   play: Play,
   point: Crosshair,
   pose: Hand,
@@ -184,6 +207,7 @@ const ICONS = {
   sequence: Film,
   shape: Shapes,
   shear: Italic,
+  skin: Shirt,
   slot: Layers,
   sound: Music,
   speaker: Volume2,

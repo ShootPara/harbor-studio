@@ -22,17 +22,24 @@ namespace OpenBone
         public double Time;
         public Curve Curve = Curve.Linear;
         public object Value;
+        /// <summary>Attachment keys: seconds over which the attachment shown before the key fades into this one (0 = none).</summary>
+        public double Fade;
         public double Num => Value is double d ? d : 0;
     }
 
     public sealed class Timeline
     {
-        /// <summary>bone, slot, ik, transform, path, physics, sequence, particles, deform, drawOrder.</summary>
+        /// <summary>bone, slot, ik, transform, path, physics, sequence, particles, deform, drawOrder, skin.</summary>
         public string Target;
         public string Id;
         public string Property;
         /// <summary>Attachment name (deform and sequence timelines).</summary>
         public string Attachment;
+        /// <summary>
+        /// Draw order folder (drawOrder timelines only): the slots the folder reorders among the places they hold; null
+        /// for the skeleton-wide draw order.
+        /// </summary>
+        public List<string> Slots;
         public List<Key> Keys = new List<Key>();
     }
 
@@ -181,6 +188,8 @@ namespace OpenBone
         public string Id, From, To;
         public List<Condition> Conditions = new List<Condition>();
         public double Duration;
+        /// <summary>How the cross-fade's weight eases over <see cref="Duration"/>, like a key curve (stepped holds the old state, then switches).</summary>
+        public Curve Curve = Curve.Linear;
         public double? ExitTime;
     }
 

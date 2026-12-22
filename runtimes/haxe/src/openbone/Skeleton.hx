@@ -2,6 +2,7 @@ package openbone;
 
 import haxe.ds.ObjectMap;
 import openbone.DrawItem;
+import openbone.Json;
 import openbone.MathUtil;
 import openbone.ParticleEmitter;
 import openbone.Spline;
@@ -132,7 +133,6 @@ class Skeleton {
 	public static final REGION_UVS:Array<Float> = [0, 0, 1, 0, 1, 1, 0, 1];
 	public static final REGION_INDICES:Array<Int> = [0, 1, 2, 0, 2, 3];
 	static inline final MAX_PHYSICS_STEPS = 8;
-	static final PROPS = ["x", "y", "rotation", "scaleX", "scaleY", "shearX", "shearY"];
 
 	public final doc:OpenBoneDocument;
 	public final bones:Array<Bone> = [];
@@ -152,6 +152,17 @@ class Skeleton {
 
 	/** Seconds passed to update(); drives sequences when no animation is applied. */
 	public var clock = 0.0;
+
+	/**
+	 * Nested skeletons (`doc.skeleton.nested`, by index): each one's clock (seconds; a missing entry means its `offset`)
+	 * and the animation it plays (a missing entry means its data's; null holds the setup pose). Advanced by update().
+	 */
+	public final nestedClocks:Map<Int, Float> = new Map();
+
+	public final nestedAnimations:Map<Int, String> = new Map();
+
+	/** Constraints of hidden nested skeletons, skipped this frame. */
+	final nestedOff:Map<String, Bool> = new Map();
 
 	/** Local time of the dominant animation applied this frame, or null. */
 	public var animationTime:Null<Float>;
@@ -311,19 +322,214 @@ class Skeleton {
 		return slotMap.get(id);
 	}
 
-	/** Set the skin by id or name (null or unknown = none) and recompute skin bones / constraints. */
+	/**
+	 * Set the skin, or a skin set (its skins shown together as one combined skin), by id or name (null or unknown = none)
+	 * and recompute skin bones / constraints.
+	 */
 	public function setSkin(ref:String):Void {
-		var found:SkinData = null;
-		if (ref != null && ref.length > 0)
-			for (s in doc.skeleton.skins)
-				if (s.id == ref || s.name == ref) {
-					found = s;
-					break;
-				}
+		var found = doc.findSkin(ref);
+		keyedSkin = false;
 		if (found == skin && activeComputed && activeFor == found)
 			return;
 		skin = found;
 		updateActive();
+	}
+
+	/** True while a skin key set the skin: the next setup pose puts back `skinBeforeKeys`. */
+	var keyedSkin = false;
+
+	var skinBeforeKeys:SkinData = null;
+
+	/** Apply a skin key: a skin id, or null for the skin set before any skin key (the game's). Used by animations. */
+	public function applySkinKey(id:String):Void {
+		if (!keyedSkin) {
+			skinBeforeKeys = skin;
+			keyedSkin = true;
+		}
+		var found = skinBeforeKeys;
+		if (id != null) {
+			var s = doc.findSkin(id);
+			if (s != null)
+				found = s;
+		}
+		if (found != skin) {
+			skin = found;
+			updateActive();
+		}
+	}
+
+	// ---------------- Playback state ----------------
+
+	/** A snapshot of what moves in this skeleton (placement, skin, physics, particles, texts); see `PlaybackState`. */
+	public function saveState():JObject {
+		var p6 = (q:PhysicsParticle) -> ([q.x, q.y, q.vx, q.vy, q.px, q.py] : Dynamic);
+		var physics = new JObject();
+		for (c in doc.skeleton.physics) {
+			var st = physicsState.get(c.id);
+			if (st == null)
+				continue;
+			var o = new JObject();
+			o.set("origin", p6(st.origin));
+			o.set("tip", p6(st.tip));
+			o.set("lastO", ([st.lastOx, st.lastOy] : Dynamic));
+			o.set("lastT", ([st.lastTx, st.lastTy] : Dynamic));
+			o.set("time", st.time);
+			o.set("steps", st.steps);
+			physics.set(c.id, o);
+		}
+		var ems = new JObject(), texts = new JObject(), bursts = new JObject();
+		for (slot in slots) {
+			var id = slot.data.id;
+			var em = emitters.get(id);
+			if (em != null) {
+				var name = attachmentNameOf(slot, em.data);
+				if (name != null)
+					ems.set(id, em.saveState(name));
+			}
+			if (textOverrides.exists(id))
+				texts.set(id, textOverrides.get(id));
+			if (pendingBursts.exists(id))
+				bursts.set(id, pendingBursts.get(id));
+		}
+		var parts = new JObject();
+		parts.set("steps", particleSteps);
+		parts.set("frac", particleFrac);
+		parts.set("emitters", ems);
+		parts.set("bursts", bursts);
+		var o = new JObject();
+		o.set("x", x);
+		o.set("y", y);
+		o.set("scaleX", scaleX);
+		o.set("scaleY", scaleY);
+		o.set("skin", skin != null ? skin.id : null);
+		o.set("keyedSkin", keyedSkin);
+		o.set("skinBeforeKeys", skinBeforeKeys != null ? skinBeforeKeys.id : null);
+		o.set("clock", clock);
+		o.set("pendingDt", pendingDt);
+		o.set("particlePending", particlePending);
+		o.set("texts", texts);
+		o.set("physics", physics);
+		o.set("particles", parts);
+		var list = doc.skeleton.nested;
+		if (list.length > 0) {
+			var nested:Array<Dynamic> = [];
+			for (i in 0...list.length) {
+				var e = new JObject();
+				e.set("time", nestedClock(i));
+				e.set("animation", nestedAnimations.exists(i) ? nestedAnimations.get(i) : list[i].animation);
+				nested.push(e);
+			}
+			o.set("nested", nested);
+		}
+		return o;
+	}
+
+	/** Put back a snapshot from `saveState` (of a skeleton of the same document). Pose it again before drawing. */
+	public function restoreState(st:JObject):Void {
+		var skinOf = (v:Dynamic) -> Std.isOfType(v, String) ? doc.findSkin(v) : null;
+		x = PlaybackState.getNum(st, "x");
+		y = PlaybackState.getNum(st, "y");
+		scaleX = PlaybackState.getNum(st, "scaleX", 1);
+		scaleY = PlaybackState.getNum(st, "scaleY", 1);
+		skin = skinOf(st.get("skin"));
+		keyedSkin = PlaybackState.getBool(st, "keyedSkin");
+		skinBeforeKeys = skinOf(st.get("skinBeforeKeys"));
+		updateActive();
+		clock = PlaybackState.getNum(st, "clock");
+		pendingDt = PlaybackState.getNum(st, "pendingDt");
+		particlePending = PlaybackState.getNum(st, "particlePending");
+		nestedClocks.clear();
+		nestedAnimations.clear();
+		var nested:Dynamic = st.get("nested");
+		if (Std.isOfType(nested, Array)) {
+			var list:Array<Dynamic> = nested;
+			for (i in 0...list.length) {
+				var e = PlaybackState.obj(list[i]);
+				var t:Dynamic = e.get("time");
+				if (JsNum.isNum(t))
+					nestedClocks.set(i, (t : Float));
+				var a:Dynamic = e.get("animation");
+				var anim:String = Std.isOfType(a, String) ? a : null;
+				var data = i < doc.skeleton.nested.length ? doc.skeleton.nested[i].animation : null;
+				if (anim != data)
+					nestedAnimations.set(i, anim);
+			}
+		}
+		textOverrides.clear();
+		var texts = PlaybackState.obj(st.get("texts"));
+		for (k in texts.keys) {
+			var t:Dynamic = texts.get(k);
+			if (Std.isOfType(t, String))
+				textOverrides.set(k, t);
+		}
+		var particle = (v:Dynamic) -> {
+			var q = PlaybackState.nums(v, 6);
+			var p = new PhysicsParticle(q[0], q[1]);
+			p.vx = q[2];
+			p.vy = q[3];
+			p.px = q[4];
+			p.py = q[5];
+			return p;
+		};
+		physicsState.clear();
+		var physics = PlaybackState.obj(st.get("physics"));
+		for (k in physics.keys) {
+			var v = PlaybackState.obj(physics.get(k));
+			var ps = new PhysicsState();
+			ps.origin = particle(v.get("origin"));
+			ps.tip = particle(v.get("tip"));
+			var lo = PlaybackState.nums(v.get("lastO"), 2), lt = PlaybackState.nums(v.get("lastT"), 2);
+			ps.lastOx = lo[0];
+			ps.lastOy = lo[1];
+			ps.lastTx = lt[0];
+			ps.lastTy = lt[1];
+			ps.time = PlaybackState.getNum(v, "time");
+			ps.steps = PlaybackState.getNum(v, "steps");
+			physicsState.set(k, ps);
+		}
+		var parts = PlaybackState.obj(st.get("particles"));
+		particleSteps = Std.int(PlaybackState.getNum(parts, "steps"));
+		particleFrac = PlaybackState.getNum(parts, "frac");
+		pendingBursts.clear();
+		var bursts = PlaybackState.obj(parts.get("bursts"));
+		for (k in bursts.keys)
+			pendingBursts.set(k, PlaybackState.num(bursts.get(k)));
+		emitters.clear();
+		var ems = PlaybackState.obj(parts.get("emitters"));
+		for (k in ems.keys) {
+			var es = PlaybackState.obj(ems.get(k));
+			var slot = slotMap.get(k);
+			var name = PlaybackState.getStr(es, "attachment");
+			var att = slot != null && name != null ? getAttachmentNamed(slot, name) : null;
+			if (!Std.isOfType(att, ParticlesAttachment))
+				continue;
+			var em = new ParticleEmitter(cast att, ParticleEmitter.hashString(slot.data.name));
+			em.restoreState(es);
+			emitters.set(k, em);
+		}
+	}
+
+	/** The name a slot shows an attachment under (its current skin first, then the default skin, then any skin), or null. */
+	function attachmentNameOf(slot:Slot, att:Attachment):String {
+		var id = slot.data.id;
+		var find = (k:SkinData) -> {
+			var m = k != null ? k.attachments.get(id) : null;
+			if (m != null)
+				for (name in m.keys)
+					if (m.get(name) == att)
+						return name;
+			return null;
+		};
+		var n = find(skin);
+		if (n == null)
+			n = find(doc.defaultSkin());
+		if (n == null)
+			for (k in doc.skeleton.skins) {
+				n = find(k);
+				if (n != null)
+					break;
+			}
+		return n;
 	}
 
 	/** Default update order: ik, transform, path, physics; sorted by `order` when any constraint has one. */
@@ -388,7 +594,7 @@ class Skeleton {
 			}
 		}
 		for (b in bones)
-			b.active = active == null || active.exists(b.data.id);
+			b.active = b.skinActive = active == null || active.exists(b.data.id);
 		inactiveConstraints.clear();
 		var mineC = new Map<String, Bool>();
 		if (skin != null && skin.constraints != null)
@@ -428,6 +634,13 @@ class Skeleton {
 	}
 
 	public function setToSetupPose():Void {
+		if (keyedSkin) {
+			keyedSkin = false;
+			if (skin != skinBeforeKeys) {
+				skin = skinBeforeKeys;
+				updateActive();
+			}
+		}
 		for (b in bones)
 			b.setToSetupPose();
 		for (s in slots)
@@ -497,7 +710,90 @@ class Skeleton {
 			pendingDt += dt;
 			clock += dt;
 			particlePending += dt;
+			var list = doc.skeleton.nested;
+			for (i in 0...list.length)
+				nestedClocks.set(i, nestedClock(i) + dt * list[i].speed);
 		}
+	}
+
+	// ---------------- Nested skeletons ----------------
+
+	function nestedClock(i:Int):Float {
+		var c = nestedClocks.get(i);
+		return c != null ? (c : Float) : doc.skeleton.nested[i].offset;
+	}
+
+	function nestedIndex(name:String):Int {
+		var list = doc.skeleton.nested;
+		for (i in 0...list.length)
+			if (list[i].name == name || list[i].id == name)
+				return i;
+		var names = [for (n in list) n.name].join(", ");
+		throw "Nested skeleton \"" + name + "\" not found. Nested skeletons: " + (names.length > 0 ? names : "(none)");
+	}
+
+	/** A nested skeleton's clock (seconds); `name` is its name or id. */
+	public function getNestedTime(name:String):Float {
+		return nestedClock(nestedIndex(name));
+	}
+
+	/** Set a nested skeleton's clock (seconds), e.g. 0 to play its animation from the start again. */
+	public function setNestedTime(name:String, time:Float):Void {
+		nestedClocks.set(nestedIndex(name), time);
+	}
+
+	/**
+	 * Play another of a nested skeleton's animations (by id, full name, or name without the `nested/` prefix), or null to
+	 * hold its setup pose. Its clock restarts at 0 unless `restart` is false.
+	 */
+	public function setNestedAnimation(name:String, animation:String, restart = true):Void {
+		var i = nestedIndex(name);
+		var n = doc.skeleton.nested[i];
+		var id:String = null;
+		if (animation != null) {
+			for (a in doc.animations)
+				if (n.animations.indexOf(a.id) >= 0 && (a.id == animation || a.name == animation || a.name == n.name + "/" + animation)) {
+					id = a.id;
+					break;
+				}
+			if (id == null)
+				throw "\"" + animation + "\" is not an animation of the nested skeleton \"" + n.name + "\"";
+		}
+		nestedAnimations.set(i, id);
+		if (restart)
+			nestedClocks.set(i, 0);
+	}
+
+	/**
+	 * Show or hide each nested skeleton (shown while its host slot has an attachment) and pose the shown ones with their
+	 * animation at their clock (docs/runtime-spec.md §7.6). Runs first in updateWorldTransform, before sliders.
+	 */
+	function applyNested():Void {
+		var list = doc.skeleton.nested;
+		nestedOff.clear();
+		if (list.length == 0)
+			return;
+		var savedTime = animationTime;
+		for (i in 0...list.length) {
+			var n = list[i];
+			var host = slotMap.get(n.slot);
+			var shown = host != null && host.bone.active && getAttachment(host) != null;
+			for (id in n.bones) {
+				var b = boneMap.get(id);
+				if (b != null)
+					b.active = shown && b.skinActive;
+			}
+			if (!shown) {
+				for (c in n.constraints)
+					nestedOff.set(c, true);
+				continue;
+			}
+			var animId = nestedAnimations.exists(i) ? nestedAnimations.get(i) : n.animation;
+			var anim = animId != null ? doc.animationById(animId) : null;
+			if (anim != null)
+				Animations.apply(this, anim, Animations.localTime(anim, nestedClock(i), n.loop), 1);
+		}
+		animationTime = savedTime;
 	}
 
 	// ---------------- Particles ----------------
@@ -620,6 +916,7 @@ class Skeleton {
 
 	/** Solve world transforms, then the active constraints in update order. */
 	public function updateWorldTransform():Void {
+		applyNested();
 		applySliders();
 		var root = rootMatrix();
 		for (b in bones) {
@@ -631,7 +928,7 @@ class Skeleton {
 		var dt = pendingDt;
 		pendingDt = 0;
 		for (c in constraintOrder()) {
-			if (inactiveConstraints.exists(c.id))
+			if (inactiveConstraints.exists(c.id) || nestedOff.exists(c.id))
 				continue;
 			switch (c.kind) {
 				case "ik":
@@ -687,40 +984,12 @@ class Skeleton {
 				Animations.apply(this, anim, t, sl.mix);
 				continue;
 			}
-			var before:Array<Array<Float>> = [];
-			var inherits:Array<Inherit> = [];
-			for (i in 0...bones.length) {
-				before.push([for (k in 0...7) bones[i].get(PROPS[k])]);
-				inherits.push(bones[i].inherit);
-			}
-			for (b in bones)
-				b.setToSetupPose();
-			var boneTl:Array<Timeline> = [], other:Array<Timeline> = [];
-			var keysInherit = new Map<String, Bool>();
-			for (tl in anim.timelines) {
-				if (tl.target == "bone") {
-					boneTl.push(tl);
-					if (tl.property == "inherit")
-						keysInherit.set(tl.id, true);
-				} else
-					other.push(tl);
-			}
-			Animations.applyTimelines(this, anim, boneTl, t, 1);
-			for (i in 0...bones.length) {
-				var b = bones[i];
-				for (k in 0...7) {
-					var p = PROPS[k];
-					var delta = p == "rotation" ? MathUtil.wrapDeg(b.get(p) - b.data.get(p)) : b.get(p) - b.data.get(p);
-					b.set(p, before[i][k] + delta * sl.mix);
-				}
-			}
-			for (i in 0...bones.length) {
-				var b = bones[i];
-				if (sl.mix < 0.5 || !keysInherit.exists(b.data.id))
-					b.inherit = inherits[i];
-			}
-			if (other.length > 0)
-				Animations.applyTimelines(this, anim, other, t, sl.mix);
+			// Additive: bone keys add their change from the setup pose on top of the current pose; everything else
+			// (colours, constraint values…) mixes in by `mix`.
+			var parts = Animations.splitBoneTimelines(anim);
+			Animations.applyAdditive(this, sl.mix, () -> Animations.applyTimelines(this, anim, parts.bones, t, 1), Animations.inheritKeyed(anim));
+			if (parts.others.length > 0)
+				Animations.applyTimelines(this, anim, parts.others, t, sl.mix);
 		}
 		animationTime = savedTime;
 	}
@@ -1579,13 +1848,46 @@ class Skeleton {
 	// ---------------- Draw list ----------------
 
 	/** Renderable geometry in draw order (docs/runtime-spec.md §8.4). */
+	/** Multiply a draw item's alpha by `k` (attachment fades). Colours are copied: some are shared with the slot. */
+	static function fadeItem(item:DrawItem, k:Float):Void {
+		item.color = [item.color[0], item.color[1], item.color[2], item.color[3] * k];
+		if (item.colors != null) {
+			var c = item.colors.copy();
+			var i = 3;
+			while (i < c.length) {
+				c[i] *= k;
+				i += 4;
+			}
+			item.colors = c;
+		}
+		if (item.stroke != null) {
+			var sc = item.stroke.color;
+			item.stroke = new Stroke([sc[0], sc[1], sc[2], sc[3] * k], item.stroke.width, item.stroke.outline);
+		}
+		// Text multiplies its fill and outline by `color`, so fading `color` fades it.
+	}
+
 	public function drawList():Array<DrawItem> {
 		var items:Array<DrawItem> = [];
 		var clip:ClipRegion = null;
 		var clipEnd:String = null;
 		for (slot in drawOrder) {
-			var att = slot.bone.active ? getAttachment(slot) : null;
+			var shown = slot.bone.active ? getAttachment(slot) : null;
 			var first = items.length;
+			// Attachment fade: the old attachment under the new one, alphas min(1, 2(1-p)) and min(1, 2p), so where both
+			// cover the background never shows through; with only one side (fading in from or out to nothing): p or 1 - p.
+			// Clipping masks don't fade.
+			var fadeOn = slot.fadeProgress < 1 && slot.bone.active;
+			var old = fadeOn && slot.fadeFrom != null ? getAttachmentNamed(slot, slot.fadeFrom) : null;
+			var fading = fadeOn && old != shown && !Std.isOfType(old, ClippingAttachment) && !Std.isOfType(shown, ClippingAttachment);
+			var p = slot.fadeProgress;
+			var both = old != null && shown != null;
+			for (pass in 0...(fading ? 2 : 1)) {
+			var att = fading && pass == 0 ? old : shown;
+			var fade:Float = !fading ? 1 : pass == 0 ? (both ? Math.min(1, 2 * (1 - p)) : 1 - p) : (both ? Math.min(1, 2 * p) : p);
+			if (fade <= 0)
+				att = null;
+			var start = items.length;
 			if (Std.isOfType(att, ClippingAttachment)) {
 				var ca:ClippingAttachment = cast att;
 				if (clip == null && ca.vertices.length >= 6) {
@@ -1595,7 +1897,7 @@ class Skeleton {
 						cached = new Cached(key, Earcut.triangulate(ca.vertices));
 						clipCache.set(att, cached);
 					}
-					clip = new ClipRegion(slot, attachmentWorldVertices(slot, att), cached.indices);
+					clip = new ClipRegion(slot, attachmentWorldVertices(slot, att), cached.indices, ca.inverse);
 					clipEnd = ca.end;
 				}
 			} else if (Std.isOfType(att, RegionAttachment) || Std.isOfType(att, MeshAttachment)) {
@@ -1609,6 +1911,7 @@ class Skeleton {
 					var pk = packed.get(imageId);
 					var uvs:Array<Float>;
 					var indices:Array<Int>;
+					var vertexColors:Array<Float> = null;
 					if (isRegion) {
 						uvs = pk != null ? pk.regionUvs : REGION_UVS;
 						indices = REGION_INDICES;
@@ -1622,6 +1925,11 @@ class Skeleton {
 						var mesh:MeshAttachment = cast att;
 						uvs = pk != null ? pk.map.remap(mesh.uvs) : f32(mesh.uvs.copy());
 						indices = mesh.triangles;
+						// Vertex colours (exactly one per vertex), each multiplied by the slot × attachment tint.
+						if (mesh.colors != null && mesh.colors.length * 2 == vertices.length) {
+							var vc = mesh.parsedColors();
+							vertexColors = [for (i in 0...vc.length) JsNum.f32(vc[i] * color[i & 3])];
+						}
 					}
 					var it = new DrawItem();
 					it.slot = slot;
@@ -1634,6 +1942,7 @@ class Skeleton {
 					it.uvs = uvs;
 					it.indices = indices;
 					it.color = color;
+					it.colors = vertexColors;
 					it.dark = slot.dark;
 					it.blend = slot.data.blend;
 					items.push(it);
@@ -1702,6 +2011,10 @@ class Skeleton {
 						it.stroke = new Stroke(MathUtil.mulColor(slot.color, MathUtil.parseHex(sa.stroke)), sa.strokeWidth, outline);
 					items.push(it);
 				}
+			}
+			if (fade < 1)
+				for (i in start...items.length)
+					fadeItem(items[i], fade);
 			}
 			if (clip != null && clip.slot != slot)
 				for (i in first...items.length)
@@ -1773,6 +2086,25 @@ class Skeleton {
 
 	/** World polygon used for hit tests: the current bounding box, else the slot's first bounding box, else the attachment. */
 	public function hitPolygon(slot:Slot):Array<Float> {
+		var att = hitAttachment(slot);
+		if (att == null)
+			return null;
+		if (Std.isOfType(att, BoundingBoxAttachment))
+			return boundingOutline(slot, cast att);
+		if (Std.isOfType(att, ShapeAttachment) || Std.isOfType(att, ClippingAttachment))
+			return attachmentWorldVertices(slot, att);
+		if (Std.isOfType(att, RegionAttachment) || Std.isOfType(att, SequenceAttachment) || Std.isOfType(att, TextAttachment))
+			return attachmentWorldVertices(slot, att);
+		if (Std.isOfType(att, MeshAttachment)) {
+			var v = attachmentWorldVertices(slot, att);
+			var n = Std.int(Math.min(v.length, (cast att : MeshAttachment).hull * 2));
+			return v.slice(0, n);
+		}
+		return null;
+	}
+
+	/** The attachment a slot's listeners hit-test: its current one, or else its bounding box in the skin. */
+	function hitAttachment(slot:Slot):Attachment {
 		var att = getAttachment(slot);
 		if (!Std.isOfType(att, BoundingBoxAttachment)) {
 			var all = new OrderedMap<Attachment>();
@@ -1794,18 +2126,32 @@ class Skeleton {
 			if (found != null)
 				att = found;
 		}
-		if (att == null)
-			return null;
-		if (Std.isOfType(att, BoundingBoxAttachment) || Std.isOfType(att, ShapeAttachment) || Std.isOfType(att, ClippingAttachment))
+		return att;
+	}
+
+	/**
+	 * World centre and radius `[cx, cy, r]` of a bounding circle: the centre through the slot bone's world transform,
+	 * the radius scaled by √|det| of it (the bone's average scale). Doubles.
+	 */
+	public function boundingCircle(slot:Slot, att:BoundingBoxAttachment):Array<Float> {
+		var c = att.circle;
+		var cx = c != null ? c.x : 0.0, cy = c != null ? c.y : 0.0, r = c != null ? c.radius : 0.0;
+		var w = slot.bone.world;
+		return [w.applyX(cx, cy), w.applyY(cx, cy), r * Math.sqrt(Math.abs(w.a * w.d - w.b * w.c))];
+	}
+
+	/** World outline of a bounding box: its polygon, or a bounding circle as 32 points (float32 values; for drawing and picking). */
+	public function boundingOutline(slot:Slot, att:BoundingBoxAttachment):Array<Float> {
+		if (att.circle == null)
 			return attachmentWorldVertices(slot, att);
-		if (Std.isOfType(att, RegionAttachment) || Std.isOfType(att, SequenceAttachment) || Std.isOfType(att, TextAttachment))
-			return attachmentWorldVertices(slot, att);
-		if (Std.isOfType(att, MeshAttachment)) {
-			var v = attachmentWorldVertices(slot, att);
-			var n = Std.int(Math.min(v.length, (cast att : MeshAttachment).hull * 2));
-			return v.slice(0, n);
+		var c = boundingCircle(slot, att);
+		var out:Array<Float> = [];
+		for (i in 0...32) {
+			var t = (i / 32) * Math.PI * 2;
+			out.push(JsNum.f32(c[0] + Math.cos(t) * c[2]));
+			out.push(JsNum.f32(c[1] + Math.sin(t) * c[2]));
 		}
-		return null;
+		return out;
 	}
 
 	/** Property order of a JS object: array-index keys ascending, then the rest in insertion order. */
@@ -1836,6 +2182,11 @@ class Skeleton {
 	public function hitTest(slot:Slot, px:Float, py:Float):Bool {
 		if (!slot.bone.active)
 			return false;
+		var att = hitAttachment(slot);
+		if (Std.isOfType(att, BoundingBoxAttachment) && (cast att : BoundingBoxAttachment).circle != null) {
+			var c = boundingCircle(slot, cast att);
+			return (px - c[0]) * (px - c[0]) + (py - c[1]) * (py - c[1]) <= c[2] * c[2];
+		}
 		var poly = hitPolygon(slot);
 		return poly != null && MathUtil.pointInPolygon(px, py, poly);
 	}

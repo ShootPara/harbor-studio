@@ -309,3 +309,56 @@ describe("process_image", () => {
     expect(img.width).toBe(r.width);
   });
 });
+
+describe("motion blur in exports", () => {
+  it("smears a fast move across the frame and leaves the first frame sharp", async () => {
+    const { ProjectSession } = await import("../src/session.ts");
+    const { exportFile } = await import("../src/export.ts");
+    const { DocumentStore, createDocument, serialize } = await import("@openbone/core");
+    const st = new DocumentStore(createDocument("blur"));
+    st.apply("setDocument", { width: 200, height: 60, originX: 0, originY: 30 });
+    st.apply("addBone", { name: "b" });
+    st.apply("addSlot", { name: "box", bone: "b" });
+    st.apply("addShape", { slot: "box", shape: "rect", width: 10, height: 10, fill: "#ff0000" });
+    st.apply("createAnimation", { name: "move", duration: 1 });
+    st.apply("setKeys", { animation: "move", target: "bone", id: "b", property: "x", keys: [{ time: 0, value: 10 }, { time: 1, value: 190 }] });
+    const dir = mkdtempSync(path.join(tmpdir(), "ob-blur-"));
+    const file = path.join(dir, "blur.obone");
+    writeFileSync(file, serialize(st.doc));
+    const s = new ProjectSession();
+    s.autosave = false;
+    await s.open(file);
+    const frames = async (motionBlur?: { samples?: number; shutter?: number }) => {
+      const { readZip } = await import("@openbone/export");
+      const zip = await readZip((await exportFile(s, { format: "png", animation: "move", fps: 10, scale: 1, transparent: true, sequence: true, motionBlur }, (async () => null) as never)).bytes);
+      const out: Buffer[] = [];
+      for (const e of zip) {
+        const img = await loadImage(Buffer.from(e.data));
+        const c = createCanvas(img.width, img.height);
+        c.getContext("2d").drawImage(img, 0, 0);
+        out.push(Buffer.from(c.getContext("2d").getImageData(0, 0, img.width, img.height).data));
+      }
+      return out;
+    };
+    // Row 30, alpha channel: which columns are covered and how much.
+    const row = (f: Buffer) => Array.from({ length: 200 }, (_, x) => f[(30 * 200 + x) * 4 + 3]);
+    const sharp = await frames();
+    const blurred = await frames({ samples: 8, shutter: 1 });
+    expect(blurred).toHaveLength(sharp.length);
+    expect(row(blurred[0])).toEqual(row(sharp[0]));
+    const a = row(sharp[5]);
+    const b = row(blurred[5]);
+    const covered = (r: number[]) => r.filter((v) => v > 0).length;
+    // The box moves 18 px per frame: blurred, it covers about 10 + 18 px, partly transparent behind it.
+    expect(covered(a)).toBeLessThanOrEqual(12);
+    expect(covered(b)).toBeGreaterThan(22);
+    expect(b.some((v) => v > 20 && v < 200)).toBe(true);
+    // The leading edge is where the sharp frame's box is.
+    const lastCovered = (r: number[]) => r.reduce((m, v, i) => (v > 0 ? i : m), -1);
+    expect(lastCovered(b)).toBeLessThanOrEqual(lastCovered(a) + 1);
+    // Colour stays red where it is partly covered.
+    const f = blurred[5];
+    const x = b.findIndex((v) => v > 20 && v < 200);
+    expect([f[(30 * 200 + x) * 4], f[(30 * 200 + x) * 4 + 1]]).toEqual([255, 0]);
+  });
+});

@@ -3,7 +3,7 @@
 <h1 align="center">OpenBone</h1>
 
 <p align="center">
-  <b>Open-source 2D skeletal animation. Rig it like Spine, make it interactive like Rive, play it in every engine, and let an AI agent animate it for you.</b>
+  <b>Open-source 2D skeletal animation. Rig characters with bones and weighted meshes, make them interactive with state machines, play them in every engine, and let an AI agent animate them for you.</b>
 </p>
 
 <p align="center">
@@ -52,12 +52,12 @@
 
 ![The OpenBone editor in Animate mode on Windswept: the girl mid-sentence with her mouth open, the Japanese subtitle, the skeleton tree, physics constraints in the Inspector, and the dopesheet with the voice line's waveform and the lip-sync mouth keys](docs/editor.webp)
 
-- **Rig like Spine**: bones, weighted meshes with free-form deformation, IK, transform, path and physics constraints, skins, clipping, two-colour tint, texture atlases.
-- **Make it interactive like Rive**: state machines with inputs, pointer listeners, live text, input bindings and sandboxed scripts.
+- **Rigging**: bones, weighted meshes with free-form deformation, IK, transform, path and physics constraints, skins, clipping, two-colour tint, texture atlases.
+- **Interactive**: state machines with inputs, pointer listeners, live text, input bindings and sandboxed scripts.
 - **Text that looks the same everywhere**: fonts travel inside the project, so every runtime draws your text in your typeface, Japanese included.
 - **Animate faster**: key a skeleton from a video of a person or a webcam clip (tracked on your computer), then tidy it with smoothing, foot locking and loop finding; markers, motion paths, onion skin and a graph editor.
 - **Sound built in**: sounds on the timeline, events and states, a mixer with buses and mute buttons, lip sync from a voice recording, and video exports with the sound mixed in.
-- **Play it anywhere**: web (WebGL, Canvas, PixiJS, Phaser, Three.js, CanvasKit) and native runtimes for C/C++ (Godot, SDL3, SDL2, SFML, OpenGL, Cocos2d-x; an untested Unreal plugin), C# (Unity, MonoGame), Java (libGDX, Android), Swift, Flutter and Haxe, all checked against one conformance suite.
+- **Play it anywhere**: web (WebGL, Canvas, PixiJS, Phaser, Three.js, CanvasKit) and native runtimes for C/C++ (Godot, SDL3, SDL2, SFML, OpenGL, Cocos2d-x; an untested Unreal plugin), C# (Unity, MonoGame), Java (libGDX, Android), Swift, Flutter and Haxe, all checked against one conformance suite. Playback state saves to plain JSON and restores in any of them (save games, rollback netcode), and root motion moves the object in Unity and Godot.
 - **Let an agent do it**: every edit is an MCP tool, and the editor shows an agent's work live.
 - **Export everything**: JSON, binary, atlases, PNG and JPEG frames, GIF, APNG, PSD, sprite sheets, AVI, MOV, MP4 and WebM with sound, and a self-contained web page.
 
@@ -97,6 +97,7 @@ The editor opens at http://localhost:5180 with the *Walker* example. **Menu → 
 | Example | What it shows |
 |---|---|
 | **Windswept** | A girl on a windy cliff: physics hair and skirt, a wind-blown tree and grass, drifting fog, clouds, petals and gulls, two Japanese lines lip-synced with subtitles, music and ambience, and buttons: Talk, Gulls and Gust, plus mute buttons for the music and the sound effects |
+| **Starcaller** | A star-keeper above a sleeping village: her staff and gaze follow the pointer through IK and a script, and a click casts a shooting star along a path, with a spoken wish, sparkles, rising sky lanterns, a physics scarf under an aurora and a title in an embedded font |
 | **Walker** | IK legs, a scarf mesh, an idle/walk blend eased by a script, a jump, a forest scrolling in parallax (click the path to walk, click him to jump) |
 | **Knight** | Walk along a scrolling castle road, attack with swing and clang, salute with a spoken greeting |
 | **Pip the fox**, **Robot** | Lip sync to a real voice and to a robot voice |
@@ -123,7 +124,7 @@ pnpm test
 | Web engines | [`@openbone/pixi`](packages/pixi), [`phaser`](packages/phaser), [`three`](packages/three), [`canvaskit`](packages/canvaskit) | PixiJS v8, Phaser 3.60+ and 4, Three.js r160+, CanvasKit 0.39–0.42 | Same batches as the WebGL renderer, checked frame for frame; engine pointer events |
 | C / C++ | [`runtimes/cpp`](runtimes/cpp) | Godot 4, SDL3, SDL2, SFML 3, GLFW/OpenGL, Cocos2d-x 4 (legacy), any; Unreal 5 plugin (source only, untested) | C++17 port with a stable C API (`openbone.h`); scripts in embedded QuickJS; plays sound in Godot, Cocos2d-x, SDL3, SDL2 and SFML. Cocos2d-x 4.0 is no longer maintained; Axmol (MIT fork) has a near-identical API |
 | C# / Unity / MonoGame | [`runtimes/csharp`](runtimes/csharp) | .NET Standard 2.1, Unity 2022.3+, MonoGame 3.8 | `OpenBone.Runtime` (scripts in Jint), the `com.openbone.runtime` package: importer, components, mesh, AudioSource bridge (tested in Unity 6), and `OpenBone.MonoGame`: renderer, player, SoundEffect bridge, DesktopGL sample |
-| Java / Android | [`runtimes/java`](runtimes/java) | any JVM (Java 11+), libGDX 1.14, Android 7+ | Pure Java port; libGDX renderer and sound; Kotlin `OpenBoneView` with sound (SoundPool, MediaPlayer) |
+| Java / Android | [`runtimes/java`](runtimes/java) | any JVM (Java 11+), libGDX 1.14, Android 7+ | Pure Java port; libGDX renderer and sound; Kotlin `OpenBoneView` with sound (SoundPool, MediaPlayer) and a Jetpack Compose `OpenBone` composable |
 | Swift | [`runtimes/swift`](runtimes/swift) | iOS 15+, macOS 12+ | Swift API over the C API; Metal `OpenBoneView` (UIKit, AppKit) and SwiftUI `OpenBonePlayer`, with sound (AVFoundation) |
 | Flutter | [`runtimes/flutter/openbone`](runtimes/flutter/openbone) | Flutter 3.41+ (Android, iOS, macOS, Linux, Windows) | `dart:ffi` plugin over the C API; `OpenBoneWidget` with sound (flutter_soloud); Swift Package Manager and CocoaPods |
 | Haxe | [`runtimes/haxe`](runtimes/haxe) | Haxe 4.3+ (JS, eval, Python checked; any target) | Pure Haxe port with no dependencies; state machine scripts on the JS target |
@@ -210,7 +211,8 @@ covers the installers, releases and code signing.
 
 - **Bones** with parent/child hierarchy, length, rotation, translation, scale and shear, and inherit modes (normal, only translation, no rotation, no scale) that can be keyed per frame.
 - **Slots** with draw order, colour/alpha tint, **two-colour tint** (a keyable dark colour for the image's shadows) and blend modes (normal, additive, multiply, screen).
-- **Skins**: create, duplicate, rename and delete outfits and switch them live; attachments can override the default skin per outfit. **Skin bones and skin constraints** exist only in the skins that list them.
+- **Skins**: create, duplicate, rename and delete outfits and switch them live; attachments can override the default skin per outfit. **Skin bones and skin constraints** exist only in the skins that list them. **Skin sets** show several skins together (a hat skin with a coat skin) and are set by name like a skin.
+- **Nested skeletons**: a whole skeleton from another project in a slot (a character holding an animated prop), playing its own animation on its own clock.
 - **Constraints**, applied in a default or custom order:
   - **IK**: 1- and 2-bone, mix, bend direction, softness, stretch, compress and uniform scaling.
   - **Transform**: rotate/translate/scale/shear mixes, world or local space, absolute or relative.
@@ -223,9 +225,9 @@ covers the installers, releases and code signing.
 <details>
 <summary><b>Attachments</b>: images, meshes, clipping, sequences, particles, text, atlases</summary>
 
-- **Regions** (images), **vector shapes** (rect, rounded rect, ellipse, polygon with fill and stroke), **points** and **bounding boxes** (hit areas, optionally weighted to bones). Game code can ask which boxes contain a point, cross a segment or overlap a rectangle or another skeleton, in every runtime.
-- **Meshes**: deformable, weighted to bones, with deform keys (**free-form deformation**: drag vertices in Animate mode). **Linked meshes** reuse a mesh's geometry and weights with another image and can follow its deform keys. **Trace mesh** builds a mesh from an image's visible pixels, and re-tracing a weighted mesh binds it to the same bones again.
-- **Clipping masks**: slots after the mask, up to an end slot, are drawn only inside its outline.
+- **Regions** (images), **vector shapes** (rect, rounded rect, ellipse, polygon with fill and stroke), **points** and **bounding boxes** (hit areas, optionally weighted to bones, or **circles**, cheaper to test). Game code can ask which boxes contain a point, cross a segment or overlap a rectangle or another skeleton, in every runtime.
+- **Meshes**: deformable, weighted to bones, with deform keys (**free-form deformation**: drag vertices in Animate mode). **Linked meshes** reuse a mesh's geometry and weights with another image and can follow its deform keys. **Trace mesh** builds a mesh from an image's visible pixels, and re-tracing a weighted mesh binds it to the same bones again. **Mesh shapes** remesh as a grid, an ellipse or a strip, keeping the weights. **Vertex colours** tint each vertex, one colour or a gradient.
+- **Clipping masks**: slots after the mask, up to an end slot, are drawn only inside its outline, or with **Inverse** only outside it (holes, cut-outs, reveal wipes).
 - **Bezier paths** for path constraints, drawn and edited with the **Pen tool** (smooth, mirrored or broken handles), optionally bound to bones.
 - **Sprite sequences** from numbered images, sprite sheets (grid, TexturePacker or Aseprite JSON) or a ZIP of frames: own fps, loop / once / ping-pong / hold-last, driven by time, keys or a number input.
 - **Particle emitters** on any slot: rate and bursts, shapes, world or local space, lifetime, speed, gravity, drag, size, rotation and colour over life, dots, squares, sparks or **any image** as the particle. Presets (fire, smoke, sparks, confetti, exhaust, coins) plus **your own presets**, saved once and usable in every project. Seeded, so previews and exports match.
@@ -238,12 +240,14 @@ covers the installers, releases and code signing.
 <details>
 <summary><b>Animation</b>: timelines, curves, dopesheet, graph</summary>
 
-- Per-property timelines: bone transforms, slot colour and attachment, constraint values, mesh and path deform, sequence frame, particles, draw order.
+- Per-property timelines: bone transforms, slot colour and attachment (with an optional **fade** between attachments), the **skin** (costume changes), constraint values, mesh and path deform, sequence frame, particles, draw order (for the whole skeleton or just the parts of one folder).
 - **Key editing**: multi-select (Shift/Ctrl-click, box, Ctrl/⌘+A), drag and nudge, **copy and paste** across animations, **scale** in time, change curves or delete together.
 - Linear, stepped and bezier curves; a **Graph view** for value curves and bezier handles.
 - **Dopesheet** grouped by bone, slot and constraint, with **Rec**, auto-key, hold bars, events (int/float/string payloads) and an audio lane with waveforms.
 - **Free-form deformation**: with the Mesh tool in Animate mode, dragging vertices keys a deform at the playhead (weighted meshes and soft selection included).
-- Per-animation export switch and colour; track mixing and cross-fades (values only the outgoing animation keys ease back to the setup pose); **onion skin**.
+- Per-animation export switch and colour; track mixing and cross-fades with an optional curve (values only the outgoing animation keys ease back to the setup pose, and a fade interrupted by another doesn't pop); **additive tracks** (breathing over a walk); **onion skin**, also from another animation.
+- **Dopesheet helpers**: pin rows to the top, mute timelines in the preview, **Keyed only** in the Skeleton list, and new keys that take the curve picked last.
+- **Mirror** a pose or a whole animation between bones named by side (armL ↔ armR), swapping or copying, for front or side views.
 - **Markers**: named, coloured points in time on the timeline (*contact*, *passing*), with a line through the keys; drag to move, double-click to rename. Runtimes ignore them.
 - **Keys menu tools**: **close the loop** (key the first pose again at the end), **offset chain** (each bone in a tail, cape or hair chain a few frames after its parent, wrapping around for loops), **crop** to a range, and **clean up motion** for captured takes (smooth jitter, lock sliding feet, crop to the best loop).
 - **Motion paths**: where the selected bones travel over the animation, a dot per frame and bigger dots on keys.
@@ -254,7 +258,7 @@ covers the installers, releases and code signing.
 <details>
 <summary><b>Interactivity</b>: state machines, listeners, bindings, scripts</summary>
 
-- **State machines** with layers, bool/number/string/trigger inputs, animation and 1D blend states, any-state transitions, conditions, exit times, cross-fades, "on complete" hand-offs and inputs set on enter.
+- **State machines** with layers (additive layers too), bool/number/string/trigger inputs, animation and 1D blend states, any-state transitions, conditions, exit times, cross-fades with a fade curve, "on complete" hand-offs and inputs set on enter.
 - **Live data**: text templates (`{multiplier:0.00}x`) and **input bindings** that drive bone, slot and constraint properties from a number input.
 - **Pointer listeners** on hit boxes (down, up, enter, exit, move, click) that set inputs, fire triggers, report events, play sounds, start particles or run scripts.
 - **Checks** catch mistakes such as a trigger whose sound only plays when its button is clicked (silent when the game or a page button fires it); the State Machine panel marks the listener.
@@ -275,7 +279,8 @@ covers the installers, releases and code signing.
 <details>
 <summary><b>Editor</b>: tools, workspace, import</summary>
 
-- **Tools**: select, rotate, translate, scale, **Pose** (drag a bone and its parents bend to follow), create bone, **Pen** (paths and bounding boxes), mesh editing with soft selection, lasso select and typed vertex positions, and **weights** (brush or direct values, lock bones, Smooth, Auto, Prune, Swap) with Spine-style **bone colours, a weight overlay and vertex pies**.
+- **Tools**: select, rotate, translate, scale, **Pose** (drag a bone and its parents bend to follow), create bone, **Pen** (paths and bounding boxes), mesh editing with soft selection (with a strength and a falloff shape), lasso select, typed vertex positions, rotating and scaling selected vertices and mirrored vertices, and **weights** (brush or direct values, a brush shape, lock bones, Smooth, Auto with a reach limit, Prune, Swap) with **bone colours, a weight overlay and vertex pies**. Trace, bind, Auto weights, Smooth and Prune work on several selected meshes at once.
+- **Align and distribute** selected bones or parts, as one undo step (keyed in Animate mode).
 - **Bones or parts**: the **Bone | Part** switch decides whether dragging a picture moves its bone or the picture itself; parts get their own move, rotate and scale gizmos, and rotating shows the angle live. A **hover preview** outlines what a click will grab, and a **pick filter** rules out bones or parts.
 - **Animate from video**: pick a video of a person or record one with the webcam; OpenBone tracks the body on your computer (nothing is uploaded) and keys the arms, legs, spine, head, IK feet and hips, with keys simplified so they stay easy to edit. **Clean up motion** then smooths it, locks the feet and crops it to a loop. Agents can do it too (`animate_from_video`, `smooth_keys`, `lock_feet`, `find_loop`).
 - **Problems panel**: every broken reference, warning and hint in the project, most with a one-click fix; **maths in number fields** (`v*2`, `+=15`, `clamp(v, 0, 1)`).
@@ -285,17 +290,17 @@ covers the installers, releases and code signing.
 - **AutoRig**: one step from image parts (head, arms, legs…) to a posable rig, its bones at the joints.
 - **Import from other tools**: skeleton JSON with its texture atlas or images, and DragonBones 5.x projects, open as OpenBone projects with their animations.
 - **Folders** for slots, skins, animations, events, constraints and state machines; **Import from project…** to copy animations, skins or a whole skeleton from another file.
-- **Skeleton tree** with search, eyes and locks; viewport grid, a **pixel grid** at high zoom, rulers, guides and **smart snapping**; for **pixel art**, switch image smoothing off per project and every runtime draws it crisp.
+- **Skeleton tree** with search, eyes and locks; a viewport you can rotate and mirror (`[`, `]`, `X`), grid, a **pixel grid** at high zoom, rulers, guides and **smart snapping**; for **pixel art**, switch image smoothing off per project and every runtime draws it crisp.
 - **Dockable workspace** with **your own saved layouts**, **Play mode** (run it as shipped, with inputs and logs), **Preview**, **Outline** and **Stats** panels; eyes, locks and the camera are remembered per project.
-- **Command palette** (Ctrl/⌘+K) to find any action by name, tool hints in the status line, **live art reloading** from your paint or audio app, rebindable **keyboard shortcuts** (⌘ on macOS, Ctrl elsewhere), and a live MCP connection.
+- **Eyedropper** in every colour field. **Command palette** (Ctrl/⌘+K) to find any action by name, tool hints in the status line, **live art reloading** from your paint or audio app, rebindable **keyboard shortcuts** (⌘ on macOS, Ctrl elsewhere), and a live MCP connection.
 
 </details>
 
 <details>
 <summary><b>Export</b>: data, images, video, web, engines</summary>
 
-- **Project** (`.obone`) and **data**: JSON or compact **binary** (`.obonb`, about 40% of JSON), with atlas packing and clean-up options.
-- **Images**: PNG and JPEG (one frame or a ZIP of frames), animated **GIF** and **APNG**, layered **PSD**.
+- **Project** (`.obone`) and **data**: JSON or compact **binary** (`.obonb`, about 40% of JSON), with atlas packing (optionally pages per skin, so a game loads only the skins it shows) and clean-up options.
+- **Images**: PNG and JPEG (one frame or a ZIP of frames), animated **GIF** and **APNG**, layered **PSD**; **motion blur** for images and video.
 - **Video**: **MP4** (H.264), **WebM** (VP9, with transparency where the browser supports it), **MOV** and **AVI**, all with sound.
 - **Web**: the `<openbone-player>` component with your animation, a demo page and embed snippets (ZIP), or **one self-contained HTML file**. The player clips to the artboard and fills the screen in full screen; fit, clipping and full-screen fit are export options.
 - **Engine packs**: sprite sheets for Unity, Godot 4, Flutter and generic engines, plus WebView packages for Flutter, Android and iOS. For full rigs in an engine, use the native runtimes above.

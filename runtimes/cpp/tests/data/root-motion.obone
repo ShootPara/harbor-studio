@@ -1,0 +1,159 @@
+{
+  "format": "openbone",
+  "version": 1,
+  "name": "walker",
+  "width": 800,
+  "height": 600,
+  "originX": 400,
+  "originY": 450,
+  "background": null,
+  "fps": 30,
+  "images": [],
+  "skeleton": {
+    "bones": [
+      {
+        "id": "bone_o9ru101",
+        "name": "root",
+        "parent": null,
+        "length": 0,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_3cyxh02",
+        "name": "hip",
+        "parent": "bone_o9ru101",
+        "length": 50,
+        "x": 0,
+        "y": 50,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      },
+      {
+        "id": "bone_2m1ds03",
+        "name": "leg",
+        "parent": "bone_3cyxh02",
+        "length": 30,
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "shearX": 0,
+        "shearY": 0,
+        "inherit": "normal"
+      }
+    ],
+    "slots": [],
+    "skins": [
+      {
+        "id": "skin_default",
+        "name": "default",
+        "attachments": {}
+      }
+    ],
+    "ik": [],
+    "transform": [],
+    "path": [],
+    "physics": []
+  },
+  "events": [],
+  "animations": [
+    {
+      "id": "anim_298fr04",
+      "name": "walk",
+      "duration": 1,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_3cyxh02",
+          "property": "x",
+          "keys": [
+            {
+              "time": 0,
+              "value": 0,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": 100,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "bone",
+          "id": "bone_3cyxh02",
+          "property": "y",
+          "keys": [
+            {
+              "time": 0,
+              "value": 50,
+              "curve": "linear"
+            },
+            {
+              "time": 0.5,
+              "value": 55,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": 50,
+              "curve": "linear"
+            }
+          ]
+        },
+        {
+          "target": "bone",
+          "id": "bone_2m1ds03",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": 0,
+              "curve": "linear"
+            },
+            {
+              "time": 1,
+              "value": 30,
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "anim_3u61d05",
+      "name": "idle",
+      "duration": 1,
+      "timelines": [
+        {
+          "target": "bone",
+          "id": "bone_2m1ds03",
+          "property": "rotation",
+          "keys": [
+            {
+              "time": 0,
+              "value": 0,
+              "curve": "linear"
+            }
+          ]
+        }
+      ],
+      "events": []
+    }
+  ],
+  "stateMachines": [],
+  "scripts": []
+}

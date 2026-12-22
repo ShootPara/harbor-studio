@@ -83,6 +83,8 @@ public class StateMachineData {
     public String id, from, to;
     public final List<Condition> conditions = new ArrayList<>();
     public double duration;
+    /** How the cross-fade's weight eases over {@link #duration}, like a key curve (stepped holds the old state, then switches). */
+    public Curve curve = Curve.LINEAR;
     /** Null when absent. */
     public Double exitTime;
   }

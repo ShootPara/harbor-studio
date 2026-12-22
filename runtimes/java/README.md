@@ -16,6 +16,7 @@ on the JVM and on an Android emulator.
 | `openbone-gdx` | Java 11 | `OpenBoneRenderer` for libGDX: two-colour tint shader, blend modes, stencil clipping, particles, text |
 | `openbone-gdx-sample` | Java 11 | LWJGL3 desktop sample (mouse → listeners, sound, events and audio commands in the log) |
 | `openbone-android` | Kotlin, Android library | `OpenBoneView`: a `View` with a Kotlin API (inputs, triggers, events as lambdas, touch → pointer listeners) |
+| `openbone-compose` | Kotlin, Android library | `OpenBone { }`: a Jetpack Compose composable with an `OpenBoneState` handle (wraps `OpenBoneView`) |
 | `openbone-conformance` | Java tests | JUnit runner for `conformance/expected/*.json`, plus unit tests for the porting traps |
 
 ## Install
@@ -31,6 +32,7 @@ dependencies {
   implementation("io.openbone:openbone-scripting:0.4.21") // state machine scripts (QuickJS)
   implementation("io.openbone:openbone-gdx:0.4.21")       // libGDX renderer (brings openbone-runtime)
   implementation("io.openbone:openbone-android:0.4.21")   // Android OpenBoneView AAR (brings runtime + scripting)
+  implementation("io.openbone:openbone-compose:0.4.21")   // Jetpack Compose composable (brings openbone-android)
 }
 ```
 
@@ -100,17 +102,36 @@ for (DrawItem it : inst.drawList()) { /* vertices, uvs, indices, color, dark, bl
 ```
 
 `inst.skeleton` gives bones (`world` matrices), slots, `setSkin`, `findBone`, `hitTest`, particle controls and
-`setText`. `inst.animationState` queues and mixes animations on tracks (`setAnimation`, `addAnimation`).
+`setText`. `inst.animationState` queues and mixes animations on tracks (`setAnimation`, `addAnimation`); a fade
+eases with an optional `Curve` (`setAnimation(track, anim, loop, mix, Curve.bezier(0.42, 0, 0.58, 1))`, default
+`defaultMixCurve`, linear), state-machine transitions with their `curve`, and interrupting a fade keeps the older
+one fading out underneath instead of popping. Additive tracks (spec §6): set `additive = true` on the `TrackEntry`
+`setAnimation` returns and the track adds its bones' change from the setup pose (times its `alpha`) on top of the
+tracks below instead of replacing their pose (breathing or a recoil over any walk); its other keys blend in by `alpha`.
+Skin sets (spec §8.1): `skeleton.setSkin("outfit")` takes a set's name or id like a skin's (`doc.skeleton.skinSets`)
+and shows its skins together, a later skin's attachment winning on the same slot and name; skin keys may switch to one,
+and `doc.findSkin(ref)` gives the combined skin.
 Draw item vertices are skeleton space (y up); uvs are in the item's texture (an image, or an atlas page when packed).
 Document fonts are in `doc.fonts` (`FontAsset`: family, `data:` URL or relative path, weight, style);
 `doc.findFont(family, weight)` picks the one a text of that family and weight uses (null: use an installed font).
+`inst.saveState()` (a JSON tree; `saveStateJson()` for text) snapshots the playback (tracks or state machine, physics,
+particles, skin); `inst.restoreState(state)` puts it back in any instance of the same document, in any runtime, and
+`inst.clone()` copies an instance mid-playback. With an atlas packed per skin, `doc.atlasPagesForSkins("knight")` lists
+the pages a game needs to load for those skins (shared pages plus theirs).
+Nested skeletons (a skeleton put in a slot, shown while that slot has an attachment) play on their own clocks:
+`skeleton.setNestedAnimation("flag", "wave")` (or `null` for the setup pose; `restart` defaults to true),
+`getNestedTime("flag")`, `setNestedTime("flag", 0)`. Draw order folders (draw order keys that reorder only a folder's
+slots) apply automatically. The loader refuses files from newer formats, or that `requires` features this runtime
+doesn't know (`Requirements.KNOWN_FEATURES`), with an "is too old for this file … Update the OpenBone runtime." error.
 
 ### Bounding-box queries
 
-`skeleton.boundingBoxes()` returns a `SkeletonBounds` (like Spine's): a snapshot of the active bounding boxes, in draw
+`skeleton.boundingBoxes()` returns a `SkeletonBounds`: a snapshot of the active bounding boxes, in draw
 order, for the current pose (spec §8.10). Each `SkeletonBounds.Box` has its `slot`, `attachment` name, world
 `vertices` (skeleton space, y up, float32 values) and its own `minX`…`maxY`; the bounds have the overall
-`minX`, `minY`, `maxX`, `maxY` (all 0 with no box). Call `update(skeleton)` on it after the pose changes.
+`minX`, `minY`, `maxX`, `maxY` (all 0 with no box). A bounding circle is a box with empty `vertices` and
+`circle = {cx, cy, r}` (world centre and radius; `skeleton.boundingCircle(slot, att)`), tested exactly by every query.
+Call `update(skeleton)` on it after the pose changes.
 
 ```java
 SkeletonBounds b = inst.skeleton.boundingBoxes();          // after inst.advance(dt)
@@ -128,7 +149,7 @@ Bounding boxes may be weighted to several bones and deformed, posed exactly like
 
 Path constraints read `constantSpeed` (default true: points are placed by arc length, evenly spaced). With
 `constantSpeed: false` the segment is still found by arc length but the point inside it is at the raw bezier
-parameter, so bones bunch up where the handles are short (Spine's "constant speed" off).
+parameter, so bones bunch up where the handles are short.
 
 Audio: the runtime itself never plays sound. It emits `AudioCommand`s (`play` with sound, asset, bus, volume, rate,
 loop, fade-in; `stop` with a fade; `fade`; `mix` with a bus, null for the master, and `muted`, from a `setMute`
@@ -155,7 +176,8 @@ renderer.draw(inst, textures, camera.combined); // camera in skeleton space (y u
 
 - Two-colour tint, normal / additive / multiply / screen blending; straight and premultiplied-alpha atlas pages
   (`atlas.premultipliedAlpha`) both draw right, since the shader works in premultiplied output.
-- Clipping masks use the stencil buffer: request one (LWJGL3 `config.setBackBufferConfig(8, 8, 8, 8, 16, 8, 0)`).
+- Clipping masks use the stencil buffer (inverse masks draw where it is 0, outside the polygon): request one (LWJGL3
+  `config.setBackBufferConfig(8, 8, 8, 8, 16, 8, 0)`).
 - Particles draw with per-vertex colours and the built-in soft dot texture; shapes use the atlas white block or a
   generated white texture; strokes are drawn as quads.
 - Text uses the document's own fonts through FreeType (`OpenBoneFonts`): each family in a text's list ("Noto Serif JP,
@@ -218,10 +240,33 @@ view leaves its window or loads another document; `audio?.volume` scales everyth
 
 `CanvasRenderer` (usable on any `Canvas`) draws triangles with `drawVertices`; the two-colour tint is a colour matrix
 per item (`dark + (light − dark) × texture`, exact for uniformly tinted items, which is every image), blend modes map
-to `PorterDuff` modes, clipping masks to `clipPath`, particles use per-vertex colours, text walks the
-attachment's family list: a font the document carries (`doc.fonts`, read through a `FontSource`, by default the
+to `PorterDuff` modes, clipping masks to `clipPath` (`clipOutPath` for inverse masks), particles use per-vertex
+colours, text walks the attachment's family list: a font the document carries (`doc.fonts`, read through a `FontSource`, by default the
 `SoundSource`; the closest weight; written once to the cache folder for `Typeface.createFromFile`), else an installed
 family, else the default typeface (bold from weight 600).
+
+### Jetpack Compose
+
+```kotlin
+val knight = rememberOpenBoneState()
+OpenBone(
+  bytes = remember { assets.open("knight/knight.obone").readBytes() },
+  images = ImageSource.assets(assets, "knight"),
+  sounds = SoundSource.assets(assets, "knight"),
+  stateMachine = "knight",                     // or animation = "walk"
+  inputs = mapOf("walk" to walking),           // set whenever the map changes
+  state = knight,
+  onEvent = { e -> if (e.name == "footstep") playStep() },
+  modifier = Modifier.fillMaxWidth().height(240.dp),
+)
+Button(onClick = { knight.fire("attack") }) { Text("Attack") }
+```
+
+`OpenBone` takes the same sources, `fit`, `speed`, `playing`, `audio` and `skin` as the view; changing the document,
+its sources, the state machine or the animation loads it again. The `OpenBoneState` handle sets inputs, fires
+triggers, plays animations, sets skins and text, and gives the `instance`; calls made before the document has loaded
+are applied once it has. Touch reaches pointer listeners as in the view, and everything is released when the
+composable leaves the composition.
 
 ## Scripts: why QuickJS
 
@@ -253,6 +298,7 @@ find a slot's first bounding box.
 |---|---|---|
 | QuickJS | MIT | scripting |
 | quickjs-kt, kotlinx-coroutines, Kotlin stdlib | Apache-2.0 | scripting, Android |
+| Jetpack Compose (ui, runtime) | Apache-2.0 | compose |
 | libGDX | Apache-2.0 | gdx, sample |
 | LWJGL 3 | BSD-3-Clause | sample |
 | earcut 3.2.4 (ported) | ISC | runtime (`Earcut.java`) |

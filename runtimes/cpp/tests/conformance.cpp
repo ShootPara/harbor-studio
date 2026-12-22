@@ -38,8 +38,11 @@ struct BoundsQueries {
     const SkeletonBounds b = sk.boundingBoxes();
     json r;
     json boxes = json::array();
-    for (const auto& x : b.boxes)
-      boxes.push_back({{"slot", x.slot->name}, {"attachment", x.attachment->name}, {"vertices", std::vector<double>(x.vertices.begin(), x.vertices.end())}});
+    for (const auto& x : b.boxes) {
+      json box = {{"slot", x.slot->name}, {"attachment", x.attachment->name}, {"vertices", std::vector<double>(x.vertices.begin(), x.vertices.end())}};
+      if (x.isCircle) box["circle"] = {x.cx, x.cy, x.radius};
+      boxes.push_back(std::move(box));
+    }
     r["boxes"] = boxes;
     r["aabb"] = b.boxes.empty() ? json(nullptr) : json({b.minX, b.minY, b.maxX, b.maxY});
     json points = json::array(), segments = json::array(), aabbs = json::array(), others = json::array();
@@ -127,7 +130,7 @@ struct Recorder {
       d["indices"] = std::vector<int>(it.indices.begin(), it.indices.end());
       d["color"] = {it.color[0], it.color[1], it.color[2], it.color[3]};
       if (it.dark) d["dark"] = {(*it.dark)[0], (*it.dark)[1], (*it.dark)[2]};
-      if (it.isParticles) d["colors"] = std::vector<double>(it.colors.begin(), it.colors.end());
+      if (!it.colors.empty()) d["colors"] = std::vector<double>(it.colors.begin(), it.colors.end());
       if (it.clip >= 0) {
         int idx = -1;
         for (size_t k = 0; k < clipsUsed.size(); k++)
@@ -137,6 +140,7 @@ struct Recorder {
           idx = int(clipsUsed.size()) - 1;
         }
         d["clip"] = idx;
+        if (dl.clips[size_t(it.clip)].inverse) d["clipInverse"] = true;
       }
       if (it.text) d["text"] = it.text->content;
       draw.push_back(d);
@@ -227,6 +231,7 @@ struct Compare {
         if (y.contains("colors") != x.contains("colors")) fail(q + ".colors", x.contains("colors") ? "unexpected" : "missing");
         else if (y.contains("colors")) nums(q + ".colors", x["colors"], y["colors"], 1.0 / 255);
         exact(q + ".clip", x.contains("clip") ? x["clip"] : json(nullptr), y.contains("clip") ? y["clip"] : json(nullptr));
+        exact(q + ".clipInverse", json(x.value("clipInverse", false)), json(y.value("clipInverse", false)));
         exact(q + ".text", x.contains("text") ? x["text"] : json(nullptr), y.contains("text") ? y["text"] : json(nullptr));
       }
     const json &me = m["events"], &re = r["events"];
@@ -263,6 +268,8 @@ struct Compare {
           exact(q + ".slot", mx[i]["slot"], rx[i]["slot"]);
           exact(q + ".attachment", mx[i]["attachment"], rx[i]["attachment"]);
           nums(q + ".vertices", mx[i]["vertices"], rx[i]["vertices"], 1e-3);
+          if (rx[i].contains("circle") != mx[i].contains("circle")) fail(q + ".circle", mx[i].contains("circle") ? "unexpected" : "missing");
+          else if (rx[i].contains("circle")) nums(q + ".circle", mx[i]["circle"], rx[i]["circle"], 1e-3);
         }
       if (rb2["aabb"].is_null() || mb2["aabb"].is_null()) exact(p + ".bounds.aabb", mb2["aabb"], rb2["aabb"]);
       else nums(p + ".bounds.aabb", mb2["aabb"], rb2["aabb"], 1e-3);
@@ -280,17 +287,35 @@ std::vector<json> runCase(const std::shared_ptr<const Document>& doc, const json
   auto inst = std::make_unique<Instance>(doc, host);
   Recorder rec;
   rec.bounds = bounds;
-  if (kind != "stateMachine" && c["skin"].is_string()) inst->skeleton->setSkin(c["skin"].get<std::string>());
+  if (kind != "stateMachine" && kind != "restore" && c["skin"].is_string()) inst->skeleton->setSkin(c["skin"].get<std::string>());
   StateMachineInstance* machine = nullptr;
   if (kind == "animation") inst->play(c["animation"].get<std::string>(), true);
   if (kind == "stateMachine") machine = &inst->useStateMachine(c["stateMachine"].get<std::string>());
   rec.attach(*inst);
   std::vector<json> out;
-  inst->advance(0);
-  out.push_back(rec.sample(*inst, 0));
+  // kind "restore": put back the reference's snapshot (saved at `at`) and sample right away, with no advance.
+  int first = 1;
+  if (kind == "restore") {
+    inst->restoreState(c["state"].dump());
+    machine = inst->stateMachine.get();
+    const int mid = (int)std::lround(c["at"].get<double>() / DT);
+    out.push_back(rec.sample(*inst, mid * DT));
+    first = mid + 1;
+  } else {
+    inst->advance(0);
+    out.push_back(rec.sample(*inst, 0));
+  }
   const json actions = c.contains("actions") ? c["actions"] : json::array();
-  for (int i = 1; i <= steps; i++) {
+  // kind "tracks" (and its restore case): setAnimation with a linear fade, then the entry's additive flag and alpha.
+  const json tracks = c.contains("tracks") ? c["tracks"] : json::array();
+  for (int i = first; i <= steps; i++) {
     const double t = (i - 1) * DT;
+    for (const auto& a : tracks) {
+      if (std::fabs(a["t"].get<double>() - t) > DT / 2) continue;
+      auto e = inst->animationState->setAnimation(a["track"].get<int>(), a["animation"].get<std::string>(), a["loop"].get<bool>(), a["mix"].get<double>(), Curve{});
+      e->additive = a["additive"].get<bool>();
+      if (a.contains("alpha")) e->alpha = a["alpha"].get<double>();
+    }
     for (const auto& a : actions) {
       if (std::fabs(a["t"].get<double>() - t) > DT / 2) continue;
       try {

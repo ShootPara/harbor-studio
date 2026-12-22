@@ -211,7 +211,9 @@ export class CanvasRenderer {
           const p = clip.polygon;
           for (let i = 0; i < p.length; i += 2) (i ? ctx.lineTo : ctx.moveTo).call(ctx, p[i], p[i + 1]);
           ctx.closePath();
-          ctx.clip();
+          // Inverse: a huge rectangle around the polygon, filled even-odd, leaves only the outside.
+          if (clip.inverse) ctx.rect(-1e7, -1e7, 2e7, 2e7);
+          ctx.clip(clip.inverse ? "evenodd" : "nonzero");
         }
       }
       const k = opts.slotAlpha ? opts.slotAlpha(item.slot.data.id) : 1;
@@ -239,6 +241,7 @@ export class CanvasRenderer {
     ctx.globalCompositeOperation = BLEND[it.blend] ?? "source-over";
     if (it.image) ctx.imageSmoothingEnabled = this.sampling.get((it.texture ?? it.image).id)?.mag !== "nearest";
     if (it.particles) return this.drawParticles(it);
+    if (it.colors && it.image && !it.text && !this.inLayer && this.drawVertexColored(it, wireframe, zoom)) return;
     const v = it.vertices;
     const idx = it.indices;
     if (it.text) {
@@ -274,6 +277,48 @@ export class CanvasRenderer {
       ctx.globalAlpha = it.color[3];
       const iw = tex.width;
       const ih = tex.height;
+      // Triangles that share one image->world map (a region's two triangles,
+      // flat parts of a mesh) are drawn once through one combined clip. Drawn
+      // one by one, their grown clips overlap along the shared edges and the
+      // overlap is painted twice: a bright seam under additive blending.
+      const tr = it.textureRect;
+      let group: number[][] = [];
+      let gm: number[] | null = null;
+      const flush = () => {
+        if (!gm || !group.length || !img) return;
+        ctx.save();
+        ctx.beginPath();
+        // Slightly expand each clip triangle around its centroid to hide seams
+        // with neighbouring groups; every triangle is wound the same way so the
+        // nonzero rule fills overlaps instead of cutting them out.
+        const grow = 0.6 / zoom;
+        for (const [x0, y0, x1, y1, x2, y2] of group) {
+          const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
+          const ex = (x: number, y: number): [number, number] => {
+            const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1;
+            return [x + (dx / l) * grow, y + (dy / l) * grow];
+          };
+          const ccw = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0) > 0;
+          ctx.moveTo(...ex(x0, y0));
+          if (ccw) {
+            ctx.lineTo(...ex(x1, y1));
+            ctx.lineTo(...ex(x2, y2));
+          } else {
+            ctx.lineTo(...ex(x2, y2));
+            ctx.lineTo(...ex(x1, y1));
+          }
+          ctx.closePath();
+        }
+        ctx.clip();
+        ctx.transform(gm[0], gm[1], gm[2], gm[3], gm[4], gm[5]);
+        // A packed image draws only its own rect of the page (not its neighbours or edge padding).
+        if (tr && tintedImg) ctx.drawImage(img, 0, 0, tr.width, tr.height, tr.x, tr.y, tr.width, tr.height);
+        else if (tr) ctx.drawImage(img, tr.x, tr.y, tr.width, tr.height, tr.x, tr.y, tr.width, tr.height);
+        else ctx.drawImage(img, 0, 0);
+        ctx.restore();
+        group = [];
+        gm = null;
+      };
       for (let t = 0; t < idx.length; t += 3) {
         const i0 = idx[t] * 2;
         const i1 = idx[t + 1] * 2;
@@ -301,28 +346,12 @@ export class CanvasRenderer {
         const d = ((y2 - y0) * (u1 - u0) - (y1 - y0) * (u2 - u0)) / det;
         const e = x0 - a * u0 - c * w0;
         const f = y0 - b * u0 - d * w0;
-        ctx.save();
-        // Slightly expand the clip triangle around its centroid to hide seams.
-        const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
-        const grow = 0.6 / zoom;
-        const ex = (x: number, y: number): [number, number] => {
-          const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1;
-          return [x + (dx / l) * grow, y + (dy / l) * grow];
-        };
-        ctx.beginPath();
-        ctx.moveTo(...ex(x0, y0));
-        ctx.lineTo(...ex(x1, y1));
-        ctx.lineTo(...ex(x2, y2));
-        ctx.closePath();
-        ctx.clip();
-        ctx.transform(a, b, c, d, e, f);
-        // A packed image draws only its own rect of the page (not its neighbours or edge padding).
-        const tr = it.textureRect;
-        if (tr && tintedImg) ctx.drawImage(img, 0, 0, tr.width, tr.height, tr.x, tr.y, tr.width, tr.height);
-        else if (tr) ctx.drawImage(img, tr.x, tr.y, tr.width, tr.height, tr.x, tr.y, tr.width, tr.height);
-        else ctx.drawImage(img, 0, 0);
-        ctx.restore();
+        const m = [a, b, c, d, e, f];
+        if (gm && !sameMap(gm, m)) flush();
+        gm ??= m;
+        group.push([x0, y0, x1, y1, x2, y2]);
       }
+      flush();
       if (tint && !tintedImg) {
         // No offscreen canvas to tint into: approximate by multiplying a colour fill over the geometry.
         ctx.save();
@@ -353,6 +382,164 @@ export class CanvasRenderer {
       }
       ctx.stroke();
     }
+  }
+
+  /** True while drawing an item into the vertex-colour layer (that pass draws the plain image). */
+  private inLayer = false;
+  private layer: { canvas: { width: number; height: number; getContext(id: "2d"): Ctx2D | null }; ctx: Ctx2D } | null = null;
+
+  /**
+   * An image item with vertex colours. A 2D canvas can't blend colours across a triangle, so the item is drawn
+   * untinted into a layer the size of its screen bounds, every pixel is multiplied by the colour interpolated across
+   * its triangle, and the layer is drawn back with the item's blend mode (and the current clip). Returns false when
+   * the layer's pixels can't be read (a cross-origin image), so the item is drawn with its plain tint instead.
+   */
+  private drawVertexColored(it: DrawItem, wireframe: boolean, zoom: number): boolean {
+    const { ctx } = this;
+    const cols = it.colors!;
+    const m = ctx.getTransform();
+    const v = it.vertices;
+    const n = v.length / 2;
+    const dev = new Float64Array(v.length);
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const x = v[i * 2];
+      const y = v[i * 2 + 1];
+      const dx = (dev[i * 2] = m.a * x + m.c * y + m.e);
+      const dy = (dev[i * 2 + 1] = m.b * x + m.d * y + m.f);
+      x0 = Math.min(x0, dx);
+      y0 = Math.min(y0, dy);
+      x1 = Math.max(x1, dx);
+      y1 = Math.max(y1, dy);
+    }
+    const W = ctx.canvas.width;
+    const H = ctx.canvas.height;
+    const bx = Math.max(0, Math.floor(x0) - 2);
+    const by = Math.max(0, Math.floor(y0) - 2);
+    const bw = Math.min(W, Math.ceil(x1) + 2) - bx;
+    const bh = Math.min(H, Math.ceil(y1) + 2) - by;
+    if (bw <= 0 || bh <= 0) return true;
+    if (bw * bh > 4096 * 4096) return false;
+    if (!this.layer || this.layer.canvas.width < bw || this.layer.canvas.height < bh) {
+      const c = this.makeCanvas(Math.max(bw, this.layer?.canvas.width ?? 0), Math.max(bh, this.layer?.canvas.height ?? 0)) as NonNullable<typeof this.layer>["canvas"] | null;
+      const g = c?.getContext("2d");
+      if (!c || !g) return false;
+      this.layer = { canvas: c, ctx: g };
+    }
+    const layer = this.layer;
+    const L = layer.ctx;
+    L.setTransform(1, 0, 0, 1, 0, 0);
+    L.globalCompositeOperation = "source-over";
+    L.globalAlpha = 1;
+    L.clearRect(0, 0, bw, bh);
+    L.setTransform(m.a, m.b, m.c, m.d, m.e - bx, m.f - by);
+    // The plain image: colour, alpha and the two-colour tint are applied per pixel below.
+    this.ctx = L;
+    this.inLayer = true;
+    try {
+      this.drawItem({ ...it, colors: undefined, color: [1, 1, 1, 1], dark: undefined, blend: "normal" }, false, zoom);
+    } finally {
+      this.ctx = ctx;
+      this.inLayer = false;
+    }
+    // Some canvases (@napi-rs/canvas) apply the current transform to getImageData/putImageData: read and write
+    // the pixels with none.
+    L.setTransform(1, 0, 0, 1, 0, 0);
+    let data: ImageData;
+    try {
+      data = L.getImageData(0, 0, bw, bh);
+    } catch {
+      return false;
+    }
+    const px = data.data;
+    const done = new Uint8Array(bw * bh);
+    const idx = it.indices;
+    // Two-colour tint, as the GPU renderers do with the vertex colour as the light colour: dark + (light - dark) × texture.
+    const dk = it.dark && (it.dark[0] > 0 || it.dark[1] > 0 || it.dark[2] > 0) ? it.dark : null;
+    const d0 = dk ? dk[0] * 255 : 0;
+    const d1 = dk ? dk[1] * 255 : 0;
+    const d2 = dk ? dk[2] * 255 : 0;
+    // Each triangle colours the pixels whose centres lie inside it, or within a pixel of it (the drawn image reaches
+    // a little past the edges to hide seams); a pixel takes the first triangle that claims it.
+    for (let pass = 0; pass < 2; pass++)
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = idx[t];
+        const b = idx[t + 1];
+        const c = idx[t + 2];
+        const ax = dev[a * 2] - bx, ay = dev[a * 2 + 1] - by;
+        const bxv = dev[b * 2] - bx, byv = dev[b * 2 + 1] - by;
+        const cx = dev[c * 2] - bx, cy = dev[c * 2 + 1] - by;
+        const det = (byv - cy) * (ax - cx) + (cx - bxv) * (ay - cy);
+        if (Math.abs(det) < 1e-9) continue;
+        // Barycentric weights grow by 1/height per pixel away from the opposite edge: a 1 px margin in pass 2.
+        const margin = pass ? 1 : 0;
+        const ea = margin * Math.hypot(byv - cy, cx - bxv) / Math.abs(det);
+        const eb = margin * Math.hypot(cy - ay, ax - cx) / Math.abs(det);
+        const ec = margin * Math.hypot(ay - byv, bxv - ax) / Math.abs(det);
+        const minX = Math.max(0, Math.floor(Math.min(ax, bxv, cx) - margin));
+        const maxX = Math.min(bw - 1, Math.ceil(Math.max(ax, bxv, cx) + margin));
+        const minY = Math.max(0, Math.floor(Math.min(ay, byv, cy) - margin));
+        const maxY = Math.min(bh - 1, Math.ceil(Math.max(ay, byv, cy) + margin));
+        for (let py = minY; py <= maxY; py++)
+          for (let pxi = minX; pxi <= maxX; pxi++) {
+            const k = py * bw + pxi;
+            if (done[k]) continue;
+            const sx = pxi + 0.5;
+            const sy = py + 0.5;
+            let wa = ((byv - cy) * (sx - cx) + (cx - bxv) * (sy - cy)) / det;
+            let wb = ((cy - ay) * (sx - cx) + (ax - cx) * (sy - cy)) / det;
+            let wc = 1 - wa - wb;
+            if (wa < -ea || wb < -eb || wc < -ec) continue;
+            done[k] = 1;
+            const o = k * 4;
+            if (!px[o + 3]) continue;
+            wa = Math.max(0, wa);
+            wb = Math.max(0, wb);
+            wc = Math.max(0, wc);
+            const s = wa + wb + wc || 1;
+            const lit = (ch: number) => (wa * cols[a * 4 + ch] + wb * cols[b * 4 + ch] + wc * cols[c * 4 + ch]) / s;
+            const l0 = lit(0) * 255;
+            const l1 = lit(1) * 255;
+            const l2 = lit(2) * 255;
+            px[o] = Math.round(d0 + ((l0 - d0) * px[o]) / 255);
+            px[o + 1] = Math.round(d1 + ((l1 - d1) * px[o + 1]) / 255);
+            px[o + 2] = Math.round(d2 + ((l2 - d2) * px[o + 2]) / 255);
+            px[o + 3] = Math.round(px[o + 3] * lit(3));
+          }
+      }
+    // Pixels no triangle reached (none should be drawn) are cleared rather than left untinted.
+    for (let k = 0; k < done.length; k++) if (!done[k]) px[k * 4 + 3] = 0;
+    L.putImageData(data, 0, 0);
+    ctx.save();
+    // Back to device space by undoing the current transform: relative, so it also holds when setTransform is
+    // composed with a host's own transform (Phaser's canvas mode wraps the context that way).
+    const det = m.a * m.d - m.b * m.c;
+    if (!det) {
+      ctx.restore();
+      return true;
+    }
+    ctx.transform(m.d / det, -m.b / det, -m.c / det, m.a / det, (m.c * m.f - m.d * m.e) / det, (m.b * m.e - m.a * m.f) / det);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = BLEND[it.blend] ?? "source-over";
+    ctx.drawImage(layer.canvas as unknown as CanvasImageSource, 0, 0, bw, bh, bx, by, bw, bh);
+    ctx.restore();
+    if (wireframe) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "rgba(0,200,255,0.8)";
+      ctx.lineWidth = 1 / zoom;
+      ctx.beginPath();
+      for (let t = 0; t < idx.length; t += 3) {
+        ctx.moveTo(v[idx[t] * 2], v[idx[t] * 2 + 1]);
+        ctx.lineTo(v[idx[t + 1] * 2], v[idx[t + 1] * 2 + 1]);
+        ctx.lineTo(v[idx[t + 2] * 2], v[idx[t + 2] * 2 + 1]);
+        ctx.closePath();
+      }
+      ctx.stroke();
+    }
+    return true;
   }
 
   /**
@@ -628,3 +815,9 @@ function extrude(ctx: Ctx2D, r: { x: number; y: number; width: number; height: n
 }
 
 export * from "./atlas.ts";
+
+/** True when two affine maps place every image pixel within ~1/100 px of each other. */
+function sameMap(p: number[], q: number[]): boolean {
+  for (let i = 0; i < 4; i++) if (Math.abs(p[i] - q[i]) > 1e-5 * Math.max(1, Math.abs(p[i]))) return false;
+  return Math.abs(p[4] - q[4]) < 1e-2 && Math.abs(p[5] - q[5]) < 1e-2;
+}

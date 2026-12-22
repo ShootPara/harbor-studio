@@ -22,10 +22,14 @@ class ClipRegion {
 	public final polygon:Array<Float>;
 	public final indices:Array<Int>;
 
-	public function new(slot:Slot, polygon:Array<Float>, indices:Array<Int>) {
+	/** Draw the clipped items only outside the polygon instead of inside it. */
+	public final inverse:Bool;
+
+	public function new(slot:Slot, polygon:Array<Float>, indices:Array<Int>, inverse:Bool = false) {
 		this.slot = slot;
 		this.polygon = polygon;
 		this.indices = indices;
+		this.inverse = inverse;
 	}
 }
 
@@ -103,7 +107,10 @@ class DrawItem {
 	public var stroke:Stroke;
 	public var clip:ClipRegion;
 
-	/** Per-vertex RGBA for particles (replaces `color`), or null. */
+	/**
+	 * Per-vertex RGBA (4 per vertex, slot tint included; replaces `color`), or null. Set on particle batches and on meshes
+	 * with vertex colours (whose `color` stays the slot × attachment tint, for renderers that ignore it).
+	 */
 	public var colors:Array<Float>;
 
 	/** Particle batches: look ("circle", "square", "spark", "image") and quad count; null otherwise. */

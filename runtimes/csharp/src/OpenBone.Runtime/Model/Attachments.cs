@@ -56,7 +56,33 @@ namespace OpenBone
         public VertexWeight[][] Weights;
         public int Hull;
         public string Color = "#ffffff";
+        /// <summary>
+        /// Vertex colours (hex, one per vertex), multiplied with the image, <see cref="Color"/> and the slot tint; null
+        /// when unset. Ignored unless there is exactly one per vertex.
+        /// </summary>
+        public string[] Colors;
         public LinkedMesh Linked;
+
+        private string[] _parsedFrom;
+        private float[] _parsed;
+
+        /// <summary><see cref="Colors"/> parsed to RGBA (4 floats per vertex), cached per array.</summary>
+        internal float[] ParsedColors()
+        {
+            if (Colors == null) return null;
+            if (!ReferenceEquals(_parsedFrom, Colors))
+            {
+                var p = new float[Colors.Length * 4];
+                for (int i = 0; i < Colors.Length; i++)
+                {
+                    var c = MathUtil.ParseHex(Colors[i] ?? "#ffffff");
+                    for (int k = 0; k < 4; k++) p[i * 4 + k] = (float)c[k];
+                }
+                _parsed = p;
+                _parsedFrom = Colors;
+            }
+            return _parsed;
+        }
     }
 
     public sealed class ShapeAttachment : Attachment
@@ -77,6 +103,18 @@ namespace OpenBone
         public double[] Vertices = new double[0];
         /// <summary>Optional per-vertex bone influences (same layout as mesh weights), so the box bends with several bones.</summary>
         public VertexWeight[][] Weights;
+        /// <summary>
+        /// A bounding circle (slot-bone space) instead of the polygon: Vertices and Weights are then ignored. In the world
+        /// the centre goes through the slot bone's transform and the radius is scaled by √|det| of it
+        /// (<see cref="Skeleton.BoundingCircle"/>). Null for a polygon.
+        /// </summary>
+        public BoundingCircleData Circle;
+    }
+
+    /// <summary>A bounding box's circle: centre and radius in slot-bone space.</summary>
+    public sealed class BoundingCircleData
+    {
+        public double X, Y, Radius;
     }
 
     public sealed class PointAttachment : Attachment
@@ -90,6 +128,8 @@ namespace OpenBone
         public override string Type => "clipping";
         public double[] Vertices = new double[0];
         public string End;
+        /// <summary>Draw the clipped slots only outside the outline instead of inside it.</summary>
+        public bool Inverse;
     }
 
     public sealed class PathAttachment : Attachment

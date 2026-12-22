@@ -7,6 +7,7 @@ pluginManagement {
   plugins {
     kotlin("jvm") version "2.5.0"
     kotlin("android") version "2.5.0"
+    kotlin("plugin.compose") version "2.5.0"
     id("com.android.library") version "9.5.3"
     // Maven Central (Sonatype Central Portal) publishing, Apache-2.0: https://github.com/vanniktech/gradle-maven-publish-plugin
     id("com.vanniktech.maven.publish") version "0.37.0"
@@ -37,7 +38,7 @@ val androidSdk = sdkFromLocalProps()
 if (androidSdk != null && file(androidSdk).isDirectory) {
   if (sdkFromLocalProps() == null && System.getenv("ANDROID_HOME") == null && System.getenv("ANDROID_SDK_ROOT") == null)
     localProps.appendText("sdk.dir=" + androidSdk.replace("\\", "\\\\") + "\n")
-  include("openbone-android")
+  include("openbone-android", "openbone-compose")
 } else {
   logger.lifecycle("OpenBone: no Android SDK found, skipping :openbone-android")
 }

@@ -103,6 +103,7 @@ class OpenBoneNode : public cocos2d::Node {
     std::vector<unsigned short> indices;
     cocos2d::TrianglesCommand command;
     cocos2d::backend::ProgramState* state = nullptr;
+    cocos2d::backend::ProgramState* darkState = nullptr;  // two-colour tint program, made when an item needs it
   };
   std::vector<std::unique_ptr<Batch>> _batches;
 };

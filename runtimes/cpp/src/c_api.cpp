@@ -159,6 +159,10 @@ double ob_document_audio_master(const ob_document* d) {
   return d->doc->audio->muted ? 0 : d->doc->audio->master;
 }
 int ob_document_skin_count(const ob_document* d) { return d ? (int)d->doc->skeleton.skins.size() : 0; }
+int ob_document_skin_set_count(const ob_document* d) { return d ? (int)d->doc->skeleton.skinSets.size() : 0; }
+const char* ob_document_skin_set_name(const ob_document* d, int i) {
+  return d && i >= 0 && i < (int)d->doc->skeleton.skinSets.size() ? d->doc->skeleton.skinSets[i].name.c_str() : nullptr;
+}
 const char* ob_document_skin_name(const ob_document* d, int i) {
   return d && i >= 0 && i < (int)d->doc->skeleton.skins.size() ? d->doc->skeleton.skins[i].name.c_str() : nullptr;
 }
@@ -205,6 +209,25 @@ int ob_document_texture(const ob_document* d, int i, ob_texture_info* out) {
   *out = {im.id.c_str(), im.name.c_str(), im.src.c_str(), im.width, im.height, 0, 0};
   return 1;
 }
+const char* ob_document_atlas_page_skin(const ob_document* d, int i) {
+  if (!d || !d->doc->atlas || i < 0 || i >= (int)d->doc->atlas->pages.size()) return nullptr;
+  const AtlasPage& p = d->doc->atlas->pages[size_t(i)];
+  return p.skin ? p.skin->c_str() : nullptr;
+}
+
+int ob_document_atlas_pages_for_skins(const ob_document* d, const char* const* skins, int skinCount, int* out, int capacity) {
+  if (!d || skinCount < 0 || (skinCount > 0 && !skins)) return fail("bad arguments") - 1;
+  std::vector<std::optional<std::string>> refs;
+  for (int i = 0; i < skinCount; i++) refs.push_back(skins[i] ? std::optional<std::string>(skins[i]) : std::nullopt);
+  const auto pages = d->doc->atlasPagesForSkins(refs);
+  int n = 0;
+  for (const AtlasPage* p : pages) {
+    if (out && n < capacity) out[n] = int(p - d->doc->atlas->pages.data());
+    n++;
+  }
+  return n;
+}
+
 int ob_document_texture_sampling(const ob_document* d, int i, ob_texture_sampling* out) {
   if (!d || !out || i < 0) return fail("bad arguments");
   const int pages = d->doc->atlas ? (int)d->doc->atlas->pages.size() : 0;
@@ -223,6 +246,40 @@ int ob_document_texture_sampling(const ob_document* d, int i, ob_texture_samplin
 }
 int ob_document_texture_filter_nearest(const ob_document* d) { return d && d->doc->textureFilter == "nearest" ? 1 : 0; }
 
+/** Route an instance's callbacks to the ob_instance's C callbacks. */
+static void wireInstance(ob_instance* o) {
+  o->inst->onEvent = [o](const FiredEvent& e) {
+    if (!o->eventFn) return;
+    ob_event ev{e.name.c_str(), e.id.c_str(), e.time, e.intValue, e.floatValue, e.stringValue.c_str(), e.animation.c_str(),
+                e.audio ? e.audio->c_str() : nullptr};
+    o->eventFn(o->eventUser, &ev);
+  };
+  o->inst->onAudio = [o](const AudioCommand& c) {
+    if (!o->audioFn) return;
+    ob_audio_command ac{};
+    ac.type = c.type == AudioCommand::Type::Play   ? OB_AUDIO_PLAY
+              : c.type == AudioCommand::Type::Stop ? OB_AUDIO_STOP
+              : c.type == AudioCommand::Type::Mix  ? OB_AUDIO_MIX
+                                                   : OB_AUDIO_FADE;
+    ac.id = c.id.c_str();
+    ac.sound = c.sound.c_str();
+    ac.asset = c.asset.c_str();
+    ac.bus = c.bus ? c.bus->c_str() : nullptr;
+    ac.volume = c.volume;
+    ac.rate = c.rate;
+    ac.fade_in = c.fadeIn;
+    ac.loop = c.loop;
+    ac.source = c.source.c_str();
+    ac.fade = c.fade;
+    ac.duration = c.duration;
+    ac.muted = c.muted ? 1 : 0;
+    o->audioFn(o->audioUser, &ac);
+  };
+  o->inst->onStateChange = [o](const std::string& layer, const std::string* from, const std::string& to) {
+    if (o->stateFn) o->stateFn(o->stateUser, layer.c_str(), from ? from->c_str() : nullptr, to.c_str());
+  };
+}
+
 ob_instance* ob_instance_create(ob_document* d, int flags) {
   try {
     lastError.clear();
@@ -230,36 +287,7 @@ ob_instance* ob_instance_create(ob_document* d, int flags) {
     auto* o = new ob_instance();
     o->doc = d->doc;
     o->inst = std::make_unique<Instance>(d->doc, (flags & OB_INSTANCE_SCRIPTS) ? createQuickJsHost() : nullptr);
-    o->inst->onEvent = [o](const FiredEvent& e) {
-      if (!o->eventFn) return;
-      ob_event ev{e.name.c_str(), e.id.c_str(), e.time, e.intValue, e.floatValue, e.stringValue.c_str(), e.animation.c_str(),
-                  e.audio ? e.audio->c_str() : nullptr};
-      o->eventFn(o->eventUser, &ev);
-    };
-    o->inst->onAudio = [o](const AudioCommand& c) {
-      if (!o->audioFn) return;
-      ob_audio_command ac{};
-      ac.type = c.type == AudioCommand::Type::Play   ? OB_AUDIO_PLAY
-                : c.type == AudioCommand::Type::Stop ? OB_AUDIO_STOP
-                : c.type == AudioCommand::Type::Mix  ? OB_AUDIO_MIX
-                                                     : OB_AUDIO_FADE;
-      ac.id = c.id.c_str();
-      ac.sound = c.sound.c_str();
-      ac.asset = c.asset.c_str();
-      ac.bus = c.bus ? c.bus->c_str() : nullptr;
-      ac.volume = c.volume;
-      ac.rate = c.rate;
-      ac.fade_in = c.fadeIn;
-      ac.loop = c.loop;
-      ac.source = c.source.c_str();
-      ac.fade = c.fade;
-      ac.duration = c.duration;
-      ac.muted = c.muted ? 1 : 0;
-      o->audioFn(o->audioUser, &ac);
-    };
-    o->inst->onStateChange = [o](const std::string& layer, const std::string* from, const std::string& to) {
-      if (o->stateFn) o->stateFn(o->stateUser, layer.c_str(), from ? from->c_str() : nullptr, to.c_str());
-    };
+    wireInstance(o);
     return o;
   } catch (const std::exception& e) {
     lastError = e.what();
@@ -279,10 +307,7 @@ int ob_instance_set_skin(ob_instance* o, const char* skin) {
   if (!o) return fail("instance is NULL");
   return guard([&] {
     if (skin && *skin) {
-      bool found = false;
-      for (const auto& s : o->doc->skeleton.skins)
-        if (s.name == skin || s.id == skin) found = true;
-      if (!found) return fail(std::string("Skin \"") + skin + "\" not found");
+      if (!o->doc->findSkin(skin)) return fail(std::string("Skin \"") + skin + "\" not found");
       o->inst->skeleton->setSkin(std::string(skin));
     } else
       o->inst->skeleton->setSkin(nullptr);
@@ -321,6 +346,38 @@ int ob_instance_queue(ob_instance* o, const char* anim, int loop, int track, dou
 
 void ob_instance_clear_tracks(ob_instance* o) {
   if (o) o->inst->animationState->clearTracks();
+}
+
+int ob_instance_play_mix(ob_instance* o, const char* anim, int loop, int track, double mix) {
+  if (!o || !anim) return fail("bad arguments");
+  return guard([&] {
+    if (o->inst->stateMachine) {
+      o->inst->stateMachine->dispose();
+      o->inst->stateMachine.reset();
+    }
+    o->inst->animationState->setAnimation(track, anim, loop != 0, mix < 0 ? std::nullopt : std::optional<double>(mix));
+    return 1;
+  });
+}
+
+static TrackEntry* trackEntry(ob_instance* o, int track) {
+  if (!o) return nullptr;
+  auto& tracks = o->inst->animationState->tracks;
+  return track >= 0 && (size_t)track < tracks.size() ? tracks[(size_t)track].get() : nullptr;
+}
+
+int ob_instance_set_track_additive(ob_instance* o, int track, int additive) {
+  TrackEntry* e = trackEntry(o, track);
+  if (!e) return fail("no animation on that track");
+  e->additive = additive != 0;
+  return 1;
+}
+
+int ob_instance_set_track_alpha(ob_instance* o, int track, double alpha) {
+  TrackEntry* e = trackEntry(o, track);
+  if (!e) return fail("no animation on that track");
+  e->alpha = alpha;
+  return 1;
 }
 
 int ob_instance_use_state_machine(ob_instance* o, const char* name) {
@@ -426,6 +483,75 @@ int ob_instance_set_text(ob_instance* o, const char* slot, const char* text) {
   });
 }
 
+int ob_instance_set_nested_animation(ob_instance* o, const char* nested, const char* animation, int restart) {
+  if (!o || !nested) return fail("bad arguments");
+  return guard([&] {
+    o->inst->skeleton->setNestedAnimation(nested, animation ? std::optional<std::string>(animation) : std::nullopt, restart != 0);
+    return 1;
+  });
+}
+
+int ob_instance_get_nested_time(const ob_instance* o, const char* nested, double* out) {
+  if (!o || !nested || !out) return fail("bad arguments");
+  return guard([&] {
+    *out = o->inst->skeleton->getNestedTime(nested);
+    return 1;
+  });
+}
+
+int ob_instance_set_nested_time(ob_instance* o, const char* nested, double time) {
+  if (!o || !nested) return fail("bad arguments");
+  return guard([&] {
+    o->inst->skeleton->setNestedTime(nested, time);
+    return 1;
+  });
+}
+
+const char* ob_instance_save_state(ob_instance* o) {
+  if (!o) {
+    fail("instance is NULL");
+    return nullptr;
+  }
+  try {
+    lastError.clear();
+    o->scratch = o->inst->saveState();
+    return o->scratch.c_str();
+  } catch (const std::exception& e) {
+    lastError = e.what();
+    return nullptr;
+  }
+}
+
+int ob_instance_restore_state(ob_instance* o, const char* json) {
+  if (!o || !json) return fail("bad arguments");
+  return guard([&] {
+    o->inst->restoreState(json);
+    o->wireMachine();
+    return 1;
+  });
+}
+
+ob_instance* ob_instance_clone(const ob_instance* src) {
+  try {
+    lastError.clear();
+    if (!src) throw std::runtime_error("instance is NULL");
+    auto* o = new ob_instance();
+    o->doc = src->doc;
+    try {
+      o->inst = src->inst->clone();
+      wireInstance(o);
+      o->wireMachine();
+    } catch (...) {
+      delete o;
+      throw;
+    }
+    return o;
+  } catch (const std::exception& e) {
+    lastError = e.what();
+    return nullptr;
+  }
+}
+
 void ob_instance_advance(ob_instance* o, double dt) {
   if (!o) return;
   try {
@@ -529,8 +655,9 @@ int ob_instance_draw_item(const ob_instance* o, int i, ob_draw_item* out) {
     out->has_dark = 1;
     for (int k = 0; k < 3; k++) out->dark[k] = float((*it.dark)[k]);
   }
-  out->colors = it.isParticles ? it.colors.data() : nullptr;
+  out->colors = it.colors.empty() ? nullptr : it.colors.data();
   out->clip = it.clip;
+  out->clip_inverse = it.clip >= 0 && o->draw.clips[size_t(it.clip)].inverse ? 1 : 0;
   if (it.text) {
     const TextDraw& t = *it.text;
     out->text = t.content.c_str();
@@ -561,7 +688,8 @@ int ob_instance_clip_count(const ob_instance* o) { return o ? (int)o->draw.clips
 int ob_instance_clip(const ob_instance* o, int i, ob_clip* out) {
   if (!o || !out || i < 0 || i >= (int)o->draw.clips.size()) return fail("no such clip");
   const ClipRegion& c = o->draw.clips[i];
-  *out = {c.slot->data->name.c_str(), c.polygon.data(), (int)c.polygon.size() / 2, c.indices.data(), (int)c.indices.size()};
+  *out = {c.slot->data->name.c_str(), c.polygon.data(), (int)c.polygon.size() / 2, c.indices.data(), (int)c.indices.size(),
+          c.inverse ? 1 : 0};
   return 1;
 }
 
@@ -588,6 +716,17 @@ int ob_bounds_box(const ob_bounds* b, int i, ob_bounding_box* out) {
   if (!b || !out || i < 0 || i >= (int)b->bounds.boxes.size()) return fail("no such bounding box");
   const BoundingBoxPolygon& x = b->bounds.boxes[i];
   *out = {x.slot->name.c_str(), x.attachment->name.c_str(), x.vertices.data(), (int)x.vertices.size() / 2, x.minX, x.minY, x.maxX, x.maxY};
+  return 1;
+}
+
+int ob_bounds_box_circle(const ob_bounds* b, int i, double out[3]) {
+  if (!b || !out || i < 0 || i >= (int)b->bounds.boxes.size()) return fail("no such bounding box");
+  const BoundingBoxPolygon& x = b->bounds.boxes[i];
+  lastError.clear();
+  if (!x.isCircle) return 0;
+  out[0] = x.cx;
+  out[1] = x.cy;
+  out[2] = x.radius;
   return 1;
 }
 

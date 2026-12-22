@@ -3,6 +3,8 @@ import { FX_MS, agentEffects } from "../agent-fx.ts";
 import { toggleBackground } from "../background.ts";
 import { checkerPattern, fillArtboard } from "../checker.ts";
 import { boneLocked, showImages, slotLocked, slotOpacity } from "../visibility.ts";
+import { previewAnimation } from "../mute.ts";
+import { type Mat, ROTATE_STEP, orientation, resetViewOrientation, rotateView, setPreTransform, setViewFlipped, unorient, viewFlipped, viewRotation, viewTurned } from "../view-orient.ts";
 import { type ZLayout, view3d, zDropIndex, zHit, zLayout, zMove, zView } from "../zview.ts";
 import { View3D } from "./View3D.tsx";
 import { applySequencePreview } from "../sequence-import.ts";
@@ -16,6 +18,7 @@ import { playCommand, previewAudioStep, stopPreviewAudio } from "../audio.ts";
 import { commitBone, commitAttachmentMove } from "../edit.ts";
 import { currentDeform, deformInPose, keyDeform, nudgeDeform, posedVertices } from "../ffd.ts";
 import { NumberField } from "./fields.tsx";
+import { AutoReachField } from "./MeshTools.tsx";
 import { blendColor, boneColor, css, drawPie, fillGradientTriangle, heatRgb, setWeightView, weightView } from "../weight-view.ts";
 import { type PartOp, type PartState, dragAmount, partOrigin, partProps, scalable } from "../part-transform.ts";
 import { askForm } from "../dialogs.tsx";
@@ -26,7 +29,15 @@ import {
   type MeshTarget,
   type WeightTable,
   addVertex,
+  addVertices,
   buildGeometry,
+  mirrorLine,
+  mirrorSelectedVertices,
+  reflect,
+  remeshShape,
+  setMeshWarpSource,
+  transformSelected,
+  type MeshShape,
   commitWeights,
   deleteSelectedVertices,
   meshTarget,
@@ -34,6 +45,8 @@ import {
   moveVertices,
   nudgeSelected,
   paintDab,
+  falloff,
+  BRUSH_SHAPES,
   setupVertices,
   weightTable,
   autoWeightsFor,
@@ -42,6 +55,7 @@ import {
   setBoneWeight,
   smoothWeights,
 } from "../mesh-edit.ts";
+import { otherMeshTargets } from "../multi-mesh.ts";
 import {
   activeSkin,
   activeSkinId,
@@ -90,6 +104,13 @@ import {
   setBrushStrength,
   brushMode,
   setBrushMode,
+  brushShape,
+  setBrushShape,
+  softStrength,
+  setSoftStrength,
+  softShape,
+  setSoftShape,
+  type BrushShape,
   weightMode,
   setWeightMode,
   softSelect,
@@ -108,6 +129,10 @@ import {
   setOnionCount,
   onionStep,
   setOnionStep,
+  onionFrom,
+  setOnionFrom,
+  onionAt,
+  setOnionAt,
   motionPaths,
   setMotionPaths,
 } from "../state.ts";
@@ -123,7 +148,8 @@ export const [smInstance, setSmInstance] = createSignal<StateMachineInstance | n
 function partShape(sk_: Skeleton, slot: Slot): Float32Array | null {
   const att = sk_.getAttachment(slot);
   if (att?.type === "mesh") return sk_.attachmentWorldVertices(slot, att).slice(0, att.hull * 2);
-  if (att && (att.type === "region" || att.type === "sequence" || att.type === "shape" || att.type === "text" || att.type === "boundingBox" || att.type === "clipping"))
+  if (att?.type === "boundingBox") return sk_.boundingOutline(slot, att);
+  if (att && (att.type === "region" || att.type === "sequence" || att.type === "shape" || att.type === "text" || att.type === "clipping"))
     return sk_.attachmentWorldVertices(slot, att);
   return sk_.hitPolygon(slot);
 }
@@ -226,10 +252,23 @@ type Drag =
     }
   /** Mesh tool lasso (screen px): a freehand loop that selects the vertices inside it; `click` runs when it was only a click. */
   | { kind: "lasso"; t: MeshTarget; pts: [number, number][]; mode: "replace" | "add" | "remove"; click: () => void }
-  | { kind: "paint"; t: MeshTarget; table: WeightTable; world: number[]; changed: Set<number>; last: [number, number]; carry: number };
+  | {
+      kind: "paint";
+      t: MeshTarget;
+      table: WeightTable;
+      world: number[];
+      changed: Set<number>;
+      /** The other selected meshes, painted by the same strokes. */
+      others: { t: MeshTarget; table: WeightTable; world: number[]; changed: Set<number> }[];
+      last: [number, number];
+      carry: number;
+    };
 
 /** Mesh tool: when on, moving existing vertices keeps their uvs (the image stretches). */
 export const [meshWarp, setMeshWarp] = createSignal(false);
+setMeshWarpSource(meshWarp);
+/** Mesh tool: Ctrl/⌘-click also adds the vertex mirrored across the middle of the image ("x": left ↔ right). */
+export const [meshMirrorAdd, setMeshMirrorAdd] = createSignal<"" | "x" | "y">("");
 const [hoverVertex, setHoverVertex] = createSignal(-1);
 
 /** Weight colour: blue (0) → green → red (1). */
@@ -243,6 +282,8 @@ export function Viewport() {
   let canvas!: HTMLCanvasElement;
   let wrap!: HTMLDivElement;
   const view = { x: 0, y: 0, zoom: 1 };
+  /** Upright view → screen (CSS px) while the view is rotated or flipped, else null. Set each frame. */
+  let turnedView: Mat | null = null;
   viewportApi.info = () => ({ ...view, w: wrap?.clientWidth ?? 0, h: wrap?.clientHeight ?? 0 });
   viewportApi.skeleton = () => sk;
   viewportApi.centerOn = (ax, ay) => {
@@ -309,7 +350,7 @@ export function Viewport() {
   let ghost: Skeleton | null = null;
   let ghostRev = -1;
   let ghostCanvas: HTMLCanvasElement | null = null;
-  let wtCache: { rev: number; key: string; table: WeightTable } | null = null;
+  let wtCache: { rev: number; tables: Map<string, WeightTable> } | null = null;
   // The Mesh tool also works in Animate mode, where dragging vertices keys a deform (FFD); weights are setup-only.
   const meshToolOn = () => !running() && (tool() === "mesh" || (tool() === "weights" && mode() === "setup"));
   /** Vertex positions the Mesh tool works with: posed with the current deform when animating, setup otherwise. */
@@ -422,11 +463,11 @@ export function Viewport() {
         // Particles replay from time 0, so scrubbing shows exactly what an export renders at this time.
         sk.seekParticles(time(), (t) => {
           sk.setToSetupPose();
-          applyAnimation(sk, anim, t);
+          applyAnimation(sk, previewAnimation(anim), t);
           sk.updateWorldTransform();
         });
         sk.setToSetupPose();
-        applyAnimation(sk, anim, time());
+        applyAnimation(sk, previewAnimation(anim), time());
       } else {
         if (previewWasPlaying) {
           previewWasPlaying = false;
@@ -453,6 +494,16 @@ export function Viewport() {
       }
       if (drag?.kind === "pose") for (const [b, r] of drag.cur) b.rotation = r;
       sk.update(dt);
+      // Nested skeletons follow the timeline in Animate mode (scrubbing shows them where an export would) and hold
+      // their setup pose in Setup mode; while one of their own animations is open, it alone poses them.
+      const nested = store.doc.skeleton.nested;
+      if (nested?.length) {
+        const open = mode() === "animate" ? anim : null;
+        nested.forEach((n, i) => {
+          sk.nestedAnimations[i] = open && !n.animations.includes(open.id) ? n.animation : null;
+          sk.nestedClocks[i] = n.offset + time() * n.speed;
+        });
+      }
       sk.updateWorldTransform();
     }
   }
@@ -480,6 +531,10 @@ export function Viewport() {
     pose(s, dt);
     applySequencePreview(s);
     const ctx = canvas.getContext("2d")!;
+    // View rotation / flip: off for the stage fill and the order and 3D views.
+    setPreTransform(ctx, null);
+    const turned = viewTurned() && !view3d() && !(zView() && !running());
+    turnedView = turned ? orientation(w / 2, h / 2) : null;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // Stage: a dark checkerboard (transparent = nothing drawn there), or plain.
     ctx.fillStyle = viewAids().checker ? checkerPattern(ctx, "#202329", "#1a1d22", 12 * dpr) : "#1b1e24";
@@ -489,6 +544,10 @@ export function Viewport() {
     if (zView() && !running()) {
       drawZView(ctx, dpr, s, w, h);
       return;
+    }
+    if (turnedView) {
+      const m = turnedView;
+      setPreTransform(ctx, [m[0], m[1], m[2], m[3], m[4] * dpr, m[5] * dpr]);
     }
     // artboard: its background colour, or a light checkerboard when the background is transparent
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -519,10 +578,19 @@ export function Viewport() {
       slotAlpha: slotOpacity,
       // Grid and origin lines go over the art (they are for lining parts up) but under the bones and handles.
       beforeOverlays: () => {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        if (viewAids().grid) drawGrid(ctx, w, h);
-        if (viewAids().pixelGrid && view.zoom >= PIXEL_GRID_MIN_ZOOM) drawPixelGrid(ctx, w, h);
-        if (viewAids().origin) drawOriginLines(ctx, w, h, d.background);
+        // A turned view shows past the upright area's corners: draw the lines over a square that covers them.
+        const pad = turnedView ? Math.ceil(Math.hypot(w, h) / 2 - Math.min(w, h) / 2) : 0;
+        ctx.setTransform(dpr, 0, 0, dpr, -pad * dpr, -pad * dpr);
+        view.x += pad;
+        view.y += pad;
+        try {
+          if (viewAids().grid) drawGrid(ctx, w + 2 * pad, h + 2 * pad);
+          if (viewAids().pixelGrid && view.zoom >= PIXEL_GRID_MIN_ZOOM) drawPixelGrid(ctx, w + 2 * pad, h + 2 * pad);
+          if (viewAids().origin) drawOriginLines(ctx, w + 2 * pad, h + 2 * pad, d.background);
+        } finally {
+          view.x -= pad;
+          view.y -= pad;
+        }
       },
     });
     // selection outline
@@ -565,8 +633,18 @@ export function Viewport() {
       ctx.stroke();
     }
     drawGuidesAndSnaps(ctx, w, h, dpr);
-    if (viewAids().rulers) drawRulers(ctx, w, h, dpr);
+    // Rulers measure the upright axes: hidden while the view is turned.
+    if (viewAids().rulers && !turnedView) drawRulers(ctx, w, h, dpr);
+    setPreTransform(ctx, null);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (turnedView) {
+      const label = [viewRotation() ? `View rotated ${viewRotation()}°` : "", viewFlipped() ? "flipped" : ""].filter(Boolean).join(", ");
+      ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+      ctx.fillStyle = "#e0b050";
+      ctx.textAlign = "right";
+      ctx.fillText(`${label}  (\\ resets)`, canvas.width - 10 * dpr, 18 * dpr);
+      ctx.textAlign = "left";
+    }
     if (hoverInfo) {
       ctx.font = `${11 * dpr}px ui-monospace, monospace`;
       ctx.fillStyle = "#9aa3b2";
@@ -1192,6 +1270,30 @@ export function Viewport() {
     }
     const gctx = ghostCanvas.getContext("2d")!;
     const gr = new CanvasRenderer(gctx, images);
+    const ghostAt = (a: typeof anim, t: number, tint: string, alpha: number) => {
+      ghost!.setToSetupPose();
+      applyAnimation(ghost!, a, t);
+      ghost!.updateWorldTransform();
+      gr.render(ghost!, { view: v, clear: true, background: null });
+      gctx.setTransform(1, 0, 0, 1, 0, 0);
+      gctx.globalCompositeOperation = "source-atop";
+      gctx.globalAlpha = 0.55;
+      gctx.fillStyle = tint;
+      gctx.fillRect(0, 0, ghostCanvas!.width, ghostCanvas!.height);
+      gctx.globalAlpha = 1;
+      gctx.globalCompositeOperation = "source-over";
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(ghostCanvas!, 0, 0);
+      ctx.globalAlpha = 1;
+    };
+    // Another animation: one blue ghost, at the playhead's time or its first / last frame.
+    const other = onionFrom() && onionFrom() !== anim.id ? store.doc.animations.find((a) => a.id === onionFrom()) : undefined;
+    if (other) {
+      const d = animationDuration(other);
+      const at = onionAt() === "start" ? 0 : onionAt() === "end" ? d : Math.min(time(), d);
+      return ghostAt(other, at, "#3c8cff", 0.5);
+    }
     const fps = store.doc.fps || 30;
     const dur = animationDuration(anim);
     const count = onionCount();
@@ -1200,21 +1302,7 @@ export function Viewport() {
       for (const dir of [-1, 1]) {
         const t = time() + (dir * i * onionStep()) / fps;
         if (t < -1e-6 || t > dur + 1e-6) continue;
-        ghost.setToSetupPose();
-        applyAnimation(ghost, anim, t);
-        ghost.updateWorldTransform();
-        gr.render(ghost, { view: v, clear: true, background: null });
-        gctx.setTransform(1, 0, 0, 1, 0, 0);
-        gctx.globalCompositeOperation = "source-atop";
-        gctx.globalAlpha = 0.55;
-        gctx.fillStyle = dir < 0 ? "#ff4a6a" : "#2fd47a";
-        gctx.fillRect(0, 0, ghostCanvas.width, ghostCanvas.height);
-        gctx.globalAlpha = 1;
-        gctx.globalCompositeOperation = "source-over";
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 0.45 * (1 - (i - 1) / (count + 1));
-        ctx.drawImage(ghostCanvas, 0, 0);
-        ctx.globalAlpha = 1;
+        ghostAt(anim, t, dir < 0 ? "#ff4a6a" : "#2fd47a", 0.45 * (1 - (i - 1) / (count + 1)));
       }
   }
 
@@ -1300,16 +1388,28 @@ export function Viewport() {
   }
 
   function currentWeights(t: MeshTarget): WeightTable {
-    if (drag?.kind === "paint") return drag.table;
+    const same = (o: MeshTarget) => o.slotId === t.slotId && o.name === t.name;
+    if (drag?.kind === "paint") {
+      if (same(drag.t)) return drag.table;
+      const o = drag.others.find((x) => same(x.t));
+      if (o) return o.table;
+    }
     const key = `${t.slotId}|${t.name}`;
-    if (!wtCache || wtCache.rev !== rev() || wtCache.key !== key) wtCache = { rev: rev(), key, table: weightTable(t) };
-    return wtCache.table;
+    if (wtCache?.rev !== rev()) wtCache = { rev: rev(), tables: new Map() };
+    let table = wtCache.tables.get(key);
+    if (!table) wtCache.tables.set(key, (table = weightTable(t)));
+    return table;
   }
 
-  /** Vertices, edges and (weights tool) weight heat map of the selected mesh. */
+  /** Vertices, edges and (weights tool) weight heat map of the selected mesh, and of the other selected meshes while painting. */
   function drawMeshOverlay(ctx: CanvasRenderingContext2D, v: { x: number; y: number; zoom: number }, shown: Skeleton) {
     const t = meshTarget();
     if (!t) return;
+    if (tool() === "weights") for (const o of otherMeshTargets(t)) drawMeshOverlayFor(ctx, v, shown, o, false);
+    drawMeshOverlayFor(ctx, v, shown, t, true);
+  }
+
+  function drawMeshOverlayFor(ctx: CanvasRenderingContext2D, v: { x: number; y: number; zoom: number }, shown: Skeleton, t: MeshTarget, primary: boolean) {
     const slot = shown.slotById_(t.slotId);
     const att = slot && shown.getAttachment(slot, t.name);
     if (!slot || !att || att.type !== "mesh") return;
@@ -1367,8 +1467,8 @@ export function Viewport() {
     ctx.strokeStyle = "#5b8cff";
     ctx.lineWidth = 2 * px * dpr;
     ctx.stroke();
-    const sel = new Set(meshSel());
-    const hv = hoverVertex();
+    const sel = new Set(primary ? meshSel() : []);
+    const hv = primary ? hoverVertex() : -1;
     const sz = 3.5 * px * dpr;
     if (!painting && softSelect() && sel.size) {
       // Soft selection reach: vertices that will follow, more opaque the more they move.
@@ -1379,7 +1479,7 @@ export function Viewport() {
         let d = Infinity;
         for (const j of sel) d = Math.min(d, Math.hypot(sv[i * 2] - sv[j * 2], sv[i * 2 + 1] - sv[j * 2 + 1]));
         if (d >= R) continue;
-        const f = (1 - (d / R) ** 2) ** 2;
+        const f = softStrength() * falloff(softShape(), d / R);
         ctx.beginPath();
         ctx.arc(wv[i * 2], wv[i * 2 + 1], sz * 2.4, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(255, 150, 60, ${0.15 + 0.6 * f})`;
@@ -1420,7 +1520,7 @@ export function Viewport() {
         ctx.stroke();
       }
     }
-    if (painting && hoverPt && weightMode() === "brush") {
+    if (primary && painting && hoverPt && weightMode() === "brush") {
       ctx.beginPath();
       ctx.arc(hoverPt[0], hoverPt[1], (brushRadius() / view.zoom), 0, Math.PI * 2);
       ctx.strokeStyle = brushMode() === "add" ? "#ffffffcc" : "#ff8a8acc";
@@ -1468,7 +1568,7 @@ export function Viewport() {
                 if (sel.includes(i)) continue;
                 let d = Infinity;
                 for (const j of sel) d = Math.min(d, Math.hypot(world[i * 2] - world[j * 2], world[i * 2 + 1] - world[j * 2 + 1]));
-                if (d < R) soft.set(i, { base: [world[i * 2], world[i * 2 + 1]], f: (1 - (d / R) ** 2) ** 2 });
+                if (d < R) soft.set(i, { base: [world[i * 2], world[i * 2 + 1]], f: softStrength() * falloff(softShape(), d / R) });
               }
             }
             const ffd = mode() === "animate" && sk ? { base: currentDeform(sk, target), offsets: null } : undefined;
@@ -1485,6 +1585,12 @@ export function Viewport() {
         const click = () => {
           if (mod && mode() === "animate") return void toast("Vertices are added and removed in Setup mode; in Animate mode dragging them keys a deform", "info");
           if (mod) {
+            const axis = meshMirrorAdd();
+            if (axis) {
+              const added = addVertices(target, [[x, y], reflect(x, y, mirrorLine(target, axis))]);
+              if (added.length) setMeshSel(added);
+              return;
+            }
             const idx = addVertex(target, x, y, pointInPolygon(x, y, hull));
             if (idx >= 0) setMeshSel([idx]);
             return;
@@ -1516,13 +1622,22 @@ export function Viewport() {
           return;
         }
         const r = brushRadius() / view.zoom;
-        const near = pointInPolygon(x, y, hull) || world.some((_, i) => i % 2 === 0 && Math.hypot(world[i] - x, world[i + 1] - y) <= r);
-        if (near) {
+        const isNear = (w: number[], h: number[]) => pointInPolygon(x, y, h) || w.some((_, i) => i % 2 === 0 && Math.hypot(w[i] - x, w[i + 1] - y) <= r);
+        // Every selected mesh is painted by the same strokes (the weights panel's bone applies to all of them).
+        const others = otherMeshTargets(target).map((t) => {
+          const w = meshVerts(t);
+          return { t, world: w, hull: w.slice(0, t.att.hull * 2) };
+        });
+        if (isNear(world, hull) || others.some((o) => isNear(o.world, o.hull))) {
           const bone = weightBone();
           if (!bone) return void toast("Pick a bone to paint in the weights panel", "error");
           const table = weightTable(target);
-          const changed = new Set(paintDab(table, world, x, y, r, brushStrength(), bone, brushMode()));
-          drag = { kind: "paint", t: target, table, world, changed, last: [x, y], carry: 0 };
+          const changed = new Set(paintDab(table, world, x, y, r, brushStrength(), bone, brushMode(), brushShape()));
+          const painted = others.map((o) => {
+            const tb = weightTable(o.t);
+            return { t: o.t, table: tb, world: o.world, changed: new Set(paintDab(tb, o.world, x, y, r, brushStrength(), bone, brushMode(), brushShape())) };
+          });
+          drag = { kind: "paint", t: target, table, world, changed, others: painted, last: [x, y], carry: 0 };
           return;
         }
       }
@@ -1854,9 +1969,12 @@ export function Viewport() {
     return null;
   }
 
-  const local = (e: PointerEvent | WheelEvent) => {
+  /** Pointer position in (upright) view space, CSS px. */
+  const local = (e: PointerEvent | WheelEvent | DragEvent | MouseEvent) => {
     const r = canvas.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top] as const;
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    return (turnedView ? unorient(turnedView, x, y) : [x, y]) as readonly [number, number];
   };
 
   function onDown(e: PointerEvent) {
@@ -1876,7 +1994,7 @@ export function Viewport() {
       drag = { kind: "pan", sx: mx, sy: my, vx: view.x, vy: view.y };
       return;
     }
-    if (!running() && guideDown(mx, my)) return;
+    if (!running() && !turnedView && guideDown(mx, my)) return;
     const [x, y] = toSkeleton(mx, my);
     if (zView() && !running()) {
       const hit = zl ? zHit(zl, x, y) : null;
@@ -2165,7 +2283,10 @@ export function Viewport() {
       let s2 = spacing - drag.carry;
       while (s2 <= dist) {
         const f = s2 / dist;
-        for (const v of paintDab(drag.table, drag.world, lx + (x - lx) * f, ly + (y - ly) * f, r, brushStrength() * 0.25, weightBone()!, brushMode())) drag.changed.add(v);
+        const px = lx + (x - lx) * f;
+        const py = ly + (y - ly) * f;
+        for (const v of paintDab(drag.table, drag.world, px, py, r, brushStrength() * 0.25, weightBone()!, brushMode(), brushShape())) drag.changed.add(v);
+        for (const o of drag.others) for (const v of paintDab(o.table, o.world, px, py, r, brushStrength() * 0.25, weightBone()!, brushMode(), brushShape())) o.changed.add(v);
         s2 += spacing;
       }
       drag.carry = spacing - (s2 - dist);
@@ -2371,7 +2492,13 @@ export function Viewport() {
       if (changed && d.ffd?.offsets) keyDeform(d.t, d.ffd.offsets);
       else if (changed && !d.ffd) moveVertices(d.t, d.moved, meshWarp());
     } else if (d.kind === "paint") {
-      commitWeights(d.t, d.table, d.changed);
+      const others = d.others.filter((o) => o.changed.size);
+      if (!others.length) commitWeights(d.t, d.table, d.changed);
+      else
+        transaction(`paint weights on ${others.length + 1} meshes`, () => {
+          commitWeights(d.t, d.table, d.changed);
+          for (const o of others) commitWeights(o.t, o.table, o.changed);
+        });
     } else if (d.kind === "part") {
       const changed = d.op === "rotate" ? Math.abs(d.amount) > 1e-6 : Math.abs(d.amount - 1) > 1e-6;
       if (changed) {
@@ -2408,20 +2535,55 @@ export function Viewport() {
     view.y = my - ((my - view.y) * z) / view.zoom;
     view.zoom = z;
   };
-  /** Centre the view on the selected bone (or the selected slot's bone). */
+  /**
+   * Frame the selection: every selected bone (to its tip) with the parts on it, or every selected part, zoomed to fit
+   * with a margin (capped at 4×; a lone point keeps the zoom). Nothing selected: fit the artboard.
+   */
   const focusSelection = () => {
-    const id = selectedBoneId();
-    const b = id && ensureSkeleton().boneById_(id);
-    if (!b) {
+    const s = ensureSkeleton();
+    pose(s, 0);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const add = (x: number, y: number) => {
+      xs.push(x);
+      ys.push(y);
+    };
+    const addSlot = (slot: Slot) => {
+      if (slotOpacity(slot.data.id) <= 0) return;
+      const poly = partShape(s, slot);
+      if (poly) for (let i = 0; i + 1 < poly.length; i += 2) add(poly[i], poly[i + 1]);
+    };
+    const boneIds = new Set(selectedBoneIds());
+    for (const id of boneIds) {
+      const b = s.boneById_(id);
+      if (!b) continue;
+      add(b.world.x, b.world.y);
+      add(b.world.x + b.world.a * b.data.length, b.world.y + b.world.c * b.data.length);
+    }
+    for (const slot of s.slots) if (boneIds.has(slot.data.bone)) addSlot(slot);
+    for (const id of selectedSlotIds()) {
+      const slot = s.slotById_(id);
+      if (slot) addSlot(slot);
+    }
+    if (!xs.length) {
       fit();
       return;
     }
-    pose(sk!, 0);
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...xs);
+    const y0 = Math.min(...ys);
+    const y1 = Math.max(...ys);
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    // Turned view: fit the box as it lies on screen.
+    const t = (viewRotation() * Math.PI) / 180;
+    const bw = Math.abs(Math.cos(t)) * (x1 - x0) + Math.abs(Math.sin(t)) * (y1 - y0);
+    const bh = Math.abs(Math.sin(t)) * (x1 - x0) + Math.abs(Math.cos(t)) * (y1 - y0);
+    const zoom = bw < 1 && bh < 1 ? Math.max(view.zoom, 1) : Math.max(0.05, Math.min(4, (w * 0.8) / Math.max(bw, 1), (h * 0.8) / Math.max(bh, 1)));
     const d = store.doc;
-    const zoom = Math.max(view.zoom, 1);
     view.zoom = zoom;
-    view.x = wrap.clientWidth / 2 - (b.world.x + d.originX) * zoom;
-    view.y = wrap.clientHeight / 2 - (d.originY - b.world.y) * zoom;
+    view.x = w / 2 - ((x0 + x1) / 2 + d.originX) * zoom;
+    view.y = h / 2 - (d.originY - (y0 + y1) / 2) * zoom;
   };
 
   // Space held = pan with the mouse (a gesture, not a registry shortcut; Space alone still plays the timeline).
@@ -2451,6 +2613,10 @@ export function Viewport() {
       shortcuts.bind("view.zoomIn", () => zoomBy(1.25)),
       shortcuts.bind("view.zoomOut", () => zoomBy(1 / 1.25)),
       shortcuts.bind("view.zoom100", () => zoomBy(1 / view.zoom)),
+      shortcuts.bind("view.rotateLeft", () => rotateView(-ROTATE_STEP)),
+      shortcuts.bind("view.rotateRight", () => rotateView(ROTATE_STEP)),
+      shortcuts.bind("view.flip", () => setViewFlipped((f) => !f)),
+      shortcuts.bind("view.resetOrientation", resetViewOrientation),
     ];
     onCleanup(() => off.forEach((f) => f()));
   });
@@ -2584,13 +2750,32 @@ export function Viewport() {
           </div>
         </Show>
         <span class="bar-sep" />
-        <button classList={{ active: onionSkin() }} disabled={mode() !== "animate"} title={tip("Onion skin: show ghost poses before (red) and after (green) the current frame (Animate mode)", "view.onion")} onClick={() => setOnionSkin(!onionSkin())}>
+        <button classList={{ active: onionSkin() }} disabled={mode() !== "animate"} title={tip("Onion skin: show ghost poses before (red) and after (green) the current frame, or a pose of another animation (blue) (Animate mode)", "view.onion")} onClick={() => setOnionSkin(!onionSkin())}>
           Onion
         </button>
         <button classList={{ active: motionPaths() }} disabled={mode() !== "animate"} title={tip("Motion paths: draw the path the selected bones take over the animation; bigger dots are keys (Animate mode)", "view.motionPaths")} onClick={() => setMotionPaths(!motionPaths())}>
           Paths
         </button>
         <Show when={onionSkin() && mode() === "animate"}>
+          <label class="check" title="Ghost this animation's frames before and after the playhead, or a pose of another animation (blue), to line up a transition">
+            from
+            <select class="tiny" value={onionFrom() && onionFrom() !== currentAnimation()?.id ? onionFrom()! : ""} onChange={(e) => setOnionFrom(e.currentTarget.value || null)}>
+              <option value="">this</option>
+              <For each={store.doc.animations.filter((a) => a.id !== currentAnimation()?.id)}>{(a) => <option value={a.id}>{a.name}</option>}</For>
+            </select>
+          </label>
+        </Show>
+        <Show when={onionSkin() && mode() === "animate" && onionFrom() && onionFrom() !== currentAnimation()?.id}>
+          <label class="check" title="Which pose of the other animation to ghost">
+            at
+            <select class="tiny" value={onionAt()} onChange={(e) => setOnionAt(e.currentTarget.value as "same" | "start" | "end")}>
+              <option value="end">its end</option>
+              <option value="start">its start</option>
+              <option value="same">same time</option>
+            </select>
+          </label>
+        </Show>
+        <Show when={onionSkin() && mode() === "animate" && !(onionFrom() && onionFrom() !== currentAnimation()?.id)}>
           <label class="check" title="Ghosts on each side">
             ±
             <input class="tiny" type="number" min="1" max="6" value={onionCount()} onChange={(e) => setOnionCount(clampInt(e.currentTarget.value, 1, 6))} />
@@ -2786,6 +2971,7 @@ function WeightTools() {
           Swap…
         </button>
       </div>
+      <AutoReachField />
     </>
   );
 }
@@ -2881,6 +3067,12 @@ function MeshPanel() {
                   <input type="range" min="10" max="300" value={softRadius()} onInput={(e) => setSoftRadius(Number(e.currentTarget.value))} />
                   <span class="num">{softRadius()}px</span>
                 </label>
+                <label class="field" title="How far the pulled vertices follow the dragged ones">
+                  <span>Strength</span>
+                  <input type="range" min="0.05" max="1" step="0.05" value={softStrength()} onInput={(e) => setSoftStrength(Number(e.currentTarget.value))} />
+                  <span class="num">{Math.round(softStrength() * 100)}%</span>
+                </label>
+                <ShapeField value={softShape()} onChange={setSoftShape} title="How the pull fades from the selection to the edge of the soft area" />
               </Show>
               <Show when={mode() !== "animate"}>
                 <div class="btn-row">
@@ -2891,6 +3083,30 @@ function MeshPanel() {
                     Delete {meshSel().length || ""}
                   </button>
                 </div>
+                <Show when={meshSel().length > 1}>
+                  <div class="btn-row" title="Rotate or scale the selected vertices about their centre">
+                    <span class="muted small">Selected</span>
+                    <button title="Rotate 15° counter-clockwise" onClick={() => transformSelected(15, 1)}>↺ 15°</button>
+                    <button title="Rotate 15° clockwise" onClick={() => transformSelected(-15, 1)}>↻ 15°</button>
+                    <button title="Scale up 10%" onClick={() => transformSelected(0, 1.1)}>+10%</button>
+                    <button title="Scale down 10%" onClick={() => transformSelected(0, 1 / 1.1)}>−10%</button>
+                  </div>
+                  <div class="btn-row">
+                    <NumberField label="Rotate°" value={0} onCommit={(v) => v && transformSelected(v, 1)} />
+                    <NumberField label="Scale %" value={100} onCommit={(v) => v > 0 && v !== 100 && transformSelected(0, v / 100)} />
+                  </div>
+                </Show>
+                <div class="btn-row" title="Mirror across the middle of the image: Ctrl/⌘-click adds each vertex twice, and the buttons add mirrored copies of the selected vertices">
+                  <span class="muted small">Mirror</span>
+                  <select value={meshMirrorAdd()} onChange={(e) => setMeshMirrorAdd(e.currentTarget.value as "" | "x" | "y")}>
+                    <option value="">New vertices: off</option>
+                    <option value="x">New vertices: left ↔ right</option>
+                    <option value="y">New vertices: top ↔ bottom</option>
+                  </select>
+                  <button disabled={!meshSel().length} title="Add a copy of each selected vertex mirrored left ↔ right" onClick={() => mirrorSelectedVertices("x")}>Copy ↔</button>
+                  <button disabled={!meshSel().length} title="Add a copy of each selected vertex mirrored top ↔ bottom" onClick={() => mirrorSelectedVertices("y")}>Copy ↕</button>
+                </div>
+                <MeshShapeRow t={t()} />
               </Show>
             </Show>
             <Show when={tool() === "weights"}>
@@ -2925,6 +3141,7 @@ function MeshPanel() {
                 <input type="range" min="0.05" max="1" step="0.05" value={brushStrength()} onInput={(e) => setBrushStrength(Number(e.currentTarget.value))} />
                 <span class="num">{Math.round(brushStrength() * 100)}%</span>
               </label>
+              <ShapeField value={brushShape()} onChange={setBrushShape} title="How the brush fades from its centre to its edge" />
               <div class="weight-legend">
                 <span>0</span>
                 <div class="ramp" />
@@ -2972,4 +3189,53 @@ function pointIn(x: number, y: number, poly: ArrayLike<number>) {
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
+}
+
+/** Replace the mesh with a grid, ellipse or strip over its image. */
+/** A falloff shape picker with a small preview of the curve. */
+function ShapeField(p: { value: BrushShape; onChange: (v: BrushShape) => void; title: string }) {
+  const path = () => {
+    const pts: string[] = [];
+    for (let i = 0; i <= 20; i++) pts.push(`${i === 0 ? "M" : "L"}${(i / 20) * 40},${14 - falloff(p.value, i / 20) * 12}`);
+    return pts.join(" ");
+  };
+  return (
+    <label class="field" title={p.title}>
+      <span>Shape</span>
+      <select value={p.value} onChange={(e) => p.onChange(e.currentTarget.value as BrushShape)}>
+        <For each={BRUSH_SHAPES}>{(o) => <option value={o.value} selected={o.value === p.value}>{o.label}</option>}</For>
+      </select>
+      <svg width="40" height="16" class="shape-preview" aria-hidden="true">
+        <path d={path()} fill="none" stroke="currentColor" stroke-width="1.5" />
+      </svg>
+    </label>
+  );
+}
+
+function MeshShapeRow(p: { t: MeshTarget }) {
+  const [shape, setShape] = createSignal<MeshShape>("grid");
+  const [a, setA] = createSignal(4);
+  const [b, setB] = createSignal(4);
+  const labels = () => (shape() === "ellipse" ? ["Edge", "Rings"] : shape() === "strip" ? ["Segments", ""] : ["Columns", "Rows"]);
+  const pick = (v: MeshShape) => {
+    setShape(v);
+    if (v === "ellipse") (setA(16), setB(2));
+    else if (v === "strip") (setA(8), setB(0));
+    else (setA(4), setB(4));
+  };
+  return (
+    <div class="btn-row" title="Replace this mesh with a shape laid over its image. Weights carry over from the nearest old vertices">
+      <span class="muted small">Shape</span>
+      <select value={shape()} onChange={(e) => pick(e.currentTarget.value as MeshShape)}>
+        <option value="grid">Rectangle grid</option>
+        <option value="ellipse">Ellipse</option>
+        <option value="strip">Strip (tails, ropes)</option>
+      </select>
+      <NumberField label={labels()[0]} value={a()} onCommit={(v) => setA(Math.max(shape() === "ellipse" ? 3 : 1, Math.round(v)))} />
+      <Show when={labels()[1]}>
+        <NumberField label={labels()[1]} value={b()} onCommit={(v) => setB(Math.max(1, Math.round(v)))} />
+      </Show>
+      <button onClick={() => remeshShape(p.t, shape(), a(), b())}>Remesh</button>
+    </div>
+  );
 }

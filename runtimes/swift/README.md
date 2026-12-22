@@ -79,7 +79,7 @@ try inst.pointer(.down, x: 10, y: 20)                   // skeleton space (y up)
 inst.advance(1.0 / 60)
 inst.withDrawList { list in                             // zero copy; views valid inside the closure
     for item in list.items {
-        // item.vertices / uvs / indices (UnsafeBufferPointer), item.color, item.dark, item.colors (particles),
+        // item.vertices / uvs / indices (UnsafeBufferPointer), item.color, item.dark, item.colors (particles, vertex-coloured meshes),
         // item.textureID, item.blend, item.clip (→ list.clip(i)), item.text, item.stroke
     }
 }
@@ -106,7 +106,8 @@ the running state machine's listeners, using the inverse of the view's framing. 
 
 - one premultiplied-alpha pipeline per blend mode (normal, additive, multiply, screen);
 - two-colour tint in the fragment shader: `rgb = (dark·a + (light − dark)·tex.rgb)·light.a` (dark = 0 is a plain multiply);
-- clipping masks in the stencil buffer (a fresh stencil value per mask);
+- clipping masks in the stencil buffer (a fresh stencil value per mask; inverse masks test "not equal", so their items
+  draw only outside the polygon);
 - textures decoded with ImageIO from `data:` URLs or paths relative to the document (`OpenBoneDocument.baseURL`);
   straight-alpha images are premultiplied on upload, premultiplied atlas pages are kept as they are;
   `setTexture(_:forID:)` lets you supply your own;
@@ -162,10 +163,10 @@ two files in `Sources/OpenBoneSample` to the target (bundle the documents and th
 
 | Type | What it is |
 | --- | --- |
-| `OpenBoneDocument` | Loaded, immutable document (`init(contentsOf:)`, `init(data:baseURL:)`); `artboard`, `animations` (name, duration), `skins`, `stateMachines` (inputs with type and default), `textures` (atlas pages, images, premultiplied flag), `textureData(for:)`, `audioAssets`, `audioBuses`, `audioMaster`, `audioData(for:)`, `fonts` (`FontAsset`), `font(family:weight:)`, `fontData(for:)`, `artboardToSkeleton` |
-| `OpenBoneInstance` | A skeleton of a document: `setSkin`, `setTransform`, `play` / `queue` / `clearTracks`, `useStateMachine`, `setInput`, `fire`, `input(_:)`, `pointer`, `activeStates`, `setText(slot:_:)`, `advance`, `bones` / `bone(named:)`, `slots` / `slot(named:)`, `bounds`, `withDrawList`, `drawList()`; callbacks `onEvent`, `onAudio`, `onStateChange`, `onLog` |
-| `OpenBoneSkeletonBounds`, `OpenBoneBoundingBox` | Bounding-box queries: `instance.boundingBoxes()` (see below) |
-| `OpenBoneDrawItemView` / `OpenBoneDrawItem` | Draw item (zero-copy view or copy): slot, attachment, kind, blend, texture, vertices, uvs, indices, colour, dark, per-vertex colours, clip, text, stroke |
+| `OpenBoneDocument` | Loaded, immutable document (`init(contentsOf:)`, `init(data:baseURL:)`); `artboard`, `animations` (name, duration), `skins`, `stateMachines` (inputs with type and default), `textures` (atlas pages, images, premultiplied flag, the page's `skin` for atlas per skin), `atlasPages(forSkins:)` (the pages those skins need), `textureData(for:)`, `audioAssets`, `audioBuses`, `audioMaster`, `audioData(for:)`, `fonts` (`FontAsset`), `font(family:weight:)`, `fontData(for:)`, `artboardToSkeleton` |
+| `OpenBoneInstance` | A skeleton of a document: `setSkin` (a skin or a skin set, whose skins show together; `document.skinSets` lists the sets), `setTransform`, `play` (optional fade length `mix:`) / `queue` / `clearTracks`, additive tracks (`setTrackAdditive(_:_:)` right after `play`: the track adds its bones' change from the setup pose on top of the tracks below; `setTrackAlpha(_:_:)` weights it; spec §6), `useStateMachine`, `setInput`, `fire`, `input(_:)`, `pointer`, `activeStates`, `setText(slot:_:)`, `advance`, `bones` / `bone(named:)`, `slots` / `slot(named:)`, `bounds`, `withDrawList`, `drawList()`, playback state (`saveState()` → JSON, `restoreState(_:)`, `clone()`; spec §13, the same JSON in every runtime), nested skeletons (`setNestedAnimation(_:_:restart:)`, `nestedTime(_:)`, `setNestedTime(_:_:)`); callbacks `onEvent`, `onAudio`, `onStateChange`, `onLog` |
+| `OpenBoneSkeletonBounds`, `OpenBoneBoundingBox` | Bounding-box queries: `instance.boundingBoxes()` (see below); a bounding circle's box has `circle` (`OpenBoneCircle`: world centre and radius) and no vertices |
+| `OpenBoneDrawItemView` / `OpenBoneDrawItem` | Draw item (zero-copy view or copy): slot, attachment, kind, blend, texture, vertices, uvs, indices, colour, dark, per-vertex colours, clip, clipInverse, text, stroke |
 | `OpenBoneEvent`, `OpenBoneAudioCommand`, `OpenBoneValue`, `OpenBoneBone`, `OpenBoneSlot` | Value types |
 | `OpenBoneViewport`, `OpenBoneRenderMesh` | Framing (skeleton ↔ view, NDC) and the batched GPU-ready mesh |
 | `OpenBoneMetalRenderer`, `OpenBoneView`, `OpenBonePlayer` | Metal renderer, UIKit / AppKit view, SwiftUI view (Apple platforms) |
@@ -176,8 +177,7 @@ two files in `Sources/OpenBoneSample` to the target (bundle the documents and th
 
 ### Bounding boxes
 
-`instance.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (like Spine's
-SkeletonBounds; docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world
+`instance.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (see docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world
 `vertices` as `[Float]`, own `bounds`) for every slot in draw order whose bone is active and whose current attachment is
 a bounding box, and `aabb` (nil with no box). Queries in skeleton space: `aabbContainsPoint(x:y:)`, `aabbIntersects(_:)`,
 `containsPoint(x:y:)` / `containsPointAll(x:y:)`, `intersectsSegment(x1:y1:x2:y2:)` / `intersectsSegmentAll`, and
@@ -190,7 +190,7 @@ if let hit = inst.boundingBoxes().containsPoint(x: p.x, y: p.y) { print("hit \(h
 ```
 
 Path constraints with `constantSpeed: false` in the document place bones at the raw bezier parameter inside each
-segment instead of by arc length (Spine's "constant speed" off); unset or true keeps arc-length placement.
+segment instead of by arc length; unset or true keeps arc-length placement.
 
 Memory: documents and instances own their C handles and free them in `deinit`. An instance keeps its document alive,
 so a document is always freed after its instances. Callbacks are closures stored on the instance (beware of

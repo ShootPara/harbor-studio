@@ -92,6 +92,22 @@ namespace OpenBone.MonoGame.Tests
         }
 
         [Fact]
+        public void MeshVertexColoursArePerVertexAndKeepTheDarkTint()
+        {
+            // A textured mesh with vertex colours (tint already folded in) and a two-colour (dark) tint.
+            var it = Quad(ImgA, dark: new double[] { 0.2, 0.4, 0.6 });
+            it.Colors = new[] { 1f, 0, 0, 1, 0, 1, 0, 0.5f, 0, 0, 1, 1, 1, 1, 1, 0 };
+            var m = new DrawListMesher();
+            m.Build(new List<DrawItem> { it });
+            Assert.Equal(new Color(255, 0, 0, 255), m.Vertices[0].Color);
+            Assert.Equal(new Color(0, 128, 0, 128), m.Vertices[1].Color);
+            Assert.Equal(new Color(0, 0, 255, 255), m.Vertices[2].Color);
+            Assert.Equal(DrawListMesher.Dark(it.Dark, 0.5), m.Vertices[1].Dark);
+            Assert.Equal(DrawListMesher.Dark(it.Dark, 1), m.Vertices[0].Dark);
+            Assert.True(m.Batch(0).HasDark);
+        }
+
+        [Fact]
         public void ClippedItemsAreWrappedInStencilWriteAndClear()
         {
             var clip = Clip();
@@ -104,6 +120,17 @@ namespace OpenBone.MonoGame.Tests
             Assert.Equal(3, write.VertexCount);
             Assert.Equal(new Vector3(20, 20, 0), m.Vertices[write.VertexStart + 2].Position);
             Assert.Equal(8, m.Batch(2).VertexCount); // both clipped quads in one batch
+        }
+
+        [Fact]
+        public void InverseMaskItemsTestForTheUnwrittenStencil()
+        {
+            var clip = Clip();
+            clip.Inverse = true;
+            var m = new DrawListMesher();
+            m.Build(new List<DrawItem> { Quad(ImgA, clip: clip), Quad(ImgA) });
+            var modes = Enumerable.Range(0, m.BatchCount).Select(i => m.Batch(i).Stencil).ToArray();
+            Assert.Equal(new[] { StencilMode.Write, StencilMode.TestInverse, StencilMode.Clear, StencilMode.None }, modes);
         }
 
         [Fact]

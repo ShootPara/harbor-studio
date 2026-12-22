@@ -1,6 +1,7 @@
 // OpenBoneInstance: a playing skeleton (ob_instance).
 // SPDX-License-Identifier: MIT
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
 
@@ -57,10 +58,17 @@ class _Native {
 ///
 /// Call [dispose] when done; an instance that is garbage collected without it is released by a finalizer.
 class OpenBoneInstance {
-  OpenBoneInstance(this.document, {bool scripts = true}) {
-    final b = OpenBoneNative.bindings;
-    final ptr = b.ob_instance_create(document.handle, scripts ? OB_INSTANCE_SCRIPTS : 0);
+  OpenBoneInstance(OpenBoneDocument document, {bool scripts = true})
+      : this._wrap(document, _create(document, scripts));
+
+  static Pointer<ob_instance> _create(OpenBoneDocument document, bool scripts) {
+    final ptr = OpenBoneNative.bindings.ob_instance_create(document.handle, scripts ? OB_INSTANCE_SCRIPTS : 0);
     if (ptr == nullptr) throw OpenBoneNative.lastError('cannot create instance');
+    return ptr;
+  }
+
+  OpenBoneInstance._wrap(this.document, Pointer<ob_instance> ptr) {
+    final b = OpenBoneNative.bindings;
     final ch = _Channels();
     final onEvent = NativeCallable<ob_event_fnFunction>.isolateLocal((Pointer<Void> _, Pointer<ob_event> e) {
       if (!ch.events.hasListener) return;
@@ -169,11 +177,25 @@ class OpenBoneInstance {
 
   // ---------- Animations ----------
 
-  /// Plays an animation on a track (stops a running state machine). Cross-fades from what was playing.
-  void play(String animation, {bool loop = true, int track = 0}) {
+  /// Plays an animation on a track (stops a running state machine). Cross-fades from what was playing over [mix]
+  /// seconds (linear; null = the default 0.2 s, 0 = cut).
+  void play(String animation, {bool loop = true, int track = 0, double? mix}) {
     _stateMachine = null;
-    _withString(animation, (p) => _check(_b.ob_instance_play(handle, p, loop ? 1 : 0, track)));
+    _withString(
+      animation,
+      (p) => _check(mix == null
+          ? _b.ob_instance_play(handle, p, loop ? 1 : 0, track)
+          : _b.ob_instance_play_mix(handle, p, loop ? 1 : 0, track, mix < 0 ? 0 : mix)),
+    );
   }
+
+  /// Makes the animation now on [track] additive (or not): it adds its bones' change from the setup pose on top of
+  /// the tracks below instead of replacing their pose, e.g. breathing or a recoil over a walk; its other keys
+  /// (colours, attachments, constraint values) blend in by its alpha (runtime spec §6). Call it right after [play].
+  void setTrackAdditive(int track, bool additive) => _check(_b.ob_instance_set_track_additive(handle, track, additive ? 1 : 0));
+
+  /// Sets the weight (alpha, 0..1; default 1) of the animation now on [track].
+  void setTrackAlpha(int track, double alpha) => _check(_b.ob_instance_set_track_alpha(handle, track, alpha));
 
   /// Queues an animation after the current one on [track] completes (or after [delay] seconds when > 0).
   void queue(String animation, {bool loop = false, int track = 0, double delay = 0}) {
@@ -271,10 +293,56 @@ class OpenBoneInstance {
   void setText(String slot, String? text) =>
       _withString(slot, (s) => _withString(text, (t) => _check(_b.ob_instance_set_text(handle, s, t))));
 
+  // ---------- Nested skeletons ----------
+
+  /// Plays another of a nested skeleton's animations (docs/runtime-spec.md §7.6). [nested] is its name or id,
+  /// [animation] an id, the full name or the name without the `nested/` prefix, or null to hold its setup pose.
+  /// With [restart] its clock goes back to 0.
+  void setNestedAnimation(String nested, String? animation, {bool restart = true}) => _withString(
+      nested, (n) => _withString(animation, (a) => _check(_b.ob_instance_set_nested_animation(handle, n, a, restart ? 1 : 0))));
+
+  /// A nested skeleton's clock in seconds.
+  double nestedTime(String nested) => using((arena) {
+        final out = arena<Double>();
+        _withString(nested, (n) => _check(_b.ob_instance_get_nested_time(handle, n, out)));
+        return out.value;
+      });
+
+  /// Sets a nested skeleton's clock (seconds), e.g. 0 to play its animation from the start again.
+  void setNestedTime(String nested, double time) =>
+      _withString(nested, (n) => _check(_b.ob_instance_set_nested_time(handle, n, time)));
+
   // ---------- Time ----------
 
   /// Steps time by [dt] seconds and poses the skeleton; `advance(0)` poses without moving time.
   void advance(double dt) => _b.ob_instance_advance(handle, dt);
+
+  // ---------- Playback state ----------
+
+  /// A snapshot of the playback (docs/runtime-spec.md §13): the animation tracks or the state machine, physics,
+  /// particles, skin and placement, as JSON. The same format in every OpenBone runtime: keep it in a save game or send
+  /// it over the network, then [restoreState] it here or into an instance of the same document anywhere.
+  String saveState() {
+    final p = _b.ob_instance_save_state(handle);
+    if (p == nullptr) throw OpenBoneNative.lastError('cannot save the playback state');
+    return p.cast<Utf8>().toDartString();
+  }
+
+  /// Puts back a snapshot from [saveState] and poses the skeleton from it (no advance). A state machine snapshot
+  /// starts that machine (its scripts start again); an animation snapshot stops any state machine. No sounds start.
+  /// Throws for something that isn't a playback state or needs a newer runtime.
+  void restoreState(String json) {
+    _withString(json, (p) => _check(_b.ob_instance_restore_state(handle, p)));
+    final machine = (jsonDecode(json) as Map<String, dynamic>)['stateMachine'];
+    _stateMachine = machine is Map ? machine['id'] as String? : null;
+  }
+
+  /// A second instance of the same document at exactly the same point of its playback. Listeners are not copied.
+  OpenBoneInstance clone() {
+    final ptr = _b.ob_instance_clone(handle);
+    if (ptr == nullptr) throw OpenBoneNative.lastError('cannot clone the instance');
+    return OpenBoneInstance._wrap(document, ptr).._stateMachine = _stateMachine;
+  }
 
   // ---------- Pose ----------
 
@@ -364,6 +432,7 @@ class OpenBoneInstance {
             dark: r.has_dark != 0 ? Float32List.fromList([for (var k = 0; k < 3; k++) r.dark[k]]) : null,
             colors: r.colors != nullptr ? _f32(r.colors, vc * 4) : null,
             clip: r.clip,
+            clipInverse: r.clip >= 0 && r.clip_inverse != 0,
             text: text,
             strokeColor: r.has_stroke != 0 ? Float32List.fromList([for (var k = 0; k < 4; k++) r.stroke_color[k]]) : null,
             strokeWidth: r.stroke_width,
@@ -379,6 +448,7 @@ class OpenBoneInstance {
                 clip.ref.index_count > 0
                     ? Uint16List.fromList(clip.ref.indices.asTypedList(clip.ref.index_count))
                     : Uint16List(0),
+                clip.ref.inverse != 0,
               ),
         ];
         return OpenBoneDrawList(items, clips);

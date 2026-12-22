@@ -7,7 +7,7 @@ namespace OpenBone
     /// High-level handle: one skeleton driven by an <see cref="AnimationState"/> (play/queue animations) or by a
     /// state machine (inputs and listeners). The usual entry point for games (runtime/instance.ts).
     /// </summary>
-    public sealed class OpenBoneInstance : IDisposable
+    public sealed partial class OpenBoneInstance : IDisposable
     {
         public readonly Document Doc;
         public readonly Skeleton Skeleton;

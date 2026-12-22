@@ -86,7 +86,19 @@ class OpenBoneRenderer {
         clip = item.clip;
         if (clip >= 0 && clip < list.clips.length) {
           canvas.save();
-          canvas.clipPath(Path()..addPolygon(_points(list.clips[clip].polygon), true));
+          final c = list.clips[clip];
+          final outline = Path()..addPolygon(_points(c.polygon), true);
+          if (c.inverse) {
+            // Inverse mask: keep only what lies outside the polygon (a rectangle covering the visible area and the
+            // polygon, with the polygon cut out by the even-odd rule).
+            final area = canvas.getLocalClipBounds().expandToInclude(outline.getBounds()).inflate(1);
+            canvas.clipPath(Path()
+              ..fillType = PathFillType.evenOdd
+              ..addRect(area)
+              ..addPath(outline, Offset.zero));
+          } else {
+            canvas.clipPath(outline);
+          }
         } else {
           clip = -1;
         }
@@ -150,10 +162,18 @@ class OpenBoneRenderer {
     canvas.drawVertices(vertices, BlendMode.modulate, paint);
 
     final dark = item.dark;
-    if (image != null && dark != null && per == null && (dark[0] > 0 || dark[1] > 0 || dark[2] > 0)) {
+    if (image != null && dark != null && (dark[0] > 0 || dark[1] > 0 || dark[2] > 0)) {
       // Two-colour tint: dark + (color - dark) * tex = color * tex + dark * (1 - tex). The first pass drew
-      // color * tex; add dark * (1 - tex.rgb), weighted by the item's alpha, on top.
-      final alpha = Int32List(n)..fillRange(0, n, _argb(1, 1, 1, c[3]));
+      // color * tex (per vertex for meshes with vertex colours); add dark * (1 - tex.rgb), weighted by the item's (or
+      // each vertex's) alpha, on top.
+      final alpha = Int32List(n);
+      if (per != null) {
+        for (var i = 0; i < n; i++) {
+          alpha[i] = _argb(1, 1, 1, per[i * 4 + 3]);
+        }
+      } else {
+        alpha.fillRange(0, n, _argb(1, 1, 1, c[3]));
+      }
       final darkPaint = Paint()
         ..shader = _shader(image, quality, sampling)
         ..filterQuality = quality

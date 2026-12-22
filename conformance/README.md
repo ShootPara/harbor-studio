@@ -22,6 +22,8 @@ Each `expected/<name>.json` has `document` (path from the repo root), `dt` (1/60
 | `setup` | Load the document, set skin `skin`, pose the setup pose (advance 0). One sample. |
 | `animation` | Load, set `skin`, play `animation` looping on track 0, then `advance(0)` and sample, then step `advance(dt)` `duration / dt` times, sampling after every `sampleEvery` steps. |
 | `stateMachine` | Load, start state machine `stateMachine`, `advance(0)` and sample, then step as above. Before the step that starts at time *t*, apply every action whose `t` is within dt/2 of *t*, in order: `{input, value}` sets an input, `{fire}` fires a trigger, `{pointer, x, y}` sends a pointer event in skeleton space (y up). |
+| `tracks` | Load (default skin), `advance(0)` and sample, then step as above. Before the step that starts at time *t*, apply every entry of `tracks` whose `t` is within dt/2 of *t*, in order: `setAnimation(track, animation, loop, mix)` with a linear mix curve, then set the new entry's `additive` and, when given, `alpha`. |
+| `restore` | A playback state the reference saved halfway (`state`, at `at` seconds) through the `animation` (on `skin`), `stateMachine` (with `actions`) or `tracks` (with `tracks`) case of the same name. Load, `restoreState(state)` (runtime spec §13) and sample at `at` without advancing, then step as above to `duration`, applying the actions or track changes after `at`. Samples fall on the same steps as the other cases. |
 
 A step must do what `OpenBoneInstance.advance(dt)` does (see `packages/runtime/src/instance.ts`): update the animation state or state machine, set the setup pose, apply animations, advance physics and particles, update world transforms.
 
@@ -45,7 +47,7 @@ A file with a top-level `queries` (`points` `[x, y]`, `segments` `[x1, y1, x2, y
 
 | `bounds` field | meaning |
 | --- | --- |
-| `boxes` | the active bounding boxes in draw order: `slot`, `attachment`, world `vertices` |
+| `boxes` | the active bounding boxes in draw order: `slot`, `attachment`, world `vertices`, and for a bounding circle `circle: [cx, cy, r]` (empty `vertices`) |
 | `aabb` | overall `[minX, minY, maxX, maxY]`, or null with no box |
 | `points` | per query point: indices into `boxes` of `containsPointAll(x, y)` (its first is `containsPoint`) |
 | `segments` | per query segment: indices of `intersectsSegmentAll` (its first is `intersectsSegment`) |
@@ -70,6 +72,7 @@ Numbers are rounded to 4 decimals and `-0` is written as `0`; round the same way
 | `paths` | path constraints on a curve with very uneven handles, with constant speed on and off: an open path (chain mode, keyed position running off both ends) and a closed one (tangent and chainScale, percent spacing, wrapping) |
 | `rigging` | skin bones and a skin IK + physics that exist only in the `hero` skin, inherit-mode keys, a custom constraint order (transform before IK), reference scale 50 |
 | `mixing` | a walk → idle cross-fade where walk alone keys a bone (translation and a wrapping rotation), a colour, a dark colour, an attachment and a transform-constraint mix: the blending values fade back to the setup pose, the attachment keeps the walk's key until the fade ends |
+| `foldersAndCircles` | a draw order folder keyed on its own timeline (with a partial key and a key before the first) under a skeleton-wide draw order key; bounding circles on a non-uniformly scaled, a scaled-and-keyed and a rotated bone next to a polygon box (queries record `circle: [cx, cy, r]`); a listener on a circle |
 | `example-*` | every project in `examples/`, all animations and state machines |
 | `atlas-polygons` | the knight packed with an octagon polygon per region (polygon packing) and premultiplied alpha |
 | `atlas-knight`, `atlas-walker` | the knight and walker packed into a texture atlas: uv remapping, trimmed regions, one shared page |
