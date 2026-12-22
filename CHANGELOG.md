@@ -2,7 +2,7 @@
 
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
 
-## Unreleased
+## 0.5.0 (2026-12-22)
 
 ### Format and runtimes
 - **Inverse clipping masks.** A clipping attachment with `inverse: true` hides the slots it clips where they overlap its

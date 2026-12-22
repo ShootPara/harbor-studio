@@ -1,3 +1,10 @@
+## 0.5.0
+
+- Plays everything new in OpenBone 0.5.0: inverse clipping masks, eased and interrupted cross-fades, vertex colours,
+  skin keys and skin sets, attachment fades, draw order folders, bounding circles, nested skeletons and additive tracks.
+- `OpenBoneInstance`: `saveState()` / `restoreState()` / `clone()`, `play(..., mix:)`, `setTrackAdditive` and
+  `setTrackAlpha`; `OpenBoneDocument.skinSets`. A file that needs a newer runtime names the features it needs.
+
 ## 0.4.21
 
 - Android Gradle Plugin 9.3.1; iOS 15 and macOS 12 minimums (matching Flutter); flutter_soloud 5.6.
