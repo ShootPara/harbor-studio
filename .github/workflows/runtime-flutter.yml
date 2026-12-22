@@ -51,6 +51,20 @@ jobs:
           # Save the Gradle cache from pull requests too (by default only main writes it), so new Kotlin/AGP versions
           # are downloaded from Maven Central once instead of on every run.
           cache-read-only: false
+      # Maven Central rate-limits GitHub's runners (HTTP 429), also for the Flutter SDK's own Gradle plugin build,
+      # whose repositories we can't edit. An init script puts Google's mirror of Maven Central first in every build.
+      - name: Maven Central mirror for Gradle
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.gradle <<'EOF'
+          def mirror = { handler -> handler.maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+          beforeSettings { settings ->
+            mirror(settings.pluginManagement.repositories)
+            mirror(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects { mirror(buildscript.repositories); mirror(repositories) }
+          EOF
       # Plain apt (not a cached install): a failed download fails the job instead of caching an empty set.
       - name: Linux packages
         run: |
