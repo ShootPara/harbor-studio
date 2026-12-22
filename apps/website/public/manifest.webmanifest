@@ -1,7 +1,7 @@
 {
   "name": "OpenBone",
   "short_name": "OpenBone",
-  "description": "Open-source 2D skeletal animation: rig it like Spine, make it interactive like Rive, play it in every engine.",
+  "description": "Open-source 2D skeletal animation: rig with bones and meshes, add state machines, play it in every engine.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#140a1e",

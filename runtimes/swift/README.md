@@ -177,8 +177,7 @@ two files in `Sources/OpenBoneSample` to the target (bundle the documents and th
 
 ### Bounding boxes
 
-`instance.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (like Spine's
-SkeletonBounds; docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world
+`instance.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (see docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world
 `vertices` as `[Float]`, own `bounds`) for every slot in draw order whose bone is active and whose current attachment is
 a bounding box, and `aabb` (nil with no box). Queries in skeleton space: `aabbContainsPoint(x:y:)`, `aabbIntersects(_:)`,
 `containsPoint(x:y:)` / `containsPointAll(x:y:)`, `intersectsSegment(x1:y1:x2:y2:)` / `intersectsSegmentAll`, and
@@ -191,7 +190,7 @@ if let hit = inst.boundingBoxes().containsPoint(x: p.x, y: p.y) { print("hit \(h
 ```
 
 Path constraints with `constantSpeed: false` in the document place bones at the raw bezier parameter inside each
-segment instead of by arc length (Spine's "constant speed" off); unset or true keeps arc-length placement.
+segment instead of by arc length; unset or true keeps arc-length placement.
 
 Memory: documents and instances own their C handles and free them in `deinit`. An instance keeps its document alive,
 so a document is always freed after its instances. Callbacks are closures stored on the instance (beware of

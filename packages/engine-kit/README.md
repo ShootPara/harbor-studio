@@ -5,8 +5,8 @@ Shared loading, playback and draw batching for the OpenBone game-engine runtimes
 [![npm](https://img.shields.io/npm/v/@openbone/engine-kit)](https://www.npmjs.com/package/@openbone/engine-kit)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package holds the engine-independent half of
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package holds the engine-independent half of
 [`@openbone/pixi`](https://www.npmjs.com/package/@openbone/pixi),
 [`@openbone/phaser`](https://www.npmjs.com/package/@openbone/phaser),
 [`@openbone/three`](https://www.npmjs.com/package/@openbone/three) and

@@ -105,7 +105,7 @@ Version check: the loader reads `version` 1 and 2 and refuses a file whose `requ
 `DocumentLoader.KNOWN_FEATURES` ("This OpenBone runtime is too old for this file: it uses X. Update the OpenBone
 runtime."), JSON and binary alike; `doc.requires` keeps the list.
 
-Bounding boxes (like Spine's `SkeletonBounds`, docs/runtime-spec.md §8.10): `inst.skeleton.boundingBoxes()` returns an
+Bounding boxes (see docs/runtime-spec.md §8.10): `inst.skeleton.boundingBoxes()` returns an
 `openbone.SkeletonBounds` snapshot of the current pose: `boxes` (`BoundingBoxPolygon`: `slot`, `attachment` name, world
 `vertices`, own `minX`..`maxY`, and `circle = [cx, cy, r]` with empty `vertices` for a bounding circle) for every active slot in draw order whose current attachment is a bounding box, and the
 overall `minX`, `minY`, `maxX`, `maxY` (all 0 with no box). Queries: `aabbContainsPoint(x, y)`,
@@ -118,7 +118,7 @@ listeners test circles exactly.
 
 Path constraints honour `constantSpeed` (default true: arc-length placement). With `constantSpeed: false` the segment
 is still found by arc length but the point inside it is at the raw bezier parameter, so bones bunch up where the handles
-are short (Spine's "constant speed" off).
+are short.
 
 Fonts: `doc.fonts` lists the fonts the document carries (`FontAsset`: `id`, `name`, `family`, `src` as a `data:` URL
 or a path relative to the document, `weight` 100..900, `style` `"normal"` / `"italic"`). For each family in a text's

@@ -2,8 +2,8 @@
 
 Play OpenBone animations and interactive state machines in MonoGame (DesktopGL) games.
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging and
-Rive-style interactive state machines. This package connects the
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging and
+interactive state machines. This package connects the
 [OpenBone.Runtime](https://www.nuget.org/packages/OpenBone.Runtime) C# runtime to [MonoGame](https://monogame.net)
 DesktopGL. It loads a `.obone` or `.obonb` file with its textures and sounds, sends mouse and touch input to
 state-machine listeners, plays audio commands with `SoundEffect`, and draws the result. State-machine scripts run in

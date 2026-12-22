@@ -5,8 +5,8 @@ The OpenBone command line: validate, inspect, render, simulate, export and edit 
 [![npm](https://img.shields.io/npm/v/@openbone/cli)](https://www.npmjs.com/package/@openbone/cli)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging, Rive-style
-interactive state machines and native runtimes for many engines. This package installs the `openbone` command. It runs
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging, interactive
+state machines and native runtimes for many engines. This package installs the `openbone` command. It runs
 the same code as the editor's Export dialog and the MCP server, so all three produce the same files. Use it in build
 scripts and CI, or to check an animation without opening the editor.
 

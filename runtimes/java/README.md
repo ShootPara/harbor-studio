@@ -126,7 +126,7 @@ doesn't know (`Requirements.KNOWN_FEATURES`), with an "is too old for this file 
 
 ### Bounding-box queries
 
-`skeleton.boundingBoxes()` returns a `SkeletonBounds` (like Spine's): a snapshot of the active bounding boxes, in draw
+`skeleton.boundingBoxes()` returns a `SkeletonBounds`: a snapshot of the active bounding boxes, in draw
 order, for the current pose (spec §8.10). Each `SkeletonBounds.Box` has its `slot`, `attachment` name, world
 `vertices` (skeleton space, y up, float32 values) and its own `minX`…`maxY`; the bounds have the overall
 `minX`, `minY`, `maxX`, `maxY` (all 0 with no box). A bounding circle is a box with empty `vertices` and
@@ -149,7 +149,7 @@ Bounding boxes may be weighted to several bones and deformed, posed exactly like
 
 Path constraints read `constantSpeed` (default true: points are placed by arc length, evenly spaced). With
 `constantSpeed: false` the segment is still found by arc length but the point inside it is at the raw bezier
-parameter, so bones bunch up where the handles are short (Spine's "constant speed" off).
+parameter, so bones bunch up where the handles are short.
 
 Audio: the runtime itself never plays sound. It emits `AudioCommand`s (`play` with sound, asset, bus, volume, rate,
 loop, fade-in; `stop` with a fade; `fade`; `mix` with a bus, null for the master, and `muted`, from a `setMute`

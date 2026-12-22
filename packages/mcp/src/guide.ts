@@ -56,7 +56,7 @@ Everything can be referenced by **name or id**. Every edit tool validates its in
    A prop with its own animation: add_nested_skeleton {document:"prop.obone", name, slot, animation, speed?, loop?, scale?}
    merges that project in (parts named "name/…") and plays its animation on its own clock while the slot has an
    attachment; update_nested_skeleton changes what it plays, delete_nested_skeleton removes it.
-7. Interactivity (Rive-style): create_state_machine → add_input (bool/number/trigger) → add_state {animation}
+7. Interactivity: create_state_machine → add_input (bool/number/trigger) → add_state {animation}
    (first state = entry) → add_transition {from, to, conditions:[{input, op, value}], duration, curve, exitTime} (curve eases the cross-fade: "easeInOut" etc.).
    Transition with no conditions waits for the source animation to finish (exitTime 1).
    from:"@any" fires from any state. blend1d states blend animations by a number input.

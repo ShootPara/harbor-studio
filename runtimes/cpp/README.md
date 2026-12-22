@@ -144,8 +144,7 @@ at its weight over what came before (additive tracks are left out). The Godot no
 
 ## Bounding boxes and path constant speed
 
-`Skeleton::boundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (like Spine's SkeletonBounds,
-docs/runtime-spec.md §8.10): `boxes` (every slot in draw order whose bone is active and whose current attachment is a
+`Skeleton::boundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (see docs/runtime-spec.md §8.10): `boxes` (every slot in draw order whose bone is active and whose current attachment is a
 bounding box: slot data, attachment, float32 world `vertices`, own min/max) and the overall `minX/minY/maxX/maxY`
 (all 0 with no box). Queries, in skeleton space: `aabbContainsPoint`, `aabbIntersects`, `containsPoint` /
 `containsPointAll`, `intersectsSegment` / `intersectsSegmentAll` (box indices, -1 / empty for none) and
@@ -169,7 +168,7 @@ instance. These are additive, so `OB_API_VERSION` stays 1.
 
 Path constraints read `constantSpeed` (default true: bones are placed by arc length inside each bezier segment). With
 `constantSpeed: false` only the segment is found by arc length and the point inside it is at the raw bezier parameter
-(Spine with "constant speed" off; spec §7.3). `PathConstraintData::constantSpeed` holds it.
+(spec §7.3). `PathConstraintData::constantSpeed` holds it.
 
 Transform constraints with a non-empty `map` (`TransformConstraintData::map`, `TransformMapping {from, to, scale,
 offset, min, max}`) use property mapping instead of the classic copy: each target channel (rotation, x, y, scaleX,

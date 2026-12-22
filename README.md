@@ -3,7 +3,7 @@
 <h1 align="center">OpenBone</h1>
 
 <p align="center">
-  <b>Open-source 2D skeletal animation. Rig it like Spine, make it interactive like Rive, play it in every engine, and let an AI agent animate it for you.</b>
+  <b>Open-source 2D skeletal animation. Rig characters with bones and weighted meshes, make them interactive with state machines, play them in every engine, and let an AI agent animate them for you.</b>
 </p>
 
 <p align="center">
@@ -52,8 +52,8 @@
 
 ![The OpenBone editor in Animate mode on Windswept: the girl mid-sentence with her mouth open, the Japanese subtitle, the skeleton tree, physics constraints in the Inspector, and the dopesheet with the voice line's waveform and the lip-sync mouth keys](docs/editor.webp)
 
-- **Rig like Spine**: bones, weighted meshes with free-form deformation, IK, transform, path and physics constraints, skins, clipping, two-colour tint, texture atlases.
-- **Make it interactive like Rive**: state machines with inputs, pointer listeners, live text, input bindings and sandboxed scripts.
+- **Rigging**: bones, weighted meshes with free-form deformation, IK, transform, path and physics constraints, skins, clipping, two-colour tint, texture atlases.
+- **Interactive**: state machines with inputs, pointer listeners, live text, input bindings and sandboxed scripts.
 - **Text that looks the same everywhere**: fonts travel inside the project, so every runtime draws your text in your typeface, Japanese included.
 - **Animate faster**: key a skeleton from a video of a person or a webcam clip (tracked on your computer), then tidy it with smoothing, foot locking and loop finding; markers, motion paths, onion skin and a graph editor.
 - **Sound built in**: sounds on the timeline, events and states, a mixer with buses and mute buttons, lip sync from a voice recording, and video exports with the sound mixed in.

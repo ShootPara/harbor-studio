@@ -5,8 +5,8 @@ Runs OpenBone state machine scripts in a QuickJS (WebAssembly) sandbox.
 [![npm](https://img.shields.io/npm/v/@openbone/scripting)](https://www.npmjs.com/package/@openbone/scripting)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. A document can carry small JavaScript scripts that react
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. A document can carry small JavaScript scripts that react
 to inputs, pointer events and animation events, for example to ease an input, scroll a background or count clicks.
 [`@openbone/runtime`](https://www.npmjs.com/package/@openbone/runtime) runs them through a pluggable `ScriptHost`, and
 skips them when no host is given. This package provides the host to use for content you did not write:

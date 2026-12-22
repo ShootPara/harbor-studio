@@ -270,7 +270,7 @@ Arrays (`sampleArray`) lerp element-wise to the longer length, missing elements 
 | `deform` offsets | `v = sampleArray`; existing offsets and `alpha < 1` ⇒ element-wise `lerp(cur[i] ‖ 0, v[i], alpha)`; none and `alpha < 1` ⇒ `v·alpha`; else replace (store a copy) |
 | `sequence` frame | if `alpha ≥ 0.5`: `slot.sequenceFrames[attachment] = sampleNumber` |
 | `skin` | if `alpha ≥ 0.5`: `applySkinKey(sampleStep)` (§2) |
-| `drawOrder` | if `alpha ≥ 0.5`: like Spine, unlisted slots keep their setup (document) index; the listed slots that exist fill the remaining indices in listed order, back to front |
+| `drawOrder` | if `alpha ≥ 0.5`: unlisted slots keep their setup (document) index; the listed slots that exist fill the remaining indices in listed order, back to front |
 | `drawOrder` with `slots` (a folder) | if `alpha ≥ 0.5`, **after every other timeline of the animation** (in timeline order among folders): `places` = the indices in the current `drawOrder` of the slots in `slots` (ascending; nothing if fewer than 2); `members` = those slots sorted by setup index; within `members` apply the rule above (unlisted keep their index in `members`, the key's slots that are members fill the rest in key order, duplicates skipped); write the result into `places`; before its first key a folder holds that key's order, as every step timeline does (`animation.ts:applyFolderOrder`) |
 
 `localTime(anim, total, loop)`: `d = animationDuration` (explicit `duration` if > 0, else the max time of every key,
@@ -492,8 +492,8 @@ Spline from the attachment's **world** vertices (§8.3, deform and weights inclu
 - **Constant speed off** (`constantSpeed === false`; unset or `true` is the arc-length rule above): same table,
   extension and wrapping, but after them `seg` = the first segment with `seg == segs−1` or `T[(seg+1)·32] > dist`
   (linear scan from 0), `start = T[seg·32]`, `span = T[(seg+1)·32] − start`, and
-  `point(seg, span > 0 ? min(1, (dist − start)/span) : 0)`: the raw bezier parameter inside the segment, as Spine
-  does with "constant speed" off. The total length and so `percent` positions and spacing are unchanged.
+  `point(seg, span > 0 ? min(1, (dist − start)/span) : 0)`: the raw bezier parameter inside the segment (no
+  constant-speed reparameterisation). The total length and so `percent` positions and spacing are unchanged.
 - `point` = cubic bezier position; tangent = derivative, or if its squared length < 1e-12 the difference across
   `t ± 1e-3` (clamped), or if that is < 1e-18 the chord anchor→anchor; `angle = atan2`.
 

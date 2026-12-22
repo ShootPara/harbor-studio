@@ -44,7 +44,7 @@
     "copyright": "\u00a9 UXCentury and the OpenBone contributors, MIT licence",
     "category": "GraphicsAndDesign",
     "shortDescription": "Open-source 2D skeletal animation editor",
-    "longDescription": "OpenBone is an open-source 2D skeletal animation editor: Spine-style rigging, Rive-style interactive state machines, sound, and an MCP server so AI agents can animate for you.",
+    "longDescription": "OpenBone is an open-source 2D skeletal animation editor: bone rigging, interactive state machines, sound, and an MCP server so AI agents can animate for you.",
     "homepage": "https://github.com/UXCentury/open-bone",
     "license": "MIT",
     "licenseFile": "../../../LICENSE",

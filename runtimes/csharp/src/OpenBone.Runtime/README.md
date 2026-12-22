@@ -2,8 +2,8 @@
 
 The OpenBone runtime for .NET: load `.obone` and `.obonb` files and play skeletons, animations and state machines.
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging and
-Rive-style interactive state machines. This package is a native C# port of the reference runtime. It covers skeletons,
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging and
+interactive state machines. This package is a native C# port of the reference runtime. It covers skeletons,
 skins, every attachment type (bounding circles included), animation mixing, draw order folders, nested skeletons, IK, transform, path and physics constraints, particles, sprite
 sequences, text, packed atlases, state machines, events and audio commands. It passes the cross-language OpenBone
 conformance suite.

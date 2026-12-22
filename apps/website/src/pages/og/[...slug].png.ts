@@ -18,7 +18,7 @@ export const getStaticPaths = (async () => {
       params: { slug: id },
       props: {
         title: id === "index" ? "Open-source 2D skeletal animation" : entry.data.title,
-        description: id === "index" ? "Rig it like Spine, make it interactive like Rive, play it in every engine, and let an AI agent animate it for you." : entry.data.description,
+        description: id === "index" ? "Rig with bones and meshes, make it interactive with state machines, play it in every engine, and let an AI agent animate it for you." : entry.data.description,
         section: id === "index" ? "Rig · Animate · Ship everywhere" : sectionOf(id),
         screenshot: shot ? path.join(SHOTS, `${shot}.webp`) : null,
       },

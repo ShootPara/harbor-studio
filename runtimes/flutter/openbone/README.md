@@ -1,7 +1,7 @@
 # OpenBone for Flutter and Dart
 
 `openbone` is a Flutter FFI plugin that plays OpenBone documents (`.obone` JSON and `.obonb` binary): skeletal
-animation, meshes, constraints, physics, particles, text, and Rive-style state machines with inputs, pointer listeners,
+animation, meshes, constraints, physics, particles, text, and interactive state machines with inputs, pointer listeners,
 events, audio commands and scripts. It is a thin `dart:ffi` wrapper over the native C++ runtime
 ([`runtimes/cpp`](https://github.com/UXCentury/open-bone/tree/main/runtimes/cpp), C API [`openbone.h`](https://github.com/UXCentury/open-bone/blob/main/runtimes/cpp/include/openbone.h)), so it poses and reacts exactly like the
 other runtimes: `flutter test` runs all 102 cases of the [conformance suite](https://github.com/UXCentury/open-bone/blob/main/conformance/README.md) through the
@@ -104,8 +104,7 @@ physics, particles, skin, placement; the same format in every OpenBone runtime),
 `inst.setNestedAnimation('flag', 'wave', restart: true)` (null holds the setup pose), `nestedTime` / `setNestedTime`.
 Version 2 documents load; one that requires a feature the runtime lacks throws `OpenBoneException` naming it.
 
-`inst.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (like Spine's SkeletonBounds;
-docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world `vertices` as a
+`inst.boundingBoxes()` returns an `OpenBoneSkeletonBounds` snapshot of the current pose (see docs/runtime-spec.md §8.10): `boxes` (`OpenBoneBoundingBox`: `index`, `slot`, `attachment`, world `vertices` as a
 `Float32List`, own min/max, and `circle` (centre and radius) for a bounding circle, which has no vertices) for every slot in draw order whose bone is active and whose current attachment is a bounding
 box, and `aabb` (null with no box). Queries in skeleton space: `aabbContainsPoint`, `aabbIntersects`, `containsPoint` /
 `containsPointAll`, `intersectsSegment` / `intersectsSegmentAll`, and `intersectsBounds(other)` → `(mine, theirs)?`
@@ -120,7 +119,7 @@ hits.dispose();
 ```
 
 Path constraints with `constantSpeed: false` in the document place bones at the raw bezier parameter inside each
-segment instead of by arc length (Spine's "constant speed" off); unset or true keeps arc-length placement.
+segment instead of by arc length; unset or true keeps arc-length placement.
 
 ### Memory and threads
 

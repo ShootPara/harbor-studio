@@ -5,8 +5,8 @@ An MCP server that lets AI agents build, rig, animate and wire up interactive Op
 [![npm](https://img.shields.io/npm/v/@openbone/mcp)](https://www.npmjs.com/package/@openbone/mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging, Rive-style
-interactive state machines and native runtimes for many engines. This package exposes the editor's own editing
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging, interactive
+state machines and native runtimes for many engines. This package exposes the editor's own editing
 operations as [Model Context Protocol](https://modelcontextprotocol.io) tools. An agent can create a project, add
 bones, art, constraints, animations, state machines and sound, then render frames, simulate input and export the
 result. Every edit op in `@openbone/core` becomes a tool automatically, so the agent can do what the editor can.

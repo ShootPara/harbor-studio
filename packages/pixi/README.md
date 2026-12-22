@@ -5,8 +5,8 @@ OpenBone runtime for PixiJS v8: an OpenBone document as a Pixi `Container`.
 [![npm](https://img.shields.io/npm/v/@openbone/pixi)](https://www.npmjs.com/package/@openbone/pixi)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package plays OpenBone documents inside a PixiJS v8
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package plays OpenBone documents inside a PixiJS v8
 scene, with state machines, pointer listeners, events, skins, scripts and sound. Playback comes from
 [`@openbone/engine-kit`](https://www.npmjs.com/package/@openbone/engine-kit) and
 [`@openbone/runtime`](https://www.npmjs.com/package/@openbone/runtime); drawing uses Pixi meshes built from the same

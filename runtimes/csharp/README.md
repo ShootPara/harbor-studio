@@ -96,8 +96,7 @@ the pages to load for those skins (shared pages plus the skins' own; `AtlasPage.
 
 ### Bounding-box queries
 
-`Skeleton.BoundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (like Spine's SkeletonBounds;
-docs/runtime-spec.md §8.10): `Boxes` (each a `BoundingBoxPolygon` with `Slot`, `Attachment` name, world `Vertices`
+`Skeleton.BoundingBoxes()` returns a `SkeletonBounds` snapshot of the current pose (see docs/runtime-spec.md §8.10): `Boxes` (each a `BoundingBoxPolygon` with `Slot`, `Attachment` name, world `Vertices`
 as float x,y pairs and its own `MinX`..`MaxY`) for every slot in draw order whose bone is active and whose current
 attachment is a bounding box, plus the overall `MinX`, `MinY`, `MaxX`, `MaxY` (all 0 with no box). A bounding circle
 (`circle: {x, y, radius}`) is a box with empty `Vertices` and `Circle = [cx, cy, r]` in the world (radius scaled by
@@ -135,7 +134,7 @@ the tracks and state machine layers apply, at their weights. The Unity component
 
 `PathConstraintData.ConstantSpeed` (file field `constantSpeed`, default true) keeps bones evenly spaced along each bezier
 segment by arc length. `false` finds the segment by arc length but places the point at the raw bezier parameter inside
-it (Spine with "constant speed" off), so bones bunch up where the handles are short; total length, `percent` positions
+it, so bones bunch up where the handles are short; total length, `percent` positions
 and spacing are unchanged. `Spline` takes it as an optional constructor argument.
 
 ## MonoGame

@@ -5,8 +5,8 @@ Image, video, archive and sprite-sheet encoders for OpenBone exports, in plain T
 [![npm](https://img.shields.io/npm/v/@openbone/export)](https://www.npmjs.com/package/@openbone/export)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/UXCentury/open-bone/blob/main/LICENSE)
 
-[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: Spine-style rigging,
-Rive-style state machines and an MCP server for AI agents. This package turns rendered frames into files: PNG, APNG,
+[OpenBone](https://github.com/UXCentury/open-bone) is open-source 2D skeletal animation: bone rigging,
+interactive state machines and an MCP server for AI agents. This package turns rendered frames into files: PNG, APNG,
 GIF, layered PSD, AVI and MOV (Motion-JPEG, optional PCM sound), ZIP, sprite sheets and ready-to-import engine packs
 for Unity, Godot, Flutter and generic engines. It does not render. Pose frames with
 [`@openbone/runtime`](https://www.npmjs.com/package/@openbone/runtime) and draw them with a renderer such as
