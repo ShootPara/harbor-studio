@@ -33,3 +33,43 @@ The previous installer was extracted into an isolated folder. The 1.1.3 runtime 
 Two concurrent cold launch calls made two windows sharing a single verified session owner. Each returned both shows. Existing MCP clients may retain their old tool list until reconnected. The installed CLI obtains a fresh stdio connection. The automated release driver compared the installed catalogue, checked plan replay, ZIP restoration and final and VEGAS exports. It did not open a new project inside VEGAS. The suite also tests interrupted rendering and commit replay, background work, conflicts, cancellations and rejected stale results.
 
 The shipped shows are bounded. A show variant saves settings for prepared characters and actions. New art, arbitrary choreography, an unlimited catalogue of dialogue or automatic casting for an unfamiliar character are outside this workflow. The included voice is a prepared line. Use the ordinary dialogue and recording tools for different speech. This release uses an embedded title typeface and a supported Latin glyph set. Keep the matching app with a ZIP that uses procedural artwork.
+
+## Installed candidate v4 · 1.2.0
+
+Code commit `dc4cf5fdfe7077a8670320abbe82a842331ef9b0`. Unsigned x64 setup SHA-256 `0ae6f99a331197857da1788ad33a56529b2ddff72a8877ed0f44cc8813c9a753`. All 86 staged runtime files matched the installation. The 41 original tools remain alongside studio_launch and studio_director. The local release folder is `dist/windows/1.2.0` in the studio checkout.
+
+The [operating guide](DIRECTOR-CHECKS.md) lists commands and environment variables. Version checking covered 41 files. Type checking and 830 tests in 113 files passed on the preceding editor build. The final change affected production staging and its test. On the installed candidate the 73 production tests passed twice, including the paused wader at four durations. The Director UI, parity, timeline, episode, Harbor routes and casting drivers passed. All three Harbor routes decoded to identical picture and audio. Casting used test providers. Repeated rollback and planning checks passed. The prior candidate supplied the concurrent launch and VEGAS export evidence on unchanged paths.
+
+### What the two batches delivered
+
+The private evidence is in `Checks/Director-Mode/v4` in the parent workspace. Open `Watch.html` there to compare the actual cuts in one window. Each button loads its movie, original request and corresponding archive. The sanitized `index.json` lists the artifact and runtime hashes, show files, model configuration, attempts, timings, per-film checks, contact frames, title ranges and playback measurements. The index and review reports are also beside the local examples.
+
+Fresh Astra High sessions received plain briefs, the installed guide and skill, and a shared script for transport, capture and logging. Each supplied its own JSON choices. A, C and E started closed. B, D and F started idle. A separate tester's editor script changed and saved the camera before the R sessions. No creative hints or manual repairs were supplied. The app ran locally using the installed bridge. The harness orchestrated the tests. This does not measure automatic skill discovery in every client.
+
+| Case | First batch | Second batch |
+| --- | --- | --- |
+| A | 16 s, four guests, two hosts, music and effects, BOM DIA! | 16 s, same cast count, independent title timing |
+| B | 13 s, smaller arrives first, larger sits first, effects only | 12 s, same order, BOA TARDE! |
+| C | 12 s, silent dry lookout and middle guest close-up | 14 s, silent ridge route and close-up |
+| D | 10 s, point, lighthouse, horn and AT LAST! | 10 s, same beats |
+| E | 20 s, two arrivals, one host, pause, TAKE YOUR TIME! | 14 s, solitary visitor, silent close-up, A MOMENT ALONE |
+| F | 10 s, nod, spoken line, lighthouse, LAND AHEAD! | 12 s, wait without gesture, tower and horn over music |
+| R | 19-frame hesitation, larger contact at frame 263 | 20-frame hesitation, larger contact at frame 264 |
+
+Batch one delivered four of six initial films on their first staged attempt. Batch two delivered five of six. D1, D2 and F1 each used one automatic adjustment to clear the lantern or railing with the title. Thus 9/12 initial films (75%) used the first staged cut and 3/12 (25%) used one repair. Both follow-ups used their first cut, bringing the technical total to 11/14 first cuts. All 14 reached verified export. There were no blocked exports, reported stale successes or manual rescues in v4. These counts measure staged deliveries. They exclude dry runs and ordinary validation before staging and do not imply viewer acceptance.
+
+The jobs took 41.60–128.99 seconds from creation to last update, median 84.93 seconds. This interval includes review waits and excludes initial interpretation and subsequent external checks. The movies total 72,857,916 bytes and archives 4,363,673 bytes. Each restored in a new empty store, accepted a name change and Undo, and re-rendered with identical decoded picture and PCM hashes. The comparator used the installed renderer without the original catalogue. Reproduction still requires the matching rendering code.
+
+The camera change survived both follow-ups. The test reopened each, verified the target and affected cues against the manually edited baseline, checked Undo and Redo, saved and reopened again. The two original deliveries remained intact. The independent ZIP comparison matched 1,795 unaffected actor poses per revision, music source PCM, start, gain and fades. Both revisions moved only the last guest's contact from frame 244, with its linked action and sounds. All 14,228 measured successive planted positions in the capybara cycles differed by at most 6.36 × 10⁻¹³ stage unit after excluding the camera. This is a horizontal stance measurement. It does not measure Tavi, surface penetration or draw order.
+
+### Review boundary
+
+Edge played all 4,584 frames at 1×, 1920 × 1080, 24 fps, with 4,584 frame callbacks and zero reported drops. Its audio graph recorded levels on the same clock through a private stream. The source mixes cover 9,168,000 stereo sample frames at 48 kHz with zero reported clipped samples. Reviewers examined decoded sheets, individual motion sequences and listened separately to full decoded mono review copies. They did not continuously watch the synchronized picture and sound in real time. Review flags on the test jobs document the sampled checks. They cannot certify that final viewing requirement.
+
+Visible weaknesses include a brief lead of the forefeet over the pool before spray in B1, a sharp point in D and a ripple crossing the foreground guest's back in E1 around 10.4 seconds. The E1 overlap is a drawing-order defect. Both guests remain distinct with separate seats. In R1 spray extends above the bank near 11.4 seconds. Maintain the contact and use current body depth to occlude the far ripple if revising this renderer. A new build would need a new qualifying pair.
+
+### Decision
+
+Independent Astra High reviewers gave one 8, eleven 9s and two 10s, with no zero in any dimension. Both original requests and both revisions scored 9. E1 scored 8 for the ripple overlap and the long quiet tail. The independent reports are `critic1.md` and `critic2.md` in the evidence folder. Reviewers saw no disqualifying defect in the portions examined. The supervisor checked E1 frame 249 and R1 frame 273 directly and retained the finish caveat.
+
+**Level 2 is installed for use with prepared shows. Formal qualification remains open.** Neither batch counts as a full pass under the stipulated viewing rule. Review the exact locked movies with uninterrupted picture and sound together, especially the entries, crossing and pauses, and record any disagreements against the same rubric. A change to the candidate or scoring rules requires fresh trials. Keep Level 3 deferred.
