@@ -7,7 +7,7 @@
 
 ## Direct a short from a brief
 
-On Windows with the local 1.2.0 build, choose **Make a short** or ask Codex to direct a film. Try “Have two capybaras walk to the dry lookout. Close in on the smaller one. Footsteps only.” Open the result and adjust the camera by hand. [Director workflow and client skill](production/DIRECTOR.md) · [Windows setup](docs/BUILD-WINDOWS.md) · [Verification](docs/STATUS.md)
+[Download the Windows x64 installer](https://github.com/ShootPara/harbor-studio/releases/download/v1.2.0/Harbor-Studio-1.2.0-x64-setup.exe) for Harbor Studio 1.2.0. After installation, choose **Make a short** or ask Codex to direct a film. Try “Have two capybaras walk to the dry lookout. Close in on the smaller one. Footsteps only.” Open the result and adjust the camera by hand. [Director workflow and client skill](production/DIRECTOR.md) · [Windows setup](docs/BUILD-WINDOWS.md) · [Verification](docs/STATUS.md)
 
 ## Make your first cut
 

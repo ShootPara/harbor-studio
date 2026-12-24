@@ -1,14 +1,14 @@
-# Harbor Studio 1.2.0 · Windows x64 · Installed and tested locally
+# Harbor Studio 1.2.0 · [Windows x64 installer](https://github.com/ShootPara/harbor-studio/releases/download/v1.2.0/Harbor-Studio-1.2.0-x64-setup.exe)
 
 24 December 2026 · [Make a short](DIRECTOR-CHECKS.md) · [Trial results and open review](DIRECTOR-VALIDATION.md) · [Install and recover](BUILD-WINDOWS.md)
 
 Use **Home → Make a short** for manual direction. In Codex, request Harbor Director and describe a scene with the prepared capybaras or Harbor Post cast. Keep the editor open while rendering. Background episodes, targeted revisions, manual editing and spoken dialogue are supported. A request for silence or no voices is local to that cut.
 
-The unsigned setup is at `dist/windows/1.2.0/Harbor Studio_1.2.0_x64-setup.exe`. Open `Director` beside it for the guide, skill, shows, example movies and editable ZIPs. Use **File → Import ZIP** to bring an example into a new project. Keep an independent 1.1.3 profile backup for rollback. Reconnect an old MCP session to discover the two additional tools.
+The setup is unsigned. The guide, skill and shows are installed under `%LOCALAPPDATA%\Harbor Studio\runtime`. Example movies and editable ZIPs from qualification are local development artifacts. Use **File → Import ZIP** to bring an example into a new project. Keep an independent 1.1.3 profile backup for rollback. Reconnect an old MCP session to discover the two additional tools.
 
 **Application qualification passed for the prepared shows.** The installed rebuild at `963b518` protects earlier title cards during end-card edits and preserves splash timing and size across repeated revisions. The editor suite passed 830 tests and the production suite passed 75. Installed UI, MCP, restoration, rollback and final MP4 and VEGAS export checks passed.
 
-The corrected compiler reproduced all 14 earlier projects exactly from their saved directions. Those films retain their original review scores and limitations. Continuous synchronized viewing of the films remains unverified. No GitHub release was created for this build. Level 3 remains deferred.
+The corrected compiler reproduced all 14 earlier projects exactly from their saved directions. Those films retain their original review scores and limitations. Continuous synchronized viewing of the films remains unverified. The [GitHub release](https://github.com/ShootPara/harbor-studio/releases/tag/v1.2.0) includes the installer and SHA-256 checksum. Level 3 remains deferred.
 
 ---
 
