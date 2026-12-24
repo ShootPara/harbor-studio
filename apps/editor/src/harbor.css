@@ -822,13 +822,17 @@ dialog summary{cursor:pointer;color:var(--acc);padding:6px 0}
 }
 
 /* The generic flex label must yield to operation-specific visibility. */
-dialog :is(#lineText,#tuning,#directory,#performed,#sourcePreview)[hidden] { display:none!important }
+#candidate small { overflow-wrap:anywhere }
+dialog :is(#studioVoice,#elevenVoice,#lineText,#tuning,#directory,#performed,#sourcePreview)[hidden] { display:none!important }
 #voiceResult:not(:empty) { padding:10px 12px; border-left:3px solid #efae58; background:#352c26; color:#ffe3bd; }
 #directory,#performed,#candidate:not(:empty) { display:grid; gap:8px; }
 article:has(#candidate:not(:empty)) > :not(#performed,#voiceResult,#candidate) { display:none; }
 article:has(#candidate:not(:empty)) #performed small { display:none; }
-#candidate:not(:empty) { margin-top:12px; border-top:1px solid var(--edge); padding-top:14px; }
+#performed:not([hidden]) ~ #candidate:not(:empty) { margin-top:12px; border-top:1px solid var(--edge); padding-top:14px; }
+#candidate .readback { white-space:pre-wrap; overflow-wrap:anywhere; font-size:16px; }
+#candidate .matched { color:var(--acc) }
 #voiceCopy { color:#93dbff; text-decoration:underline; padding:6px 0; }
-#takeFit { color:#ffda98; line-height:1.45; }
+#takeFit { color:var(--soft); line-height:1.45; }
+#takeFit.overrun { color:#ffda98 }
 #performed audio,#candidate audio { width:100%; max-width:100%; }
 #tuning summary { cursor:pointer; color:#74dfd3; }

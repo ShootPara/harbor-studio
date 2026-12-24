@@ -187,7 +187,7 @@ async function dispatch(a) {
       return {sessionId}
     case "status":
       return {sessionId,projectId:null,revision:0,savedRevision:0,...(active?store.state(store.meta(active)):{}),
-        selection,openSerial,mcpSeen,jobs:jobs.map(({hash,...j})=>j),outputDir,...scratch.status(),...store.setting("mount"),version:"1.1.2",protocolVersion:1,locking:locking.has(active)}
+        selection,openSerial,mcpSeen,jobs:jobs.map(({hash,...j})=>j),outputDir,...scratch.status(),...store.setting("mount"),version:"1.1.3",protocolVersion:1,locking:locking.has(active)}
     case "scratch":
       if(current||jobs.some(live)) failure("BUSY","Finish or cancel active render jobs before switching scratch folders.")
       return scratch.select(a.path)

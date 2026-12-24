@@ -184,8 +184,8 @@ async function models() {
 function realtimeSpeech({model,provider,voiceId,text}) {
   const key=openaiKey()
   ensure(key,'Set OPENAI_API_KEY in the Windows environment and restart the studio.')
-  ensure(identifier(model) && model.startsWith('gpt-realtime-') && identifier(voiceId),
-    'Choose a Realtime model and stock voice.')
+  ensure(model==='gpt-realtime-2.1' && identifier(voiceId),
+    'Choose GPT-Realtime-2.1 and a stock voice. No model substitution was made.')
   ensure(typeof text==='string' && text.trim(),'Enter the line to read.')
   // Node 24's WebSocket accepts headers, keeping the API key out of URLs and webviews.
   return new Promise((resolve,reject)=>{

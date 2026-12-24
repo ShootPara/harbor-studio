@@ -39,7 +39,7 @@ export function adoptTake(cue,src,meta,fps,options={}) {
     mouth:mergeMouth(cue,meta.mouth||[],duration),acting:(cue.acting||[]).filter(keepGesture),
     reviewTiming:!!(cue.src && (cue.duration!==duration || cue.overrides?.length)),
     takeId:id(),origin:options.origin||'import',placeholder:!!options.placeholder}
-  for(const field of ['model','provider','voiceId','voiceName','voiceSettings','transcript','final']) {
+  for(const field of ['model','provider','voiceId','voiceName','voiceSettings','transcript','final','approvedForFinal']) {
     if(options[field]==null)delete next[field]
     else next[field]=options[field]
   }
@@ -57,6 +57,8 @@ const ui = `
     <section class="voice-card stack">
       <div class="row"><label>Speaker<select id="speaker"></select></label>
       <label>Line in this shot<select id="lines"></select></label></div>
+      <button id="convertReading" hidden>Change my voice with ElevenLabs…</button>
+      <div id="reading" class="row" hidden><span id="readingState"></span><button id="approveReading" class="primary">Use in final</button></div>
       <label>Script<textarea id="script" rows="2" placeholder="Enter a line or improvise"></textarea></label>
       <label>Direction<input id="direction" placeholder="Delivery, emphasis or timing"></label>
       <div class="row">
@@ -335,8 +337,26 @@ export function record(options) {
     $('#at').value=Math.floor(e.offsetX*draft.duration/e.currentTarget.clientWidth)
     $('#at').oninput()
   }
+  listener('#convertReading',()=>{
+    if(edited||pending||restored)throw Error('Save your edits and reopen the line before changing its voice.')
+    if(options.revision?.()!==revision)throw Error('Reopen the current line first.')
+    options.convertReading(cue)
+  })
+  listener('#approveReading',async()=>{
+    if(edited||pending||restored)throw Error('Save your edits and reopen this line before approving the reading.')
+    if(options.revision?.()!==revision)throw Error('Reopen the current line before approval.')
+    stopPlayback()
+    lockUI(true)
+    try { await options.approveReading(cue) } finally {lockUI(false)}
+  })
   function refresh(){
     slot()
+    const reading=draft.origin==='synthetic'&&draft.provider==='openai'&&!!draft.src
+    $('#convertReading').hidden=!options.convertReading||!draft.actorId||!draft.shotId||!draft.src||draft.placeholder||
+      ['synthetic','conversion'].includes(draft.origin)
+    $('#reading').hidden=!reading
+    $('#readingState').textContent='OpenAI · '+(draft.voiceName||draft.voiceId||'Speech')+(draft.placeholder?' · Draft':' · Final')
+    $('#approveReading').hidden=!draft.placeholder||!options.approveReading
     $('#takes').replaceChildren()
     for (const [i,t] of draft.takes.entries()) $('#takes').add(new Option('Take '+(draft.takes.length-i)+' · '+format(t.duration,fps),i))
     if(!draft.takes.length)$('#takes').add(new Option('No earlier takes',''))

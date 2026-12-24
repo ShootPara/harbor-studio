@@ -283,7 +283,7 @@ async function home() {
         ),
       )
       .join('') || '<p>Save your first episode here. Edits are recovered automatically on this PC.</p>') +
-    '</div><footer>Harbor Studio 1.1.2 &nbsp; · &nbsp; Powered by OpenBone &nbsp; · &nbsp; Local session</footer></div>'
+    '</div><footer>Harbor Studio 1.1.3 &nbsp; · &nbsp; Powered by OpenBone &nbsp; · &nbsp; Local session</footer></div>'
   recent = list
   const s = newShot('Pier', 96)
   s.background = 'pier'
@@ -558,7 +558,7 @@ function timeline() {
     for (const [i, c] of p.audio.entries())
       if (c.bus === bus) {
         const at = c.start + (c.shotId ? offset(p.shots.find((s) => s.id === c.shotId)) : 0)
-        rail += bar(at, c.duration, (c.placeholder ? 'DRAFT · ' : '') + c.name, 'cue:' + i, bus).replace(
+        rail += bar(at, c.duration, (c.placeholder ? 'DRAFT · ' : c.approvedForFinal?'AI · ':'') + c.name, 'cue:' + i, bus).replace(
           '</button>',
           wave(c) + '</button>',
         )
@@ -908,6 +908,14 @@ function context(cue) {
     cue,
     frame,
     live: () => p,
+    approveReading,
+    convertReading(line){
+      if(!p.audio.includes(line)||shot().id!==line.shotId)fail('Reopen the current line first.')
+      const speaker=mutable(shot().actors.find(a=>a.id===line.actorId))
+      choose(shot(),line.start,speaker.id)
+      render()
+      provider(line)
+    },
     revision: () => rev,
     selectActor: (id) => {
       actorId = id
@@ -1430,28 +1438,46 @@ function editEvent(c) {
     await commit('Edit sound')
   }
 }
-function provider() {
+function canApprove(c) {
+  return c.bus==='dialogue' && c.origin==='synthetic' && c.provider==='openai' && c.placeholder===true && c.src && !c.locked
+}
+async function approveReading(c) {
+  if(!p.audio.includes(c)||!canApprove(c))fail('Reopen the current OpenAI draft before approval.')
+  const ok=await command('change',{command:'take',cueId:c.id,approveForFinal:true,label:'Use OpenAI reading in final'})
+  if(ok){close();toast('Ready for final export. Earlier takes are still available.')}
+  return ok
+}
+function provider(performed) {
   const a=mutable(actor()), original=p.id, revision=rev
-  const cues=p.audio.filter(c=>c.actorId===a.id && c.shotId===shotId && c.bus==='dialogue' && c.src && !c.locked && !c.placeholder)
+  const cues=p.audio.filter(c=>c.actorId===a.id && c.shotId===shotId && c.bus==='dialogue' && c.src && !c.locked && !c.placeholder && !['synthetic','conversion'].includes(c.origin))
   const saved=a.voiceProvider||'elevenlabs'
   const profiles=structuredClone(a.casting||{})
   profiles[saved]??={id:a.voiceId||'',name:a.voiceName||'',tts:a.ttsModel||(!a.convertModel?a.model:'')||'',convert:a.convertModel||''}
   profiles.elevenlabs??={}
+  const stock=['marin','cedar','alloy','ash','ballad','coral','echo','sage','shimmer','verse']
+  const oaModel='gpt-realtime-2.1'
   profiles.openai??={}
-  let service=saved,op='tts',catalog,loading=false
+  profiles.openai.tts=oaModel
+  profiles.openai.id||='marin'
+  if(!stock.includes(profiles.openai.id))stock.push(profiles.openai.id)
+  profiles.elevenlabs.convert||='eleven_multilingual_sts_v2'
+  let generation=a.generationProvider==='elevenlabs'?'elevenlabs':'openai'
+  let service=performed?'elevenlabs':generation,op=performed?'convert':'tts',catalog,loading=false
   const panel=modal('Voice casting · '+a.name,
-    row(select('Provider','speechProvider',saved,['elevenlabs','openai']),
-      select('Operation','operation','tts',['tts','convert']))+
+    row('<label>Task<select id="operation"><option value="tts">Generate speech</option><option value="convert">Change my voice</option></select></label>',
+      '<label>Provider<select id="speechProvider"><option value="openai">OpenAI</option><option value="elevenlabs">ElevenLabs</option></select></label>')+
+    '<div id="studioVoice">'+row(select('Voice','stockVoice',profiles.openai.id,stock),
+      '<label>Model<input readonly value="GPT-Realtime-2.1"></label>')+'</div>'+
     '<div id="performed">'+select('Unlocked recording','sourceCue','Choose a recording',['Choose a recording',...cues.map((c,i)=>(i+1)+' · F '+c.start+' · '+c.name)])+
     '<audio controls id="sourcePreview" hidden></audio><small id="sourceHint"></small></div>'+
     '<div id="directory">'+row(b('Fetch voices and models','fetchvoices'),'<small id="availability">Or enter the IDs below.</small>')+
     '<div id="options"></div></div>'+
-    row(field('Voice ID','voice',''),field('Display name','voiceLabel',''))+
-    field('Model ID','model','')+
+    '<div id="elevenVoice" class="stack">'+row(field('Voice ID','voice',''),field('Display name','voiceLabel',''))+
+    field('Model ID','model','')+'</div>'+
     '<details id="tuning"><summary>Voice settings</summary><small>Leave blank for the provider defaults.</small>'+
     row(field('Stability · 0–1','stability','','number','min="0" max="1" step=".05"'),
     field('Similarity · 0–1','similarity_boost','','number','min="0" max="1" step=".05"'))+'</details>'+
-    '<label id="lineText">Line for draft speech<textarea id="prompt"></textarea></label>'+
+    '<label id="lineText">Script<textarea id="prompt"></textarea></label>'+
     '<p id="scope"></p><div role="status" id="voiceResult"></div>'+
     row(b('Save casting','cast'),b('Send and generate','generate','primary'))+
     '<div id="candidate" class="stack"></div>')
@@ -1462,6 +1488,13 @@ function provider() {
   const btn=button('generate')
   const remember=()=>{
     const profile=profiles[service]
+    if(service==='openai'){
+      profile.id=val('stockVoice')
+      profile.name=profile.id
+      profile.tts=oaModel
+      profile.ttsSettings={}
+      return
+    }
     profile.id=val('voice').trim()
     profile.name=val('voiceLabel').trim()
     profile[op]=val('model').trim()
@@ -1485,25 +1518,32 @@ function provider() {
   }
   function refresh(){
     const oa=service==='openai',convert=op==='convert',profile=profiles[service]
-    get('operation').disabled=oa
+    get('speechProvider').value=service
+    get('speechProvider').disabled=convert
+    get('studioVoice').hidden=!oa
+    get('elevenVoice').hidden=oa
+    get('stockVoice').value=profiles.openai.id
     get('operation').value=op
     get('directory').hidden=get('tuning').hidden=oa
     get('performed').hidden=!convert
     get('lineText').hidden=convert
-    get('sourceHint').textContent=cues.length?'Only the selected take is sent.':'Record or import a performed line for this character first.'
-    get('voice').value=profile.id||''
-    get('voiceLabel').value=profile.name||''
-    get('model').value=profile[op]||''
+    get('sourceHint').textContent=cues.length?'Only the selected audio is sent. Compare pauses, emphasis and cadence before accepting.':'Record or import a human performance for this character first.'
+    get('voice').value=oa?'':profile.id||''
+    get('voiceLabel').value=oa?'':profile.name||''
+    get('model').value=oa?'':profile[op]||''
     get('model').placeholder=oa?'Realtime speech model':convert?'e.g. eleven_multilingual_sts_v2':'e.g. eleven_flash_v2_5'
     for(const k of keys)get(k).value=profile[op+'Settings']?.[k]??''
-    get('scope').textContent='This sends '+(convert?'the chosen recording':'the draft text')+' to '+(oa?'OpenAI':'ElevenLabs')+'. Charges may apply. Listen before accepting.'
+    get('scope').textContent=oa?'OpenAI reads your script. Listen, then keep a draft or use the reading in the final cut. API charges may apply.':
+      convert?'ElevenLabs changes the voice of your performance. The original stays in your project. Charges may apply.':
+      'ElevenLabs reads the script as a draft. Charges may apply.'
+    btn.textContent=convert?'Send and convert':'Send and generate'
     get('sourcePreview').pause()
     get('candidate').replaceChildren()
     status('')
     showList()
   }
-  get('speechProvider').onchange=()=>{remember();service=val('speechProvider');op='tts';refresh()}
-  get('operation').onchange=()=>{remember();op=val('operation');refresh()}
+  get('speechProvider').onchange=()=>{remember();generation=service=val('speechProvider');refresh()}
+  get('operation').onchange=()=>{remember();op=val('operation');service=op==='convert'?'elevenlabs':generation;refresh()}
   get('voice').oninput=()=>{get('voiceLabel').value=''}
   get('sourceCue').onchange=()=>{
     const cue=cues[get('sourceCue').selectedIndex-1],audio=get('sourcePreview')
@@ -1528,14 +1568,14 @@ function provider() {
     remember()
     const profile=profiles[service]
     if(!profile.id||!profile[op])fail('Choose a voice and model or enter both IDs.')
-    for(const name of keys)if(!get(name).checkValidity())fail('Use voice settings from 0 to 1.')
+    if(service==='elevenlabs')for(const name of keys)if(!get(name).checkValidity())fail('Use voice settings from 0 to 1.')
     return profile
   }
   button('cast').onclick=async()=>{
     try{
       const profile=chosen()
       if(revision!==rev||original!==p.id)fail('Reopen casting after the project change.')
-      Object.assign(mutable(a),{voiceId:profile.id,voiceName:profile.name||profile.id,voiceProvider:service,casting:profiles,
+      Object.assign(mutable(a),{voiceId:profile.id,voiceName:profile.name||profile.id,voiceProvider:service,generationProvider:generation,casting:profiles,
         model:profile[op],ttsModel:profile.tts||'',convertModel:profile.convert||''})
       close();await commit('Save casting')
     }catch(e){status(e.message)}
@@ -1595,41 +1635,53 @@ function provider() {
       if(!btn.isConnected||!dlg.open)return
       const voiceName=r.voiceName===voiceId&&label?label:r.voiceName
       const candidate=get('candidate')
-      const target=cue?'Replace “'+cue.name+'”':'Draft for '+a.name
+      const openAI=provider==='openai'
+      const match=r.transcript?.trim()===text
+      const transcript=match?'Transcript matches the script.':r.transcript?'Check the wording · '+r.transcript:'No transcript. Check the reading by ear.'
+      const target=cue?'Replace “'+cue.name+'”':(openAI?'Reading for ':'Draft for ')+a.name
       candidate.innerHTML='<strong>'+esc([target+' · F '+start,voiceName||voiceId,model,
         r.seconds?r.seconds.toFixed(2)+' s':'',r.characterCost!=null?r.characterCost+' credits':''].filter(Boolean).join(' · '))+
         '</strong><audio controls></audio><small id="takeFit"></small>'+
-        row('<a id="voiceCopy">Download full take</a>',b('Discard','discardgen'),b('Accept result','usegen','primary'))
+        (openAI?'<div class="readback">'+esc(text)+'</div><small class="'+(match?'matched':'warm')+'">'+esc(transcript)+'</small>':'')+
+        row('<a id="voiceCopy">Download full take</a>',b('Discard','discardgen'),openAI?b('Keep as draft','draftgen'):'',
+          b(openAI?'Use in final':'Accept result','usegen','primary'))
       const audio=candidate.querySelector('audio')
       audio.src=r.src
       get('voiceCopy').href=r.src
       get('voiceCopy').download='Harbor-take-'+uid()+(r.src.startsWith('data:audio/wav')?'.wav':'.mp3')
       btn.textContent='Review the take below'
-      const use=button('usegen'),discard=button('discardgen')
-      use.disabled=true
+      const use=button('usegen'),discard=button('discardgen'),draft=button('draftgen')
+      const block=on=>{use.disabled=on;if(draft)draft.disabled=on}
+      block(true)
       discard.onclick=()=>{
-        audio.pause();candidate.replaceChildren();status('');freeze(false);btn.textContent='Send and generate'
+        audio.pause();candidate.replaceChildren();status('');freeze(false);btn.textContent=cue?'Send and convert':'Send and generate'
       }
       const measurement=await api('analyze',{src:r.src,fps:p.fps})
       if(!use.isConnected)return
       const duration=Math.min(measurement.duration,room)
       const trim=measurement.duration-duration
+      get('takeFit').classList.toggle('overrun',trim>0)
       get('takeFit').textContent=trim?
         'The take runs '+trim+' frame'+(trim===1?'':'s')+' over. Trim playback to '+duration+' frames and keep the full source.':
         duration+' frames · ends at F '+(start+duration-1)
-      if(trim)use.textContent='Trim and accept'
-      use.disabled=false
+      if(trim){
+        use.textContent=openAI?'Trim and use in final':'Trim and accept'
+        if(draft)draft.textContent='Trim and keep draft'
+        for(const el of [use,draft].filter(Boolean)){el.title=el.textContent;el.setAttribute('aria-label',el.textContent)}
+      }
+      block(false)
       candidate.scrollIntoView({block:'nearest'})
-      use.onclick=async()=>{
+      const place=async approved=>{
         if(use.disabled)return
-        use.disabled=discard.disabled=true
+        block(true);discard.disabled=true
         try{
           const {adoptTake}=await import('./dialogue.js')
           await current()
           const next=structuredClone(p)
           const meta={...measurement,duration,mouth:measurement.mouth.filter(k=>k.frame<duration)}
           const info={provider:r.provider,model:r.model,voiceId:r.voiceId,voiceName,voiceSettings:r.settings,
-            origin:cue?'conversion':'synthetic',text,placeholder:!cue}
+            origin:cue?'conversion':'synthetic',text,placeholder:!cue&&!approved,
+            ...(openAI?{transcript:r.transcript,approvedForFinal:approved}:{})}
           if(cue){
             const line=next.audio.find(c=>c.id===cue.id)
             adoptTake(line,r.src,meta,next.fps,info)
@@ -1638,20 +1690,26 @@ function provider() {
             next.audio.push({...meta,...info,id:uid(),takeId:uid(),name:text,src:r.src,bus:'dialogue',
               shotId:owner,actorId:a.id,start,gain:1,speed:1,trim:0})
           }
-          if(!await command('edit',{project:next,label:cue?'Replace take':'Add draft speech'}))
+          if(!await command('edit',{project:next,label:cue?'Replace take':approved?'Use OpenAI reading in final':'Add draft speech'}))
             fail('Could not save. The result is still available. Retry acceptance or download it.')
           audio.pause()
           close()
-        }catch(e){status(e.message);use.disabled=discard.disabled=false}
+        }catch(e){status(e.message);block(false);discard.disabled=false}
       }
+      use.onclick=()=>place(openAI)
+      if(draft)draft.onclick=()=>place(false)
     }catch(e){
       status(e.message)
       if(btn.isConnected&&!get('candidate').children.length){
-        freeze(false);btn.textContent='Send and generate'
+        freeze(false);btn.textContent=op==='convert'?'Send and convert':'Send and generate'
       }
     }
   }
   refresh()
+  if(performed && cues.includes(performed)){
+    get('sourceCue').selectedIndex=cues.indexOf(performed)+1
+    get('sourceCue').onchange()
+  }
 }
 function jobs() {
   if (!$('#jobs')) return
@@ -1757,7 +1815,7 @@ function review() {
       '<h3>Dialogue approval</h3>'+
       (pendingCleanup?'<p class="warm">Retired media awaiting cleanup · '+pendingCleanup+'</p>'+b('Retry cleanup','cleanup'):'')+
       (lastLock?'<p>Last lock · r'+lastLock.revision+' · '+lastLock.retired+' retired · '+lastLock.shared+' retained for shared use</p>':'')+
-      p.audio.map((c,i)=>c.bus==='dialogue'?row('<span class="grow">'+esc(c.name)+' · '+(c.placeholder?'Draft':c.duration+'f')+'</span>',b('Audition','cue:'+i),c.takes?.length?b('Review takes…','lockline:'+i):''):'').join('')+
+      p.audio.map((c,i)=>c.bus==='dialogue'?row('<span class="grow">'+esc(c.name)+' · '+(c.placeholder?'Draft':c.approvedForFinal?'OpenAI · Final':c.duration+'f')+'</span>',b('Audition','cue:'+i),canApprove(c)?b('Use in final','approvevoice:'+i,'primary'):'',c.takes?.length?b('Review takes…','lockline:'+i):''):'').join('')+
       (p.audio.some(c=>c.bus==='dialogue' && c.takes?.length)?b('Review final dialogue…','lockaudio','warm'):'')+
       b('Check episode & export', 'export', 'primary'),
   )
@@ -2101,7 +2159,7 @@ async function act(raw) {
     }
     case 'about':
       return modal(
-        'Harbor Studio 1.1.2',
+        'Harbor Studio 1.1.3',
         '<p>Studio host ' +
           esc(status.version) +
           ' · Session ' +
@@ -2495,6 +2553,8 @@ async function act(raw) {
       return commit('Remove sound')
     case 'ai':
       return (await import('./artwork.js')).artwork(context())
+    case 'approvevoice':
+      return approveReading(p.audio[i])
     case 'voices':
       return provider()
     case 'cleanup':
@@ -2505,7 +2565,7 @@ async function act(raw) {
       const next = copy(p),
         targets = cmd === 'lockline' ? [next.audio[i]] : next.audio.filter(c=>c.bus==='dialogue')
       if (!targets.length || targets.some((c) => c.placeholder || !c.src))
-        fail('Choose a final recording for each draft line first.')
+        fail('Choose Use in final for OpenAI readings or replace outstanding drafts first.')
       let count = 0
       for (const c of targets) delete c.takes
       const keep = new Set(next.audio.flatMap(c=>[c.src,...(c.takes||[]).map(t=>t.src)]))

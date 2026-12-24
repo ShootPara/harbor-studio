@@ -1,5 +1,11 @@
 # Changelog
 
+## Harbor Studio 1.1.3 · 24 December 2026
+
+- Prefer full GPT-Realtime-2.1 for generated speech. Approve OpenAI readings immediately or later from a saved draft, including through MCP.
+- Open ElevenLabs Voice Changer directly from a performed line. Preserve the original and compare both takes before accepting.
+- Track approval per take through replacement, Undo, Redo and restoration. Approval and permanent cleanup stay separate.
+
 ## Harbor Studio 1.1.2 · 24 December 2026
 
 - Compare the source and converted reading in one panel. Download the full result or trim playback explicitly when it runs past the available space.

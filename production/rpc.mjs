@@ -67,8 +67,8 @@ edit("cel","Set a drawing exposure with an embedded image and optional editable 
 edit("place","Place a pinned actor, set, drawing, pose or action. Use a fresh id. For actions also supply actorId, start and end. For poses use actorId and frame.",
   {shotId:str,actorId:str,id:str,assetId:str,assetRevision:pos,libraryId:str,pose,frame,start:frame,end:pos},["shotId","id","assetId","assetRevision","libraryId"])
 const gain={type:"number",minimum:0}
-edit("take","Import an embedded replacement src, select a retained takeId, or edit timing and levels on an existing cue. Trim and fades are seconds.",
-  {cueId:str,src:str,takeId:str,placeholder:bool,settings:obj({name:str,start:frame,duration:pos,trim:gain,speed:num,gain,muted:bool,fadeIn:gain,fadeOut:gain,actorId:str,shotId:str,bus:one("dialogue","sfx","music")})},["cueId"])
+edit("take","Import an embedded replacement src, select a retained takeId, or edit timing and levels on an existing cue. Trim and fades are seconds. To approve the current OpenAI dialogue draft for final export without locking or deleting takes, pass approveForFinal true separately from other edits.",
+  {cueId:str,src:str,takeId:str,placeholder:bool,approveForFinal:{type:"boolean",const:true},settings:obj({name:str,start:frame,duration:pos,trim:gain,speed:num,gain,muted:bool,fadeIn:gain,fadeOut:gain,actorId:str,shotId:str,bus:one("dialogue","sfx","music")})},["cueId"])
 edit("mix","Change gain or mute for an actor ID or the dialogue, music or sfx bus.",{channel:str,settings:obj({gain,muted:bool})})
 edit("lipsync","Analyze a project cue and regenerate its inferred mouth keys. Retains manual overrides.",{cueId:str})
 edit("mouth","Add, revise or remove a cue-local manual mouth drawing hold.",{cueId:str,event:obj({...event,shape},["id"])})
@@ -158,7 +158,7 @@ export async function rpc(msg,call) {
       const requested=msg.params?.protocolVersion
       const versions=["2025-11-25","2025-06-18","2025-03-26","2024-11-05"]
       return result({protocolVersion:versions.includes(requested)?requested:versions[0],
-        capabilities:{tools:{},resources:{}},serverInfo:{name:"harbor-studio",version:"1.1.2"},
+        capabilities:{tools:{},resources:{}},serverInfo:{name:"harbor-studio",version:"1.1.3"},
         instructions:"Start with studio_status and studio_inspect. Use a fresh requestId per edit and reuse it only for an identical retry."})
     }
     case "ping":return result({})

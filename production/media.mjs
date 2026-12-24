@@ -175,7 +175,9 @@ export function preflight(p, draft=false) {
     const flag = (m,severity) => issue((c.name || c.id) + ' — ' + m,c.shotId,c.id,severity)
     if (c.shotId && !shot) flag('missing shot')
     if (!dataSource(c.src) && !(draft && c.placeholder && !c.src)) flag('missing project audio')
-    if (c.placeholder) flag('replace the placeholder take before final delivery',draft?'warning':'error')
+    if (c.placeholder) flag(c.provider==='openai' && c.origin==='synthetic' && c.src
+      ? 'choose Use in final on the dialogue line or replace this reading'
+      : 'replace the placeholder take before final delivery',draft?'warning':'error')
     if (!Number.isInteger(c.start) || !Number.isInteger(c.duration) || c.start < 0 || end <= start || end > (shot?.end ?? length))
       flag('trim this event or extend the shot or episode')
     if (c.bus && !buses.includes(c.bus)) flag('select dialogue, music or SFX')

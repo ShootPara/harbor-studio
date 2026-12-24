@@ -1,8 +1,23 @@
-# Comparing ElevenLabs readings in Harbor Studio
+# Voice generation and performance conversion
 
 24 December 2026 · Windows x64 · [Using Voice tools](../production/MEDIA.md)
 
-For a cheap, quick draft, try **Flash v2.5**. For this performed line, **Multilingual Speech to Speech v2** kept the words clearest. These are starting points. Choose both models separately for each character.
+## 1.1.3 · Scripted dialogue
+
+OpenAI is the preferred generator. Only the full [GPT-Realtime-2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1) is eligible for new OpenAI readings. The account listed this model and the provider adapter returned two WAV files with matching transcripts for “There it is!” Both read the line correctly by ear.
+
+| Stock voice | Request time | Frames at 24 fps | Mouth keys | Reported tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Marin | 2,269 ms | 26 | 5 | 121 |
+| Cedar | 1,604 ms | 32 | 5 | 339 |
+
+Marin is the starting voice. Cedar gave a longer reading. Choose by character. One example per voice cannot estimate reliability or a general quality ranking. Token counts do not establish account billing. The full-model requirement excludes mini variants.
+
+The built editor replayed Marin's actual WAV in a disposable profile. Both direct acceptance and saved draft approval passed, including Undo, Redo and reopening with no extra generation. Set HARBOR_READING_FIXTURES to a private directory containing marin.wav for this replay. It writes reading.png and approved.json there. Without this variable the check uses the bundled WAV.
+
+## 1.1.2 · ElevenLabs comparison
+
+Use **Multilingual Speech to Speech v2** as a starting point for changing a performed voice. The following ElevenLabs draft readings are historical comparisons. OpenAI is now preferred for script generation.
 
 ![Comparing the original and a converted take that extends one frame beyond the cue](screenshots/voice-review.png)
 

@@ -26,7 +26,11 @@ def run(browser,session):
     page.route('http://127.0.0.1:5180/**',serve)
     api='http://127.0.0.1:'+str(json.loads(session.read_text())['port'])+'/api'
     fixtures=os.getenv('HARBOR_VOICE_FIXTURES')
+    readings=os.getenv('HARBOR_READING_FIXTURES')
     def sample(model):
+        if model=='gpt-realtime-2.1':
+            path=Path(readings)/'marin.wav' if readings else runtime/'sample'/'line.wav'
+            return 'data:audio/wav;base64,'+base64.b64encode(path.read_bytes()).decode()
         if fixtures:
             raw=(Path(fixtures)/(model+'.mp3')).read_bytes()
             return 'data:audio/mpeg;base64,'+base64.b64encode(raw).decode()
@@ -50,6 +54,11 @@ def run(browser,session):
             generated.append(data)
             if len(generated)==1:
                 return route.fulfill(json=dict(ok=False,message='Test permission denied.'))
+            if data['provider']=='openai':
+                assert data['model']=='gpt-realtime-2.1' and data['voiceId']=='marin'
+                assert data['text']=='There it is!' and 'src' not in data and 'settings' not in data
+                return route.fulfill(json=dict(ok=True,src=sample(data['model']),model=data['model'],
+                    voiceId='marin',voiceName='marin',transcript='There it is!',provider='openai'))
             return route.fulfill(json=dict(ok=True,src=sample(data['model']),model=data['model'],
                 voiceId=data['voiceId'],voiceName='George',provider='elevenlabs'))
         if fail_edit and data.get('op')=='edit':
@@ -70,6 +79,9 @@ def run(browser,session):
           Authorization:'Bearer '+session.token}})).json()}""")
 
     click('pilot');click('shot:0');click('audio');click('voices')
+    assert page.input_value('#speechProvider')=='openai'
+    assert page.input_value('#stockVoice')=='marin'
+    page.select_option('#speechProvider','elevenlabs')
     click('fetchvoices')
     assert 'Manual IDs' in page.inner_text('#availability')
     page.fill('#voice','sample-voice')
@@ -92,8 +104,10 @@ def run(browser,session):
     assert page.input_value('#voiceLabel')=='Test actor'
     assert page.input_value('#model')=='conversion-model'
     assert not page.locator('#prompt').is_visible()
+    assert page.locator('#speechProvider').is_disabled()
+    page.select_option('#operation','tts')
     page.select_option('#speechProvider','openai')
-    assert page.input_value('#voice')=='' and page.locator('#operation').is_disabled()
+    assert page.input_value('#stockVoice')=='marin' and not page.locator('#elevenVoice').is_visible()
     page.select_option('#speechProvider','elevenlabs')
     page.fill('#voice','JBFqnCBsd6RMkjVDRZzb')
     page.fill('#model','eleven_flash_v2_5')
@@ -114,14 +128,20 @@ def run(browser,session):
     click('undo')
     click('shot:1');click('audio');click('voices')
     original=next(c for c in status()['project']['audio'] if c['id']=='line')
+    page.select_option('#speechProvider','elevenlabs')
     page.fill('#voice','JBFqnCBsd6RMkjVDRZzb')
     page.fill('#model','eleven_flash_v2_5')
     page.fill('#prompt','There it is!')
     click('generate')
     assert 'already has dialogue' in page.inner_text('#voiceResult') and len(generated)==2
-    page.select_option('#operation','convert')
-    page.fill('#model','eleven_multilingual_sts_v2')
-    page.select_option('#sourceCue',index=1)
+    click('close')
+    source_index=next(i for i,c in enumerate(status()['project']['audio']) if c['id']=='line')
+    click('cue:'+str(source_index))
+    page.locator('#convertReading').click()
+    assert page.input_value('#operation')=='convert' and page.input_value('#speechProvider')=='elevenlabs'
+    assert page.locator('#sourceCue').evaluate('e=>e.selectedIndex')==1
+    assert page.input_value('#model')=='eleven_multilingual_sts_v2'
+    page.fill('#voice','JBFqnCBsd6RMkjVDRZzb')
     click('generate')
     page.wait_for_selector('[data-do="usegen"]:enabled')
     assert generated[-1]['src']==original['src'] and len(generated)==3
@@ -141,6 +161,47 @@ def run(browser,session):
     if fixtures:
         (Path(fixtures)/'converted.json').write_text(json.dumps(project),encoding='utf-8')
     print('Draft retry, overlap protection and trimmed conversion with full take history passed.')
+    click('shot:0')
+    def read():
+        click('audio');click('voices')
+        page.select_option('#speechProvider','openai')
+        page.fill('#prompt','There it is!')
+        click('generate')
+        page.wait_for_selector('[data-do="draftgen"]:enabled')
+        assert 'Transcript' in page.inner_text('#candidate')
+    def reading():
+        return next(c for c in status()['project']['audio'] if c.get('provider')=='openai')
+    read()
+    if readings: page.screenshot(path=Path(readings)/'reading.png')
+    click('usegen')
+    final=reading()
+    assert final['approvedForFinal'] and not final['placeholder'] and final['origin']=='synthetic'
+    assert final['transcript']=='There it is!' and final['src']==sample('gpt-realtime-2.1')
+    click('audio');click('voices');page.select_option('#operation','convert')
+    assert page.input_value('#speechProvider')=='elevenlabs'
+    assert page.locator('#sourceCue option').count()==1
+    click('close');click('undo')
+    read()
+    click('draftgen')
+    draft=reading()
+    assert draft['placeholder'] and len(generated)==5
+    click('save');click('file');click('home');click('open:0')
+    click('shot:0')
+    index=next(i for i,c in enumerate(status()['project']['audio']) if c.get('provider')=='openai')
+    click('cue:'+str(index))
+    page.locator('#approveReading').click()
+    page.wait_for_selector('dialog',state='hidden')
+    approved=reading()
+    assert approved==dict(draft,placeholder=False,approvedForFinal=True)
+    click('undo')
+    assert reading()==draft
+    click('redo')
+    assert reading()==approved
+    click('save');click('file');click('home');click('open:0')
+    assert reading()==approved and len(generated)==5
+    if readings:
+        (Path(readings)/'approved.json').write_text(json.dumps(status()['project']),encoding='utf-8')
+    print('OpenAI direct acceptance, retained draft approval, Undo, Redo and reopen passed.')
     assert not errors,errors
     print('Manual casting, permission error, provider isolation, independent TTS and conversion presets passed.')
 with tempfile.TemporaryDirectory(prefix='HarborCast-') as folder,sync_playwright() as w:

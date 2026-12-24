@@ -106,7 +106,9 @@ test('Realtime accepts only a completed response and retains supplied PCM',async
       this.event({type:'response.done',response:{status}})
     }
   }
-  const body={consent:true,kind:'tts',provider:'openai',voiceId:'fixture',model:'gpt-realtime-test',text:'fixture'}
+  const body={consent:true,kind:'tts',provider:'openai',voiceId:'fixture',model:'gpt-realtime-2.1',text:'fixture'}
+  await assert.rejects(generate({...body,model:'gpt-realtime-2.1-mini'}),/GPT-Realtime-2.1/)
+  assert.equal(sent.length,0)
   await assert.rejects(generate(body),/did not complete/)
   status='completed'
   const result=await generate(body)

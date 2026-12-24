@@ -338,7 +338,7 @@ export function openStore(home) {
     if(!cues.length) failure("NO_TAKES","Choose an existing cue with an accepted active take.")
     for(const c of cues) {
       if(c.placeholder || !c.src || !dataUri.test(c.src))
-        failure("TAKE_NOT_FINAL","Replace the draft or missing take before final lock.",{cueId:c.id})
+        failure("TAKE_NOT_FINAL","Approve the OpenAI reading or replace the draft or missing take before final lock.",{cueId:c.id})
       delete c.takes
     }
     if(!isDeepStrictEqual(expected,a.project))
@@ -384,7 +384,7 @@ export function openStore(home) {
         const cue={...previous,duration}
         delete cue.takes
         for(const key of ["src","takeId","origin","placeholder","trim","speed","model","provider","voiceId","voiceName","voiceSettings",
-          "transcript","final","waveform","analyzer","analysis","sampleRate","sourceDuration","channels","samples","seconds"]) {
+          "transcript","final","approvedForFinal","waveform","analyzer","analysis","sampleRate","sourceDuration","channels","samples","seconds"]) {
           if(Object.hasOwn(locked,key)) cue[key]=locked[key]
           else delete cue[key]
         }

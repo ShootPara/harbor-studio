@@ -20,9 +20,15 @@ The editor, practice film, timeline and local audio analysis work offline. Movie
 | [![Action timing and preview](docs/screenshots/action.png)](production/TIMELINE.md) | [![Waveform and editable mouth holds](docs/screenshots/performance.png)](production/MEDIA.md) |
 | [Trim clips without restarting their motion](production/TIMELINE.md) | [Record a take and adjust dialogue](production/MEDIA.md) |
 
-## Compare a voice conversion
+## Direct the dialogue
 
-Select the middle shot of Harbor Post and choose **+ Sound → Voice tools**. Pick an unlocked line and a voice. Compare the two recordings, check the frame count and decide whether to keep the conversion. [See the review screen and six model results](docs/VOICE-CHECK.md).
+**Start with text.** Open **+ Sound → Voice tools** at a free frame. Generate an OpenAI reading, listen, then choose **Keep as draft** or **Use in final**. A saved draft can be approved later without recording again.
+
+**Start with a performance.** Click a recorded line and choose **Change my voice with ElevenLabs**. Compare the new voice with your original delivery before accepting.
+
+[Voice workflow](production/MEDIA.md) · [Provider checks](docs/VOICE-CHECK.md)
+
+![Reviewing an OpenAI reading before approving it](docs/screenshots/openai-reading.png)
 
 ## Bring your own character
 

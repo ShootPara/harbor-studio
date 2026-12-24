@@ -2,7 +2,19 @@
 
 ## Voice casting
 
-Select a character and choose **+ Sound → Voice tools**. Choose ElevenLabs and fetch voices and models, or enter a voice ID and exact model ID. Each voice entry shows its stable ID. Save the display name and separate settings for **tts** (a draft reading) and **convert** (Voice Changer). Switch operations before saving to assign both models. A successful generation can be heard before **Accept result**. Switching providers keeps their casting data separate.
+### Start from a script
+
+Choose a character and a free frame, then **+ Sound → Voice tools → Generate speech**. OpenAI is preferred. Pick a stock voice, enter the script and choose **Send and generate**. The app uses the full [GPT-Realtime-2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1) with the local OpenAI key. It never retries with a cheaper model or sends the line to another service automatically. **Save casting** remembers a deliberate provider and voice choice. A previous ElevenLabs casting stays available independently.
+
+Listen to the take and check the words. The transcript is a guide. **Use in final** makes this exact reading eligible for final export. **Keep as draft** lets you animate now and decide later. Click the draft in the timeline, play the line and choose **Use in final** or record a replacement. Save any edits first. Approval is undoable and preserves alternatives. Final lock is a separate cleanup operation. Approved synthetic speech keeps its AI attribution. Disclose generated speech to listeners.
+
+![Reviewing an OpenAI reading for the final cut](../docs/screenshots/openai-reading.png)
+
+### Start from your own performance
+
+Click a recorded or imported dialogue clip and choose **Change my voice with ElevenLabs**. You can also select **Change my voice** in Voice tools. Pick a character voice from the directory or enter the ID. The starting conversion model is Multilingual Speech to Speech v2. Listen for breaths, hesitations, emphasis and natural variations in pace. Compare the result with the original before accepting. The selected recording goes to Voice Changer, with its trim and playback speed. Keep speed at 1 for the original timing. No transcription or script regeneration is involved. The original stays available until final lock.
+
+OpenAI readings and previous conversions are excluded from the recording picker. Legacy imports have no reliable provenance, so check them before sending. ElevenLabs text to speech remains an explicit draft option.
 
 Before sending a draft, place the playhead on a free frame for that character. A conversion uses the selected cue. Review the result in the same window. For example, when a 73-frame reading arrives for a 72-frame line, **Trim and accept** plays 72 frames and keeps the entire source. Check the ending for clipped speech. **Download full take** saves a separate copy. **Discard** releases the controls. A rejected edit leaves the result open for another acceptance attempt or download. Download before closing the app or reopening a changed project. [See the comparison](../docs/VOICE-CHECK.md).
 

@@ -380,6 +380,64 @@ test("lock never inserts a later cue into earlier edits and preserves historical
     assert.deepEqual(prior[0],{...p.audio[0],start:7,duration:18,gain:.4,shotId:"pier",actorId:"tavi"})
   }
 })
+test("MCP final approval keeps the exact OpenAI performance, is undoable and follows only that take",async t=>{
+  const {api,connect}=await setup(t)
+  const mcp=await connect()
+  const {project}=await api("pilot")
+  const line=project.audio[0]
+  Object.assign(line,{takeId:"reading",origin:"synthetic",provider:"openai",model:"test-model",voiceId:"test-voice",
+    transcript:line.text,placeholder:true,takes:[{takeId:"original",origin:"recording",src:line.src}]})
+  const {projectId}=await mcp("create",{project,requestId:"draft"})
+  const inspect=async()=> (await mcp("inspect",{projectId,cueId:line.id,includeMedia:true})).project.audio[0]
+  const before=await inspect()
+  const approve={projectId,expectedRevision:1,cueId:line.id,approveForFinal:true}
+  for(const [i,extra] of [{src:line.src},{takeId:"original"},{settings:{gain:.5}},{placeholder:false},{remove:true},{approveForFinal:false}].entries()){
+    const result=await mcp("take",{...approve,requestId:"mixed-"+i,...extra})
+    assert.equal(result.code,"INVALID_INPUT",result.message)
+  }
+  const preview=await mcp("take",{...approve,requestId:"preview",dryRun:true})
+  assert.equal(preview.committed,false,preview.message)
+  assert(!preview.issues.some(i=>i.severity==="error"))
+  assert.deepEqual(await inspect(),before)
+  const request={...approve,requestId:"approve"}
+  const accepted=await mcp("take",request)
+  assert.equal(accepted.revision,2,accepted.message)
+  assert.equal((await mcp("take",request)).replayed,true)
+  const approved={...before,placeholder:false,approvedForFinal:true}
+  assert.deepEqual(await inspect(),approved)
+  assert.equal((await mcp("take",{...approve,expectedRevision:2,requestId:"again"})).code,"INVALID_INPUT")
+  await mcp("undo",{projectId,expectedRevision:2,requestId:"undo"})
+  assert.deepEqual(await inspect(),before)
+  await mcp("redo",{projectId,expectedRevision:3,requestId:"redo"})
+  assert.deepEqual(await inspect(),approved)
+  const take={cueId:line.id,projectId}
+  await mcp("take",{...take,expectedRevision:4,requestId:"replace",src:before.src})
+  const imported=await inspect()
+  assert.equal(imported.approvedForFinal,undefined)
+  assert.equal(imported.provider,undefined)
+  assert.equal(imported.takes.find(take=>take.takeId==="reading").approvedForFinal,true)
+  await mcp("take",{...take,expectedRevision:5,requestId:"restore",takeId:"reading"})
+  const restored=await inspect()
+  assert.equal(restored.approvedForFinal,true)
+  assert.equal(restored.provider,"openai")
+  assert.equal(restored.placeholder,false)
+})
+test("MCP final approval rejects unrelated and unusable drafts or locked cues",async t=>{
+  const {api,connect}=await setup(t)
+  const mcp=await connect(true)
+  const project=base()
+  const src=(await api("pilot")).project.audio[0].src
+  const variants=[{bus:"sfx"},{provider:"elevenlabs"},{origin:"recording"},{src:undefined},
+    {src:"data:audio/wav;base64,AAAA"},{trim:2.9},{locked:true}]
+  project.audio=variants.map((change,i)=>({id:"cue-"+i,bus:"dialogue",origin:"synthetic",provider:"openai",
+    start:i*10,duration:10,placeholder:true,src,...change}))
+  const {projectId}=await mcp("create",{project,requestId:"drafts"})
+  for(const cue of project.audio) {
+    const result=await mcp("take",{projectId,expectedRevision:1,requestId:cue.id,cueId:cue.id,approveForFinal:true})
+    assert.equal(result.code,cue.locked?"LOCKED":"INVALID_INPUT",cue.id+" "+result.message)
+  }
+  assert.equal((await mcp("status")).revision,1)
+})
 test("MCP retake keeps manual mouth, locked acting and holds, release stays in world space",async t=>{
   const {api,connect}=await setup(t)
   const mcp=await connect()

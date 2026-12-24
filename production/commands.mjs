@@ -68,6 +68,20 @@ export function capture(p,a) {
 async function take(project,a) {
   const cue=find(project.audio,a.cueId,"cue")
   if(cue.locked) failure("LOCKED","Unlock the selected cue.")
+  if(a.approveForFinal!==undefined) {
+    if(a.approveForFinal!==true || a.src!=null || a.takeId!=null || a.placeholder!=null || a.settings!=null || a.remove)
+      failure("INVALID_INPUT","Send approveForFinal true separately from other take edits.")
+    if(cue.bus!=="dialogue" || cue.provider!=="openai" || cue.origin!=="synthetic" || cue.placeholder!==true || !cue.src)
+      failure("INVALID_INPUT","Select an OpenAI dialogue draft with embedded audio.")
+    // Validate the played range without replacing the director's timing or performance.
+    let measured
+    try { measured=await analyze(cue.src,project.fps,cue.trim,cue.speed) }
+    catch { failure("INVALID_INPUT","The draft could not be decoded. Check the audio and FFmpeg installation.") }
+    if(measured.duration<cue.duration) failure("INVALID_INPUT","Trim the dialogue to fit the available audio before approval.")
+    cue.placeholder=false
+    cue.approvedForFinal=true
+    return
+  }
   if(a.src&&a.takeId) failure("INVALID_INPUT","Use an embedded source or a retained take ID.")
   const {takes=[],...prior}=cue
   const retained=a.takeId?find(takes.map((t,i)=>({id:t.takeId||String(i),take:t})),a.takeId,"take").take:null
@@ -77,7 +91,7 @@ async function take(project,a) {
     if(cue.src) cue.takes.push({...prior,takeId:prior.takeId||randomUUID()})
     const {src,takeId,origin,placeholder=false,trim=0,speed=1}=replacement
     Object.assign(cue,{src,takeId,origin,placeholder,trim,speed})
-    for(const field of ["model","provider","voiceId","voiceName","voiceSettings","transcript","final"]) {
+    for(const field of ["model","provider","voiceId","voiceName","voiceSettings","transcript","final","approvedForFinal"]) {
       if(replacement[field]==null) delete cue[field]
       else cue[field]=replacement[field]
     }

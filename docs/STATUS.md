@@ -1,10 +1,12 @@
-# Harbor Studio 1.1.2 · Windows x64
+# Harbor Studio 1.1.3 · Windows x64
 
-24 December 2026 · [Download](https://github.com/ShootPara/harbor-studio/releases/tag/v1.1.2) · [Install and recover](BUILD-WINDOWS.md) · [Practice episode](../production/PRACTICE.md)
+24 December 2026 · [Download](https://github.com/ShootPara/harbor-studio/releases/tag/v1.1.3) · [Install and recover](BUILD-WINDOWS.md) · [Practice episode](../production/PRACTICE.md)
 
-The per-user setup is unsigned. The installed program opened from its desktop shortcut and the live MCP service reported 1.1.2 and reopened the same Harbor Post project at saved revision 1. The release executable matched the build with its NSIS marker and all 67 runtime files matched staging. The earlier working profile was backed up before installation.
+The per-user setup is unsigned. The installed program opened from its desktop shortcut and the live MCP service reported 1.1.3 and reopened the same Harbor Post project at saved revision 1. The release executable matched the build with its NSIS marker and all 67 runtime files matched staging. The earlier working profile was backed up before installation.
 
 ## Changes
+
+- **Dialogue in 1.1.3** — Use the full OpenAI model to generate a reading and choose **Use in final** immediately or from a saved draft. Choose **Change my voice with ElevenLabs** on a human performance. Approval leaves alternatives intact. [Workflow and screenshot](../production/MEDIA.md)
 
 - **Take review in 1.1.2** — Compare both readings, download the full take, trim playback explicitly or retry a failed edit without another generation. A draft that starts on existing dialogue for the speaker is blocked before submission. Retakes keep unmarked authored gestures in both the editor and MCP. [Screenshot and comparison](VOICE-CHECK.md)
 
@@ -18,7 +20,7 @@ The per-user setup is unsigned. The installed program opened from its desktop sh
 
 | Check | Evidence |
 | --- | --- |
-| Source checks | The workspace version check passed. TypeScript and 830 inherited tests in 113 files passed. 56 studio tests passed. A subset of 20 tests passed against the installed runtime. |
+| Source checks | The workspace version check passed. TypeScript and 830 inherited tests in 113 files passed. 58 studio tests passed. A subset of 22 tests passed against the installed runtime. |
 | Editing | The Edge walkthrough used the built frontend and a disposable profile. Timeline checks covered four sizes from 640 × 480 through 1280 × 720 at simulated 1.5 device scale, forced colors, focus, keyboard edits, drag cancellation, locks, Undo and Redo. A real layered PSD fixture exercised selective replacement and restored the prior bindings on Undo. |
 | Harbor Post | [Three independent reconstructions](HARBOR-ROUTES.md) matched the reference on all 240 full-HD frames per route. Three separate movie exports produced identical decoded picture and audio hashes. |
 | Dockside | Two shots, imported art, camera and sound matched at all 192 preview frames at 480 × 270. The ZIP reopened with its own ID and delivered 192 frames of 1080p24 and 384,000 decoded stereo sample frames. |
@@ -29,7 +31,7 @@ The per-user setup is unsigned. The installed program opened from its desktop sh
 
 ## Limits and next checks
 
-ElevenLabs voice and model lookup, three draft readings and three conversions succeeded with the updated permissions. The [six requests](VOICE-CHECK.md) reported 205 credits in total. One short line cannot establish a general model preference or remaining balance. The installed 1.1.2 host and built editor passed with replayed MP3s in an isolated Edge profile. Native WebView2 download handling and a provider request initiated from a native window remain unverified.
+ElevenLabs voice and model lookup, three draft readings and three conversions succeeded with the updated permissions. The [six requests](VOICE-CHECK.md) reported 205 credits in total. One short line cannot establish a general model preference or remaining balance. Two live OpenAI readings matched the test script. The installed 1.1.3 host and built editor passed with replayed MP3 and WAV responses in an isolated Edge profile. An approved OpenAI reading survived ZIP readback byte for byte and final 1080p export passed. Native WebView2 download handling and a provider request initiated from a native window remain unverified.
 
 A studio actor can have multiple articulated views and one active baked rig view. A rig bake is limited to two seconds and 32 MiB. Separately import new PSD layers that have no existing binding. Keep an independent copy of source artwork and audio before final dialogue lock.
 
