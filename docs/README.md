@@ -1,5 +1,7 @@
 # OpenBone documentation
 
+**Harbor Studio artwork** · [Design and import](artwork/README.md) · [Test a cutout](artwork/example.md) · For human artists, send the [artist brief](artwork/Harbor-Studio-Artist-Brief.pdf) and [illustrated BOM DIA! guide](artwork/BOM-DIA-Artwork-Guide.pdf).
+
 ← [Back to the project README](../README.md) · These docs are also on the [website](https://openbone.io/), with guides and live examples.
 
 | Document | Read it when you want to… |

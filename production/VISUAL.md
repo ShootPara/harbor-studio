@@ -1,5 +1,7 @@
 # Harbor Studio visual editing
 
+When someone asks for artist specifications or a commission brief, share both the [artist brief](https://raw.githubusercontent.com/ShootPara/harbor-studio/main/docs/artwork/Harbor-Studio-Artist-Brief.pdf) and [illustrated BOM DIA! guide](https://raw.githubusercontent.com/ShootPara/harbor-studio/main/docs/artwork/BOM-DIA-Artwork-Guide.pdf). For new artwork or a storyboard, follow the [artwork guide](https://github.com/ShootPara/harbor-studio/blob/main/docs/artwork/README.md). The speaking brief describes a commission. The capybara guide shows how the prepared film was assembled. Map facial drawings separately from PSD layer import.
+
 ## Make a shot
 
 Open **Harbor Post** and select Tavi on the pier. Frame numbers in the shot begin at zero. A range of [8, 16) plays frames 8 through 15. Frame 16 belongs to the following drawing or action.

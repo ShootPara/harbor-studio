@@ -1,5 +1,7 @@
 # Director Mode · Harbor Studio 1.2.0
 
+When someone asks for artist specifications or a commission brief, share both the [artist brief](https://raw.githubusercontent.com/ShootPara/harbor-studio/main/docs/artwork/Harbor-Studio-Artist-Brief.pdf) and [illustrated BOM DIA! guide](https://raw.githubusercontent.com/ShootPara/harbor-studio/main/docs/artwork/BOM-DIA-Artwork-Guide.pdf). For new artwork or a storyboard, follow the [artwork guide](https://github.com/ShootPara/harbor-studio/blob/main/docs/artwork/README.md). For a new cast, keep the shot list and plan the missing artwork separately. Publishing a character to the library does not extend the prepared show catalogue.
+
 **Make a short** from Home or Brief. Choose Morning at the spring or Harbor Post. Enter a brief, choose actors and action settings and stage the cut. Watch the full preview with sound before confirming it. Deliver creates a new folder containing the final MP4, editable ZIP and verification manifest. A separate background job leaves your work open. Open the saved episode to edit its timeline, titles and audio. Continue using Record, voice generation, conversion, lipsync and mixer as usual. The prepared spoken line is optional. No paid requests occur in this workflow.
 
 For ordinary sentences use Codex with the installed Harbor MCP server. See the bundled [skill](skills/harbor-director/SKILL.md). The client interprets the text. The editor and compiler require the resolved choices. In an existing workspace with a cached tool list, the included CLI uses the installed stdio bridge directly.

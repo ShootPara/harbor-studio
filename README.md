@@ -11,6 +11,12 @@
 </p>
 <p align="center"><strong>BOM DIA!</strong> · Made in Harbor Studio · <a href="https://github.com/ShootPara/harbor-studio/releases/download/v1.2.0/BOM-DIA.mp4">Download with sound</a> (16 seconds, 1080p MP4)</p>
 
+## Planning artwork with an artist or an agent
+
+**Hiring an illustrator?** Send the [two-page artist brief](docs/artwork/Harbor-Studio-Artist-Brief.pdf) and [illustrated BOM DIA! breakdown](docs/artwork/BOM-DIA-Artwork-Guide.pdf) with your storyboard. The first covers a speaking character. The second shows the capybaras, facial layers, sets and water effects from the film above.
+
+**Creating or importing the art?** Follow the [storyboard-to-character guide](docs/artwork/README.md) and [working cutout example](docs/artwork/example.md) to plan the drawings, map parts, check movement and reuse a character in another shot.
+
 ## Direct a short from a brief
 
 [Download the Windows x64 installer](https://github.com/ShootPara/harbor-studio/releases/download/v1.2.0/Harbor-Studio-1.2.0-x64-setup.exe) for Harbor Studio 1.2.0. After installation, choose **Make a short** or ask Codex to direct a film. Try “Have two capybaras walk to the dry lookout. Close in on the smaller one. Footsteps only.” Open the result and adjust the camera by hand. [Director workflow and client skill](production/DIRECTOR.md) · [Windows setup](docs/BUILD-WINDOWS.md) · [Verification](docs/STATUS.md)

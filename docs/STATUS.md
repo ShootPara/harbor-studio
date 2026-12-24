@@ -2,6 +2,8 @@
 
 24 December 2026 · [Make a short](DIRECTOR-CHECKS.md) · [Trial results and open review](DIRECTOR-VALIDATION.md) · [Install and recover](BUILD-WINDOWS.md)
 
+**Artwork documentation on main** · [Design, import and verification](artwork/README.md) · [Runnable example](artwork/example.md). For artist specifications share both the [artist brief](artwork/Harbor-Studio-Artist-Brief.pdf) and [illustrated BOM DIA! guide](artwork/BOM-DIA-Artwork-Guide.pdf). These are repository resources. The released 1.2.0 installer is unchanged.
+
 Use **Home → Make a short** for manual direction. In Codex, request Harbor Director and describe a scene with the prepared capybaras or Harbor Post cast. Keep the editor open while rendering. Background episodes, targeted revisions, manual editing and spoken dialogue are supported. A request for silence or no voices is local to that cut.
 
 The setup is unsigned. The guide, skill and shows are installed under `%LOCALAPPDATA%\Harbor Studio\runtime`. Example movies and editable ZIPs from qualification are local development artifacts. Use **File → Import ZIP** to bring an example into a new project. Keep an independent 1.1.3 profile backup for rollback. Reconnect an old MCP session to discover the two additional tools.
