@@ -1,0 +1,59 @@
+dialog:has(.dialogue-work) { width:min(990px,95vw) }
+.dialogue-work { display:grid; gap:12px; font-variant-numeric:tabular-nums }
+.dialogue-work [hidden] { display:none!important }
+.dialogue-work .voice-nav button[aria-pressed=true] { color:#91ede2;background:#234247 }
+.dialogue-work #activeLine { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0 }
+.dialogue-work.timing-only .voice-columns { display:none }
+.dialogue-work.timing-only #envelope {height:104px}
+.dialogue-work.timing-only .performance {grid-template-columns:minmax(210px,34%) minmax(0,1fr)}
+@media(max-height:780px){
+  .dialogue-work {gap:7px}
+  .dialogue-work .voice-card {padding:9px;gap:6px}
+  .dialogue-work #hold {min-height:50px}
+  .dialogue-work textarea {min-height:40px}
+}
+.dialogue-work .voice-columns { display:grid; grid-template-columns:1.1fr 1fr; gap:12px }
+.dialogue-work .voice-card { min-width:0; background:#141f2b; border:1px solid #344354; border-radius:10px; padding:14px }
+.dialogue-work .row { gap:7px }
+.dialogue-work .voice-card .row:has(> label) { align-items:end }
+.dialogue-work textarea { min-height:52px }
+.dialogue-work button:disabled { opacity:.5; cursor:default }
+.dialogue-work small { color:#adbed0; font-size:12px }
+.dialogue-work select { text-overflow:ellipsis }
+.dialogue-work .row>select,.dialogue-work #at { flex:1; min-width:90px }
+.dialogue-work .voice-card span { color:#b3cadc }
+.dialogue-work #hold span { color:inherit }
+.dialogue-work #slot { padding:7px 2px }
+.dialogue-work #clock { font-weight:600; color:#fff; font-size:18px }
+.dialogue-work #level { font-size:12px; min-width:46px }
+.dialogue-work .input-level { overflow:hidden; border-radius:6px; flex:1; background:#384859; height:10px }
+.dialogue-work .input-level i { display:block; height:100%; width:0%; background:#6bdfbf }
+.dialogue-work #level.clip { color:#ff917f }
+.dialogue-work #hold {
+  display:flex; align-items:center; justify-content:center; gap:10px; min-height:69px; border:1px solid #86515b;
+  color:#ffb5a9; background:#3d2934; touch-action:none; user-select:none; font-size:16px
+}
+.dialogue-work #hold i { display:block; width:15px; height:15px; border-radius:50%; background:#ff8278 }
+.dialogue-work #hold:not(:disabled):hover { background:#542b33 }
+.dialogue-work #hold.recording { color:white; background:#b1364a }
+.dialogue-work #hold.recording i { background:white; border-radius:3px }
+.dialogue-work #voice-status { color:#ffd092; min-height:22px }
+.dialogue-work #analyze { margin-left:auto }
+.dialogue-work .performance { display:grid; grid-template-columns:minmax(200px,30%) minmax(0,1fr); align-items:center; gap:14px }
+.dialogue-work .performance>div { display:grid; gap:7px }
+.dialogue-work canvas { width:100%; background:#0f1823; border-radius:6px }
+.dialogue-work #envelope { height:68px; cursor:crosshair }
+.dialogue-work #at { height:16px }
+.dialogue-work #time { text-align:right; min-width:78px }
+.dialogue-work #gestures { border-top:1px solid #354251; padding-top:10px }
+.dialogue-work #gestures .row { margin-top:8px }
+.dialogue-work #gestures label:has(input[type=checkbox]) { display:flex; align-items:center; padding-bottom:6px; flex:0 0 auto }
+.dialogue-work summary { color:#8ae1d3; cursor:pointer }
+.dialogue-work #events { max-height:170px; overflow:auto }
+.dialogue-work #events button:first-child { flex:1; text-align:left; color:#99e4dc }
+.dialogue-work .voice-footer { position:sticky; bottom:-19px; background:#192330; padding:7px 0 }
+.dialogue-work .voice-footer small { color:#f6cc83; flex:1 }
+@media(max-width:780px) {
+  .dialogue-work .voice-columns,.dialogue-work .performance { grid-template-columns:minmax(0,1fr) }
+  .dialogue-work #face { max-width:225px; justify-self:center }
+}

@@ -1,6 +1,31 @@
 # Changelog
 
+## Harbor Studio 1.1.0 · 24 December 2026
+
+- Drag or keyboard-trim actions and sound, preserve motion and key only edited channels.
+- Assign articulated parts per view, compare PSD updates and preserve selected bindings through a remap.
+- Keep provider-specific casting and separate draft speech and conversion settings. Support manual IDs when the directory is restricted.
+- [Installation, verification and remaining limits](docs/STATUS.md).
+
+## Harbor Studio 1.0.0 · 24 December 2026
+
+- Preserve checkpoint direction through final dialogue lock and enforce camera, gesture and pose locks across the editor, plans and MCP.
+- Add separate actor, camera and shot controls, timeline fit and zoom, cutout pivots, starter gestures and a bake path into OpenBone.
+- Retain provider originals, accept valid PNG metadata and reject unreadable artwork and conflicting dialogue before commit.
+- [Windows setup, movies, project downloads and acceptance results](docs/RELEASE-1.0.md).
+
 OpenBone uses one version for the whole repo (packages, editor, desktop app, native runtimes). Set it with `pnpm version:set <major|minor|patch|x.y.z>` and check it with `pnpm version:check`. Versions follow [Semantic Versioning](https://semver.org): while it's 0.x, minor versions may change the `.obone` format or APIs.
+
+## Harbor Studio 0.6.2 (2026-12-23)
+
+- Adds managed portable scratch storage, phased character artwork, starter actions, audio file replacement and an expanded guided course. Adds artwork revision comparison and view remapping.
+- Preserves 0.6.1 project IDs, 24 fps timing, archived sources and the v1 bridge. See [status](docs/STATUS.md) for acceptance evidence.
+
+## Harbor Studio 0.6.1 (2026-12-23)
+
+- Adds the Windows episode editor, original Harbor Post project, rig editing, drawing, actions, recording and verified media export.
+- Includes the local project host, revisioned library, ZIP exchange, recoverable command history and versioned MCP tools.
+- See [Windows setup](docs/BUILD-WINDOWS.md) and [verification and limits](docs/STATUS.md). The upstream pin remains 0.5.0 plus five commits.
 
 ## 0.5.0 (2026-12-22)
 

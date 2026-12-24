@@ -56,13 +56,21 @@ input.tiny { width: 52px; }
 .segmented button:last-child { border-radius: 0 5px 5px 0; }
 .check { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
 .spacer { flex: 1; }
-.filename { color: var(--muted); min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-context { min-width: 0; line-height: 1.2; }
+.filename { display: block; color: #aebace; font-size: 11px; font-weight: 400; max-width: clamp(96px, 8vw, 170px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filename .dirty { color: var(--warn); }
+.editor-workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+@media (max-width: 1510px) {
+  .toolbar { gap: 6px; padding: 4px 8px; }
+  .toolbar > .group { gap: 3px; }
+  .toolbar > .group > button { padding-inline: 6px; }
+}
 .main { flex: 1; display: flex; min-height: 0; }
 .panel { height: 100%; background: var(--panel); overflow: auto; }
 .center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .viewport { flex: 1; position: relative; min-height: 200px; overflow: hidden; }
 .viewport canvas { position: absolute; inset: 0; touch-action: none; }
-.viewport-hint { position: absolute; top: 8px; left: 10px; max-width: calc(100% - 270px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); pointer-events: none; font-size: 11px; background: #15171ccc; padding: 2px 6px; border-radius: 4px; }
+.viewport-hint { position: absolute; top: 8px; left: 10px; max-width: max(0px, 100% - 380px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); pointer-events: none; font-size: 11px; background: #15171ccc; padding: 2px 6px; border-radius: 4px; }
 .section { border-bottom: 1px solid var(--line); }
 .section h3 {
   margin: 0; padding: 6px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted);
@@ -141,8 +149,11 @@ input.tiny { width: 52px; }
 .image-preview img { max-width: 100%; background: repeating-conic-gradient(#333 0 25%, #222 0 50%) 0 0/16px 16px; }
 /* timeline */
 .timeline { display: flex; flex-direction: column; height: 100%; outline: none; }
-.timeline-bar { display: flex; gap: 6px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.timeline-bar { display: flex; gap: 6px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; max-height: 48%; overflow-y: auto; scrollbar-width: thin; }
 .timeline-bar .time { font-family: ui-monospace, monospace; color: var(--muted); min-width: 170px; }
+.timeline-bar > .spacer { flex: 1 0 100%; height: 0; margin-block: -3px; }
+.timeline-bar .timeline-zoom { margin-left: auto; }
+.timeline-bar .timeline-zoom input { width: clamp(90px, 11vw, 160px); }
 .timeline-bar .sep { width: 1px; height: 18px; background: var(--line); }
 .timeline-area { flex: 1; overflow: auto; position: relative; }
 .ruler-row, .track-row { display: flex; height: 24px; }
@@ -269,7 +280,8 @@ input.tiny { width: 52px; }
 .timeline-body .timeline-area { min-width: 0; }
 .timeline-bar .anim-color { width: 22px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
 .timeline-bar .rec { color: var(--muted); }
-.timeline-bar .rec.on { color: #fff; background: #c62f3a; border-color: #e0444f; box-shadow: 0 0 0 2px #ff5d5d33; }
+.timeline-bar .rec.on { color: #dbeaff; background: #243d68; border-color: #6a9dff; }
+.timeline-bar .rec.on svg { color: #95c3ff; }
 .timeline-bar .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .timeline-bar .seg button { border: 0; border-radius: 0; background: transparent; padding: 2px 10px; color: var(--muted); }
 .timeline-bar .seg button + button { border-left: 1px solid var(--line); }
@@ -471,6 +483,9 @@ button:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; 
 .aids-pop .check { color: var(--text); }
 /* Keep overlays clear of the rulers. */
 .viewport.with-rulers .viewport-hint { top: 26px; left: 28px; }
+@media (max-width: 1130px) {
+  .viewport .viewport-hint, .viewport.with-rulers .viewport-hint { top: auto; bottom: 6px; max-width: calc(100% - 44px); }
+}
 .viewport.with-rulers .mesh-panel { top: 52px; left: 28px; }
 .viewport.with-rulers .view-bar { top: 24px; }
 .view-bar .pose-chain { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }

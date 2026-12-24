@@ -1,7 +1,7 @@
 import { For, Show, onCleanup, onMount } from "solid-js";
 import { Toolbar } from "./panels/Toolbar.tsx";
 import { Viewport } from "./panels/Viewport.tsx";
-import { Dock, DragOverlay, Splitter } from "./panels/Workspace.tsx";
+import { Dock, DragOverlay, Splitter, measureWorkspace } from "./panels/Workspace.tsx";
 import { ExportDialog } from "./panels/ExportDialog.tsx";
 import { PlayStage } from "./panels/PlayMode.tsx";
 import { ShortcutsDialog } from "./panels/ShortcutsDialog.tsx";
@@ -12,40 +12,40 @@ import { playActive } from "./play.ts";
 import { setupShortcuts, shortcutsOpen } from "./shortcuts/actions.ts";
 import { setupFileDrop } from "./file-drop.ts";
 import { MenuHost } from "./menu.tsx";
-import { aboutOpen, contextItems, examplesOpen } from "./editor-menus.ts";
+import { aboutOpen, contextItems } from "./editor-menus.ts";
 import { AboutDialog } from "./panels/AboutDialog.tsx";
-import { McpConfigDialog } from "./panels/McpConfig.tsx";
-import { scheduleUpdateCheck } from "./updates.ts";
 import { ImportDialog, importOpen } from "./panels/ImportDialog.tsx";
-import { ExamplesDialog } from "./panels/ExamplesDialog.tsx";
 import { VideoToAnimationDialog, videoAnimOpen } from "./mocap/VideoToAnimationDialog.tsx";
 
 export function App() {
   onMount(() => onCleanup(setupShortcuts()));
-  onMount(scheduleUpdateCheck);
   onMount(() => onCleanup(setupFileDrop()));
 
   return (
     <div class="app" classList={{ playing: playActive() }}>
       <Toolbar />
-      <div class="main">
-        <div class="lockable" inert={playActive() || undefined}>
-          <Dock id="left" />
-          <Splitter dock="left" />
-        </div>
-        <div class="center">
-          <div class="lockable column" inert={playActive() || undefined}>
-            <Viewport />
-            <Splitter dock="bottom" />
-            <Dock id="bottom" />
+      <div class="editor-workspace" ref={measureWorkspace}>
+        <div class="main">
+          <div class="lockable" inert={playActive() || undefined}>
+            <Dock id="left" />
+            <Splitter dock="left" />
           </div>
-          <Show when={playActive()}>
-            <PlayStage />
-          </Show>
+          <div class="center">
+            <div class="lockable" inert={playActive() || undefined}>
+              <Viewport />
+            </div>
+            <Show when={playActive()}>
+              <PlayStage />
+            </Show>
+          </div>
+          <div class="lockable" inert={playActive() || undefined}>
+            <Splitter dock="right" />
+            <Dock id="right" />
+          </div>
         </div>
         <div class="lockable" inert={playActive() || undefined}>
-          <Splitter dock="right" />
-          <Dock id="right" />
+          <Splitter dock="bottom" />
+          <Dock id="bottom" />
         </div>
       </div>
       <DragOverlay />
@@ -56,12 +56,8 @@ export function App() {
       <Show when={aboutOpen()}>
         <AboutDialog />
       </Show>
-      <McpConfigDialog />
       <Show when={importOpen()}>
         <ImportDialog />
-      </Show>
-      <Show when={examplesOpen()}>
-        <ExamplesDialog />
       </Show>
       <Show when={videoAnimOpen()}>
         <VideoToAnimationDialog />

@@ -290,15 +290,20 @@ export function Viewport() {
     view.x = (wrap?.clientWidth ?? 0) / 2 - ax * view.zoom;
     view.y = (wrap?.clientHeight ?? 0) / 2 - ay * view.zoom;
   };
-  let fitted = false;
+  // Last usable 2D viewport size, in CSS pixels. A zero width requests an initial restore.
+  let cameraW = 0;
+  let cameraH = 0;
   // The camera (pan and zoom) is remembered per file and comes back when it is opened again.
   const camKey = () => `openbone.camera:${fileName()}`;
   let savedCam = "";
   function restoreCamera(): boolean {
     try {
-      const v = JSON.parse(localStorage.getItem(camKey()) ?? "null") as { x: number; y: number; zoom: number } | null;
+      const v = JSON.parse(localStorage.getItem(camKey()) ?? "null") as { x: number; y: number; zoom: number; w?: number; h?: number } | null;
       if (!v || ![v.x, v.y, v.zoom].every(Number.isFinite) || v.zoom <= 0) return false;
-      Object.assign(view, v);
+      Object.assign(view, { x: v.x, y: v.y, zoom: v.zoom });
+      // Earlier preferences stored only the transform. Keep that view as-is on first load.
+      cameraW = v.w && Number.isFinite(v.w) && v.w > 0 ? v.w : wrap.clientWidth;
+      cameraH = v.h && Number.isFinite(v.h) && v.h > 0 ? v.h : wrap.clientHeight;
       savedCam = JSON.stringify(v);
       return true;
     } catch {
@@ -307,8 +312,8 @@ export function Viewport() {
   }
   let camTick = 0;
   function saveCamera() {
-    if (!fitted || ++camTick % 30) return; // about twice a second is plenty
-    const now = JSON.stringify({ x: Math.round(view.x), y: Math.round(view.y), zoom: Math.round(view.zoom * 1000) / 1000 });
+    if (++camTick % 30) return; // about twice a second is plenty
+    const now = JSON.stringify({ x: Math.round(view.x), y: Math.round(view.y), zoom: Math.round(view.zoom * 1000) / 1000, w: cameraW, h: cameraH });
     if (now === savedCam) return;
     savedCam = now;
     try {
@@ -372,13 +377,13 @@ export function Viewport() {
     return [ax - d.originX, d.originY - ay];
   };
 
-  const fit = () => {
+  const fitForSize = (w: number, h: number) => {
     const d = store.doc;
-    const w = wrap.clientWidth;
-    const h = wrap.clientHeight;
-    view.zoom = Math.min(w / (d.width + 80), h / (d.height + 80), 2);
-    view.x = (w - d.width * view.zoom) / 2;
-    view.y = (h - d.height * view.zoom) / 2;
+    const zoom = Math.min(w / (d.width + 80), h / (d.height + 80), 2);
+    return { x: (w - d.width * zoom) / 2, y: (h - d.height * zoom) / 2, zoom };
+  };
+  const fit = () => {
+    Object.assign(view, fitForSize(wrap.clientWidth, wrap.clientHeight));
   };
 
   createEffect(
@@ -520,12 +525,25 @@ export function Viewport() {
       canvas.height = Math.round(h * dpr);
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
-      if (!fitted && w > 0) {
-        if (!restoreCamera()) fit();
-        fitted = true;
-      }
     }
-    saveCamera();
+    if (!zView() && !view3d() && w > 0 && h > 0) {
+      if (!cameraW && !restoreCamera()) fit();
+      if (cameraW && (w !== cameraW || h !== cameraH)) {
+        // Recognize Fit to the precision saved by saveCamera. For a manual view keep the
+        // same artboard point at the centre and leave its zoom alone.
+        const prev = fitForSize(cameraW, cameraH);
+        const atFit = Math.round(view.x) === Math.round(prev.x) && Math.round(view.y) === Math.round(prev.y)
+          && Math.round(view.zoom * 1000) === Math.round(prev.zoom * 1000);
+        if (atFit) fit();
+        else {
+          view.x += (w - cameraW) / 2;
+          view.y += (h - cameraH) / 2;
+        }
+      }
+      cameraW = w;
+      cameraH = h;
+      saveCamera();
+    }
     const d = store.doc;
     const s = ensureSkeleton();
     pose(s, dt);
@@ -2631,7 +2649,7 @@ export function Viewport() {
   createEffect(
     on(fileName, () => {
       savedCam = "";
-      if (fitted && !restoreCamera()) fit();
+      cameraW = 0;
     }, { defer: true }),
   );
   createEffect(

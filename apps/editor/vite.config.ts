@@ -174,7 +174,7 @@ function about(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [solid(), examples(), mediapipe(), playerBundle(), webPlayerBundle(), about()],
+  plugins: [solid(), ...(process.env.HARBOR_EXAMPLES ? [examples()] : []), mediapipe(), playerBundle(), webPlayerBundle(), about()],
   server: { port: Number(process.env.PORT) || 5180, strictPort: false },
   optimizeDeps: { exclude: ["quickjs-emscripten"] },
   build: { target: "es2022", rollupOptions: { input: { editor: path.resolve(__dirname, "index.html"), player: path.resolve(__dirname, "player.html") } } },

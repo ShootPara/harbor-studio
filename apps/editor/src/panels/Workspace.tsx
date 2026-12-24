@@ -103,8 +103,8 @@ function dropTarget(x: number, y: number): Drop | null {
   if (x < main.left + EDGE) return { dock: "left", rect: docked("left") ?? strip(main.left, main.top, DEFAULT_SIZE.left, main.height) };
   if (x > main.right - EDGE) return { dock: "right", rect: docked("right") ?? strip(main.right - DEFAULT_SIZE.right, main.top, DEFAULT_SIZE.right, main.height) };
   if (y > main.bottom - EDGE) {
-    const center = document.querySelector<HTMLElement>(".center")!.getBoundingClientRect();
-    return { dock: "bottom", rect: docked("bottom") ?? strip(center.left, main.bottom - DEFAULT_SIZE.bottom, center.width, DEFAULT_SIZE.bottom) };
+    const h = Math.min(DEFAULT_SIZE.bottom, limit("bottom"));
+    return { dock: "bottom", rect: docked("bottom") ?? strip(main.left, main.bottom - h, main.width, h) };
   }
   return null;
 }
@@ -250,10 +250,25 @@ function GroupSplitter(p: { dock: DockId }) {
   );
 }
 
+// Clamp the displayed size, keeping the preferred layout intact on a smaller monitor.
+const [bounds, setBounds] = createSignal({ width: 1440, height: 860 });
+export function measureWorkspace(el: HTMLElement) {
+  const observer = new ResizeObserver(([entry]) => setBounds(entry.contentRect));
+  observer.observe(el);
+  onCleanup(() => observer.disconnect());
+}
+function limit(dock: DockId) {
+  const { width, height } = bounds();
+  // Reserve the stage plus one pixel for each splitter. Side docks share the remaining width.
+  const available = dock === "bottom" ? height - 201 : (width - 442) / 2;
+  return Math.max(MIN_SIZE[dock], Math.floor(available));
+}
+const displayedSize = (dock: DockId) => Math.min(layout()[dock].size, limit(dock));
+
 export function Dock(p: { id: DockId }) {
   const state = () => layout()[p.id];
   const style = (): JSX.CSSProperties =>
-    p.id === "bottom" ? { height: `min(${state().size}px, calc(100% - 140px))` } : { width: `min(${state().size}px, 45vw)` };
+    p.id === "bottom" ? { height: `${displayedSize(p.id)}px` } : { width: `${displayedSize(p.id)}px` };
   const share = (r: number): JSX.CSSProperties => ({ flex: `${r} 1 0` });
   return (
     <Show when={state().panels.length}>
@@ -278,11 +293,9 @@ export function Splitter(p: { dock: DockId }) {
   let cleanup: (() => void) | null = null;
   onCleanup(() => cleanup?.());
   const sizeAt = (x: number, y: number) => {
-    const main = document.querySelector<HTMLElement>(".main")!.getBoundingClientRect();
-    const center = document.querySelector<HTMLElement>(".center")!.getBoundingClientRect();
-    if (p.dock === "left") return Math.min(x - main.left, main.width * 0.45);
-    if (p.dock === "right") return Math.min(main.right - x, main.width * 0.45);
-    return Math.min(center.bottom - y, center.height - 140);
+    const box = document.querySelector<HTMLElement>(".editor-workspace")!.getBoundingClientRect();
+    const size = p.dock === "left" ? x - box.left : p.dock === "right" ? box.right - x : box.bottom - y;
+    return Math.min(size, limit(p.dock));
   };
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -308,8 +321,8 @@ export function Splitter(p: { dock: DockId }) {
     const grow = p.dock === "right" ? ["ArrowLeft"] : p.dock === "left" ? ["ArrowRight"] : ["ArrowUp"];
     const shrink = p.dock === "right" ? ["ArrowRight"] : p.dock === "left" ? ["ArrowLeft"] : ["ArrowDown"];
     const step = e.shiftKey ? 64 : 16;
-    if (grow.includes(e.key)) setDockSize(p.dock, layout()[p.dock].size + step);
-    else if (shrink.includes(e.key)) setDockSize(p.dock, layout()[p.dock].size - step);
+    if (grow.includes(e.key)) setDockSize(p.dock, Math.min(displayedSize(p.dock) + step, limit(p.dock)));
+    else if (shrink.includes(e.key)) setDockSize(p.dock, displayedSize(p.dock) - step);
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -321,7 +334,8 @@ export function Splitter(p: { dock: DockId }) {
         role="separator"
         aria-orientation={vertical ? "vertical" : "horizontal"}
         aria-valuemin={MIN_SIZE[p.dock]}
-        aria-valuenow={layout()[p.dock].size}
+        aria-valuemax={limit(p.dock)}
+        aria-valuenow={displayedSize(p.dock)}
         aria-label={`Resize ${p.dock} panel`}
         tabIndex={0}
         title="Drag to resize · double-click to reset"

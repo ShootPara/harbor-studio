@@ -1,6 +1,4 @@
 import { createDocument } from "@openbone/core";
-import { checkForUpdates, checkingForUpdates, installUpdate, updateAvailable } from "./updates.ts";
-import { openMcpConfig } from "./panels/McpConfig.tsx";
 import { confirmDiscard } from "./destructive.ts";
 import { createSignal } from "solid-js";
 import { bridgeStatus } from "./bridge.ts";
@@ -187,7 +185,7 @@ const recentItems = (): MenuItem[] => {
 export function mainMenu(): MenuItem[] {
   const locked = playActive();
   return [
-    { label: "New project", action: newProject, disabled: locked },
+    { label: "New rig", action: newProject, disabled: locked },
     { label: "Open…", shortcut: "file.open", disabled: locked },
     ...(isDesktop() ? [{ label: "Open recent", submenu: recentItems(), disabled: locked }] : []),
     { label: "Save", shortcut: "file.save" },
@@ -202,16 +200,10 @@ export function mainMenu(): MenuItem[] {
     { label: watching() ? `Watch art for changes (${shortList(watchedFolders())})` : "Watch art for changes", checked: watching(), action: () => void toggleWatching().catch((e) => toast((e as Error).message, "error")) },
     { label: "Watch folder…", action: () => void watchFolder().catch((e) => toast((e as Error).message, "error")) },
     "sep",
-    { label: "Examples…", action: () => setExamplesOpen(true), disabled: locked },
-    "sep",
     { label: "Layout", submenu: layoutItems(), disabled: locked },
     { label: "Show panel", submenu: panelItems(), disabled: locked },
     "sep",
     { label: "Keyboard shortcuts", shortcut: "help.shortcuts", action: () => setShortcutsOpen(true) },
-    { label: "Connect an AI agent (MCP config)…", action: openMcpConfig },
-    updateAvailable()
-      ? { label: `Update to OpenBone ${updateAvailable()!.version}…`, action: () => void installUpdate() }
-      : { label: checkingForUpdates() ? "Checking for updates…" : "Check for updates…", disabled: checkingForUpdates(), action: () => void checkForUpdates(true) },
     { label: "About OpenBone", action: () => setAboutOpen(true) },
   ];
 }
@@ -333,5 +325,5 @@ export function contextItems(target: HTMLElement): MenuItem[] | null {
     ];
   }
   if (row) return [...selectionItems(), "sep", ...editItems()];
-  return [...editItems(), "sep", { label: "Save", shortcut: "file.save" }, { label: "Export…", shortcut: "file.export" }, { label: "Examples…", action: () => setExamplesOpen(true) }, "sep", { label: "Layout", submenu: layoutItems() }];
+  return [...editItems(), "sep", { label: "Save", shortcut: "file.save" }, { label: "Export…", shortcut: "file.export" }, "sep", { label: "Layout", submenu: layoutItems() }];
 }

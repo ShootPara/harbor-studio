@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OpenBone",
-  "version": "0.5.0",
-  "identifier": "org.openbone.editor",
+  "productName": "Harbor Studio",
+  "version": "1.1.0",
+  "identifier": "com.slopcopy.harborstudio",
   "build": {
     "beforeDevCommand": "pnpm --filter @openbone/editor dev",
     "devUrl": "http://localhost:5180",
-    "beforeBuildCommand": "pnpm --filter @openbone/editor build",
+    "beforeBuildCommand": "node ../../production/package.mjs && pnpm --filter @openbone/editor build",
     "frontendDist": "../../editor/dist"
   },
   "app": {
@@ -14,7 +14,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "OpenBone",
+        "title": "Harbor Studio",
         "width": 1440,
         "height": 900,
         "minWidth": 900,
@@ -40,12 +40,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "publisher": "UXCentury",
-    "copyright": "\u00a9 UXCentury and the OpenBone contributors, MIT licence",
+    "publisher": "SlopCopy",
+    "copyright": "© UXCentury and the OpenBone contributors, MIT licence",
     "category": "GraphicsAndDesign",
-    "shortDescription": "Open-source 2D skeletal animation editor",
-    "longDescription": "OpenBone is an open-source 2D skeletal animation editor: bone rigging, interactive state machines, sound, and an MCP server so AI agents can animate for you.",
-    "homepage": "https://github.com/UXCentury/open-bone",
+    "shortDescription": "2D animation and episode studio",
+    "longDescription": "Edit shots, rig characters and direct animated episodes. Built on OpenBone.",
     "license": "MIT",
     "licenseFile": "../../../LICENSE",
     "macOS": {
@@ -54,7 +53,8 @@
     },
     "windows": {
       "nsis": {
-        "installMode": "both"
+        "installMode": "currentUser",
+        "compression": "zlib"
       }
     },
     "linux": {
@@ -67,6 +67,10 @@
       "rpm": {
         "release": "1"
       }
+    },
+    "resources": {
+      "runtime/": "runtime/"
     }
-  }
+  },
+  "mainBinaryName": "HarborStudio"
 }

@@ -17,3 +17,21 @@ apps/editor/dist
 /.build/
 /.swiftpm/
 /Package.resolved
+
+/apps/desktop/src-tauri/runtime/
+
+# Workstation settings and disposable acceptance profiles
+.env
+.env.*
+dev.vars
+*.local
+provider-files.json
+session.json
+*.sqlite
+*.sqlite-*
+*.db
+__pycache__/
+*.pyc
+*.pem
+*.key
+*.pfx

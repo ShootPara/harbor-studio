@@ -4,10 +4,7 @@ import { parseDocument } from "@openbone/core";
 import { confirmDiscard } from "../destructive.ts";
 import { enterAnimate } from "../edit.ts";
 import { For, type JSX, Show, createEffect, createSignal, onCleanup } from "solid-js";
-import { McpConfigButton } from "./McpConfig.tsx";
-import { currentVersion, installUpdate, updateAvailable } from "../updates.ts";
-import { bridgeStatus, connectBridge, disconnectBridge, bridgeUndo, bridgeRedo } from "../bridge.ts";
-import { agentAction } from "../agent-fx.ts";
+import { bridgeStatus, bridgeUndo, bridgeRedo } from "../bridge.ts";
 import { imageSize, readFileAsDataUrl } from "../images.ts";
 import { closeMenu, menuOpen, menuOwner, openMenu } from "../menu.tsx";
 import { mainMenu } from "../editor-menus.ts";
@@ -15,9 +12,9 @@ import { offerAssetFolderIfMissing, openProject } from "../storage.ts";
 import {
   apply,
   fileName,
+  modified,
   loadDocument,
   mode,
-  openExample,
   selectedBoneId,
   setMode,
   setSelection,
@@ -121,7 +118,7 @@ export function Toolbar() {
   window.addEventListener("resize", onResize);
   onCleanup(() => window.removeEventListener("resize", onResize));
   const narrow = () => width() < 1680;
-  // Narrower still: the file name, the ⌨ button (? and Ctrl/⌘+K still work) and the "Comp" label go.
+  // Keep the file visible even when the shortcut button and "Comp" label collapse.
   const veryNarrow = () => width() < 1400;
   let fileInput!: HTMLInputElement;
   let menuBtn!: HTMLButtonElement;
@@ -146,8 +143,15 @@ export function Toolbar() {
 
   return (
     <header class="toolbar">
-      <div class="brand">
-        <img class="logo" src={`${import.meta.env.BASE_URL}logo-mark.svg`} alt="" width="14" height="18" /> OpenBone
+      <div class="brand" title={`${fileName()}${modified() ? " · Unsaved changes" : ""}`}>
+        <img class="logo" src={`${import.meta.env.BASE_URL}logo-mark.svg`} alt="" width="14" height="18" />
+        <div class="file-context">
+          OpenBone
+          <span class="filename">
+            <Show when={modified()}><span class="dirty" aria-label="Unsaved changes" role="img">● </span></Show>
+            {fileName()}
+          </span>
+        </div>
       </div>
       <div class="group">
         <button
@@ -155,7 +159,7 @@ export function Toolbar() {
           classList={{ open: menuOpen() && menuOwner() === menuBtn }}
           ref={menuBtn}
           aria-haspopup="menu"
-          title="Menu: new, open, save, export, examples, layout"
+          title="Menu: new, open, save, export, layout"
           onClick={() => {
             if (menuOpen() && menuOwner() === menuBtn) return closeMenu();
             const r = menuBtn.getBoundingClientRect();
@@ -310,37 +314,6 @@ export function Toolbar() {
             <Icon name="keyboard" />
           </button>
         </div>
-      </Show>
-      <div class="group">
-        <Show
-          when={bridgeStatus() === "connected"}
-          fallback={
-            <button title="Connect to a running OpenBone MCP server (live agent editing)" onClick={() => connectBridge()}>
-              <Icon name="mcp" /> {bridgeStatus() === "connecting" ? "Connecting…" : narrow() ? "MCP" : "Connect MCP"}
-            </button>
-          }
-        >
-          <button class="live" onClick={disconnectBridge} title="Live-synced with the MCP server. Click to disconnect."><Icon name="circle" size={8} fill /> Live MCP</button>
-          <Show when={agentAction()}>
-            {(a) => (
-              <span class="agent-pill" role="status" aria-live="polite" title={`The agent's latest edit (${a().count} this burst)`}>
-                <span class="agent-dot" />
-                <span class="agent-text">{a().text}</span>
-              </span>
-            )}
-          </Show>
-        </Show>
-        <McpConfigButton compact />
-        <Show when={updateAvailable()}>
-          {(u) => (
-            <button class="update-btn" title={`OpenBone ${u().version} is available (you have ${currentVersion()}). Click to download it.`} onClick={() => void installUpdate()}>
-              <Icon name="update" /> {narrow() ? u().version : `Update to ${u().version}`}
-            </button>
-          )}
-        </Show>
-      </div>
-      <Show when={!veryNarrow()}>
-        <span class="filename" title={fileName()}>{fileName()}</span>
       </Show>
     </header>
   );

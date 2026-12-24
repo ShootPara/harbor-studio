@@ -425,6 +425,7 @@ export function Timeline() {
   };
 
   const timelineKeys = (e: KeyboardEvent) => {
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select"))) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     const take = () => {
@@ -544,10 +545,10 @@ export function Timeline() {
             class="rec"
             classList={{ on: autoKey() }}
             aria-pressed={autoKey()}
-            title={autoKey() ? "Recording: dragging bones in Animate mode sets keys (keys past the end extend the animation). Click to stop." : "Not recording: click so dragging bones in Animate mode sets keys"}
+            title={autoKey() ? "Auto-key is on. Moving bones in Animate mode sets keys and can extend the animation." : "Turn on Auto-key to set keys when moving bones in Animate mode."}
             onClick={() => setAutoKey(!autoKey())}
           >
-            <Icon name="record" size={10} fill /> Rec
+            <Icon name="key" size={10} fill /> Auto-key
           </button>
           <button
             class="scrub-btn"
@@ -687,9 +688,9 @@ export function Timeline() {
         >
           Keys <Icon name="chevronDown" size={12} />
         </button>
-        <label class="check" title="Zoom">
+        <label class="check timeline-zoom" title="Zoom timeline">
           <Icon name="zoom" />
-          <input type="range" min="60" max="800" value={pps()} onInput={(e) => setPps(Number(e.currentTarget.value))} />
+          <input type="range" aria-label="Zoom timeline" min="60" max="800" value={pps()} onInput={(e) => setPps(Number(e.currentTarget.value))} />
         </label>
       </div>
       <Show

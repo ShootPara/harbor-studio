@@ -1,0 +1,51 @@
+# Harbor Studio 1.1.0 · Windows x64
+
+24 December 2026 · [Download](https://github.com/ShootPara/harbor-studio/releases/tag/v1.1.0) · [Install and recover](BUILD-WINDOWS.md) · [Practice episode](../production/PRACTICE.md)
+
+The per-user setup is unsigned. The installed program opened from its desktop shortcut and the live MCP service reported 1.1.0. The release executable matched the build with its NSIS marker and all 67 runtime files matched staging. The earlier working profile was backed up before installation.
+
+## Changes
+
+- **Timeline** — Trim action and sound clips by dragging their edges or using the keyboard. Zoom into a shot without changing the dock height. Sparse pose edits leave unaffected motion channels alone. [Controls and examples](../production/TIMELINE.md)
+- **Characters** — Register limbs and pivots independently in different views. Compare artwork against a revised PSD, map renamed or moved layers, preview selected replacements and undo the batch together. [Artwork guide](../production/VISUAL.md)
+- **Voice casting** — Save separate model choices and settings for draft readings and voice conversion. Enter IDs manually with a restricted directory. Permission and credit errors have separate remedies. The host decodes returned speech before offering it. [Audio guide](../production/MEDIA.md)
+- **Automation** — 41 MCP tools use protocol v1. [Tool guide](../production/HOST.md) · [Fields](../production/CONTRACT.md)
+
+## What passed
+
+| Check | Evidence |
+| --- | --- |
+| Source checks | All 42 versions agree. TypeScript and 830 inherited tests in 113 files passed. 55 studio tests passed. A subset of 19 tests passed against the installed runtime. |
+| Editing | The Edge walkthrough used the built frontend and a disposable profile. Timeline checks covered four sizes from 640 × 480 through 1280 × 720 at simulated 1.5 device scale, forced colors, focus, keyboard edits, drag cancellation, locks, Undo and Redo. A real layered PSD fixture exercised selective replacement and restored the prior bindings on Undo. |
+| Harbor Post | [Three independent reconstructions](HARBOR-ROUTES.md) matched the reference on all 240 full-HD frames per route. Three separate movie exports produced identical decoded picture and audio hashes. |
+| Dockside | Two shots, imported art, camera and sound matched at all 192 preview frames at 480 × 270. The ZIP reopened with its own ID and delivered 192 frames of 1080p24 and 384,000 decoded stereo sample frames. |
+| Longer episode | A 36-shot, two-minute 1080p24 render on the installed runtime completed in 57.845 seconds. At the sampled boundaries the Node host used 82–94 MiB of resident memory, with a 105 MiB observed peak during progress updates. This excludes FFmpeg and other processes. Output had 2,880 frames and 5,760,000 decoded sample frames. The scratch directory was empty afterward. |
+| Recording | A physical USB microphone was available to Edge. A brief capture through the editor and installed 1.0 host reopened with 45 frames, 13 mouth keys and one alternative. The isolated profile was discarded. This verifies capture and persistence, not speech intelligibility or native WebView2 permission prompts. |
+| Delivery | VEGAS Pro 19 saved and reopened the full-picture and shot assemblies. Twelve picture checks passed. Maximum absolute stereo PCM error over 480,000 pairs was zero for the reference and one count for shot assembly. |
+| Upgrade and rollback | The native Windows app opened a fresh isolated profile without development tools on PATH. After 1.0 → 1.1 installation, the project retained all three shots and sound events. Reinstalling 1.0 with the matching profile copy restored the same identity and revision. The final setup returned the workstation to 1.1. |
+
+## Limits and next checks
+
+The live ElevenLabs API rejected both text to speech and voice conversion for missing permissions. Directory and credit reads were also restricted. Tests with simulated responses cover successful conversion handling and failures. No paid voice result, remaining balance or preferred speech model was established. The optional integration needs a key with the relevant permissions to complete the live comparison.
+
+A studio actor can have multiple articulated views and one active baked rig view. A rig bake is limited to two seconds and 32 MiB. Separately import new PSD layers that have no existing binding. Keep an independent copy of source artwork and audio before final dialogue lock.
+
+A second clean Windows machine, physical removal of a working library drive, hardware DPI changes, native screen reader and touch input remain unverified. The current machine already has WebView2, FFmpeg and VEGAS. Portable storage failure tests used local paths.
+
+## Reproduce
+
+Start with the [Windows build commands](BUILD-WINDOWS.md). The Python checks use Python 3.10+, Playwright and installed Edge. Run these separately from the source root after building and installing. Each uses disposable projects. The microphone check defaults to the bundled audio fixture. Add `--microphone` only for an intentional, brief local recording.
+
+```powershell
+$env:HARBOR_TEST_RUNTIME = Join-Path $env:LOCALAPPDATA 'Harbor Studio\runtime'
+$env:HARBOR_TEST_NODE = Join-Path $env:HARBOR_TEST_RUNTIME 'node.exe'
+node --test production/host.test.mjs production/art-check.test.mjs
+py production/timeline-check.py
+py production/casting-check.py
+py production/harbor-routes.py
+py production/episode-check.py
+py production/input-check.py
+& $env:HARBOR_TEST_NODE production/long-check.mjs
+```
+
+The [screenshots script](../production/screenshots.py) uses the offline practice project. The Dockside walkthrough saves additional screenshots in `dist/checks`. Its transparent otter is an original generated test asset from the 1.0 image comparison. [Earlier release report](RELEASE-1.0.md) · [Historical build records](HISTORY.md)

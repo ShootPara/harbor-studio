@@ -1,0 +1,15 @@
+.rig-workspace { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.rig-nav { display: flex; align-items: center; gap: 14px; padding: 7px 12px; color: #e4edf4; background: #111821; border-bottom: 1px solid #34404a; }
+.rig-nav > * { white-space: nowrap; }
+.rig-nav strong { color: #67dfc6; letter-spacing: .02em; }
+.rig-nav button { font-weight: 600; padding: 5px 12px; background: transparent; border-color: #3b4958; border-radius: 6px; }
+.rig-nav .primary { background: #78e3c6; color: #092b29; border-color: transparent; }
+.rig-nav .primary:hover:not(:disabled) { background: #9ff6dc; }
+.rig-path, .rig-cycle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rig-path { flex: 1; }
+.rig-cycle { color: #acbacf; max-width: 30vw; }
+.rig-message { text-align: center; margin: 10vh auto; }
+.rig-body { min-height: 0; min-width: 0; }
+@media(max-width:940px) { .rig-nav { gap:7px } .rig-nav button { padding-inline:8px } .rig-nav strong{ display:none } }
+@media(max-width:640px) { .rig-nav { flex-wrap:wrap } .rig-nav .primary { margin-left:auto } }
+@media (max-width: 660px) { .rig-path, .rig-cycle { display: none; } .rig-nav strong { margin-right: auto; } }

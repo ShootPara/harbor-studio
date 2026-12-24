@@ -67,13 +67,16 @@ function countLayers(ls: PsdLayer[], includeHidden: boolean): { layers: number; 
 }
 
 export async function importPsd(file: File) {
-  let psd: { width: number; height: number; children?: PsdLayer[] };
+  let psd: { width: number; height: number; children?: PsdLayer[]; colorMode?: number; bitsPerChannel?: number };
   try {
     const { readPsd } = await import("ag-psd");
     psd = readPsd(await file.arrayBuffer(), { skipCompositeImageData: true, skipThumbnail: true, useImageData: false }) as typeof psd;
   } catch (e) {
     toast(`Could not read ${file.name}: ${(e as Error).message}`, "error");
     return;
+  }
+  if (psd.colorMode !== 3 || psd.bitsPerChannel !== 8) {
+    return toast("Export a layered RGB copy with 8 bits per channel. The original file has not changed.", "error");
   }
   const top = psd.children ?? [];
   const all = countLayers(top, true);
@@ -124,19 +127,20 @@ export async function importPsd(file: File) {
   const asBones = r.groups === "bones";
 
   // Encode every layer first (async), then build the rig in one transaction.
-  type Item = { layer: PsdLayer; src: string; parentKey: string | null };
+  type Item = { hidden: boolean; layer: PsdLayer; src: string; parentKey: string | null };
   const items: Item[] = [];
   const groups: { key: string; name: string; parentKey: string | null; layer: PsdLayer }[] = [];
-  const walk = (ls: PsdLayer[], parentKey: string | null, path: string) => {
+  const walk = (ls: PsdLayer[], parentKey: string | null, path: string, parentHidden = false) => {
     // ag-psd lists layers bottom to top, which is back-to-front draw order.
     ls.forEach((l, i) => {
-      if (l.hidden && !includeHidden) return;
+      const hidden = parentHidden || !!l.hidden;
+      if (hidden && !includeHidden) return;
       if (l.children) {
         if (!bounds(l, includeHidden)) return;
         const key = `${path}/${i}`;
         if (asBones) groups.push({ key, name: l.name || "group", parentKey, layer: l });
-        walk(l.children, asBones ? key : parentKey, key);
-      } else if (l.canvas && bounds(l, includeHidden)) items.push({ layer: l, src: l.canvas.toDataURL("image/png"), parentKey });
+        walk(l.children, asBones ? key : parentKey, key, hidden);
+      } else if (l.canvas && bounds(l, includeHidden)) items.push({ hidden, layer: l, src: l.canvas.toDataURL("image/png"), parentKey });
     });
   };
   walk(top, null, "");
@@ -184,7 +188,7 @@ export async function importPsd(file: File) {
         newSlots.push(slot.id);
         const [sx, sy] = toSkeleton((b.left + b.right) / 2, (b.top + b.bottom) / 2);
         const [lx, ly] = localIn(bone, sx, sy);
-        store.apply("addRegion", { slot: slot.id, image: img.id, name, x: Math.round(lx * 100) / 100, y: Math.round(ly * 100) / 100, activate: !l.hidden });
+        store.apply("addRegion", { slot: slot.id, image: img.id, name, x: Math.round(lx * 100) / 100, y: Math.round(ly * 100) / 100, activate: !it.hidden });
       }
     });
   } catch (e) {

@@ -1,20 +1,10 @@
 import info from "virtual:openbone-about";
 import { createSignal } from "solid-js";
-import { logActivity } from "./activity.ts";
+
 import { toast } from "./state.ts";
-import { isDesktop } from "./storage.ts";
 
-/**
- * Update checker: asks GitHub for the latest OpenBone release and compares it with this build. On desktop the
- * Update button downloads the installer for this system (Windows .exe, macOS .dmg, Linux AppImage/.deb/.rpm) in the
- * browser; elsewhere it opens the release page. Checks by itself at most once a day on desktop; ☰ Menu → Check for
- * updates checks now.
- */
 
-const API = "https://api.github.com/repos/UXCentury/open-bone/releases/latest";
-const RELEASES = "https://github.com/UXCentury/open-bone/releases/latest";
-const LAST_CHECK = "openbone.updates.lastCheck";
-const DAY = 24 * 3600 * 1000;
+
 
 export interface UpdateInfo {
   version: string;
@@ -25,8 +15,8 @@ export interface UpdateInfo {
   notes: string;
 }
 
-const [available, setAvailable] = createSignal<UpdateInfo | null>(null);
-const [checking, setChecking] = createSignal(false);
+const [available] = createSignal<UpdateInfo | null>(null);
+const [checking] = createSignal(false);
 export { available as updateAvailable, checking as checkingForUpdates };
 
 export const currentVersion = () => info.version;
@@ -72,77 +62,7 @@ export function pickInstaller(assets: { name: string; browser_download_url: stri
   return null;
 }
 
-async function openExternal(url: string) {
-  if (isDesktop()) {
-    try {
-      const { openUrl } = await import("@tauri-apps/plugin-opener");
-      await openUrl(url);
-      return;
-    } catch {
-      /* fall back to a new window */
-    }
-  }
-  window.open(url, "_blank", "noopener");
-}
 
-/** Download the new version's installer (or open the release page when there is none for this system). */
-export async function installUpdate(u: UpdateInfo | null = available()) {
-  if (!u) return openExternal(RELEASES);
-  if (u.download && isDesktop()) {
-    logActivity("system", `Downloading OpenBone ${u.version} (${u.download.name}): run it when it finishes to update`);
-    toast(`Downloading ${u.download.name}: open it when it finishes to install OpenBone ${u.version}`);
-    return openExternal(u.download.url);
-  }
-  return openExternal(u.page);
-}
-
-/**
- * Check GitHub for a newer release. `manual` reports "up to date" and errors too; automatic checks stay quiet unless
- * there is an update.
- */
-export async function checkForUpdates(manual = false): Promise<UpdateInfo | null> {
-  if (checking()) return available();
-  setChecking(true);
-  try {
-    const res = await fetch(API, { headers: { Accept: "application/vnd.github+json" } });
-    if (!res.ok) throw new Error(res.status === 403 ? "GitHub's rate limit was reached; try again in a while" : `GitHub answered ${res.status}`);
-    const r = (await res.json()) as { tag_name: string; html_url: string; body?: string; draft?: boolean; prerelease?: boolean; assets?: { name: string; browser_download_url: string }[] };
-    try {
-      localStorage.setItem(LAST_CHECK, String(Date.now()));
-    } catch {
-      /* storage unavailable */
-    }
-    const latest = r.tag_name.replace(/^v/, "");
-    if (r.draft || r.prerelease || compareVersions(latest, info.version) <= 0) {
-      setAvailable(null);
-      if (manual) toast(`OpenBone ${info.version} is the latest version`);
-      logActivity("system", `Checked for updates: ${info.version} is the latest`);
-      return null;
-    }
-    const u: UpdateInfo = { version: latest, page: r.html_url || RELEASES, download: pickInstaller(r.assets ?? [], detectOs()), notes: r.body ?? "" };
-    setAvailable(u);
-    logActivity("system", `OpenBone ${latest} is available (you have ${info.version})`);
-    toast(`OpenBone ${latest} is available (you have ${info.version})`, "info", { label: isDesktop() && u.download ? "Update" : "See what's new", run: () => installUpdate(u) });
-    return u;
-  } catch (e) {
-    const msg = `Couldn't check for updates: ${(e as Error).message}`;
-    if (manual) toast(msg, "error");
-    else logActivity("system", msg);
-    return null;
-  } finally {
-    setChecking(false);
-  }
-}
-
-/** On desktop, check once a day in the background (a few seconds after start, so it doesn't slow loading). */
-export function scheduleUpdateCheck() {
-  if (!isDesktop() || info.version.includes("dev")) return;
-  let last = 0;
-  try {
-    last = Number(localStorage.getItem(LAST_CHECK) ?? 0);
-  } catch {
-    /* storage unavailable */
-  }
-  if (Date.now() - last < DAY) return;
-  setTimeout(() => void checkForUpdates(false), 5000);
-}
+export async function installUpdate(_u?:UpdateInfo|null) {toast("Use the Harbor Studio installer to update.")}
+export async function checkForUpdates(manual=false):Promise<UpdateInfo|null>{if(manual)await installUpdate();return null}
+export function scheduleUpdateCheck() {}

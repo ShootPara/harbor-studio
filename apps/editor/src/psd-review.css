@@ -1,0 +1,29 @@
+.psd-review{box-sizing:border-box;width:min(1030px,96vw);max-height:94vh;padding:17px 20px;color:#e1edf4;background:#17232f;border:1px solid #486077;border-radius:12px;font:14px/1.4 system-ui}
+.psd-review[open]{display:flex;flex-direction:column;gap:10px}
+.psd-review::backdrop{background:#050c16bf}
+.psd-review header,.psd-review footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.psd-review header strong{font-size:18px}
+.psd-review header span,.psd-review p,.psd-review small{color:#b1c9db;overflow-wrap:anywhere;margin:0}
+.psd-work{display:grid;grid-template-columns:38% 1fr;gap:16px;min-height:180px;height:min(57vh,575px)}
+.psd-work section{display:grid;grid-template-rows:1fr 1fr;gap:8px;min-height:0}
+.psd-review figure{margin:0;display:flex;min-height:0;flex-direction:column;gap:4px}
+.psd-review figcaption,.psd-review summary{color:#89e7d6;font-weight:600}
+.psd-review canvas,.psd-review img{background:repeating-conic-gradient(#25374b 0 25%,#30485e 0 50%) 50% / 18px 18px;object-fit:contain}
+.psd-review canvas{min-height:0;width:100%;height:100%}
+.psd-rows{min-width:0;overflow:auto;border-top:1px solid #354b61}
+.psd-row{display:grid;grid-template-columns:20px 55px 55px 1fr;gap:10px;align-items:center;padding:10px 6px;border-bottom:1px solid #354b61}
+.psd-row:has(>input:checked){background:#1d3943}
+.psd-row>div{grid-column:4;display:grid;min-width:0;gap:4px}
+.psd-row b{overflow-wrap:anywhere}
+.psd-row img{width:55px;height:65px;border-radius:5px}
+.psd-row select{width:100%;min-width:0;background:#101d2b;color:inherit;padding:6px;border:1px solid #455b71;border-radius:4px}
+.psd-row label{font-size:12px;cursor:pointer}
+.psd-row input{appearance:auto;accent-color:#75e1cc;vertical-align:middle;width:15px;height:15px;margin:0 6px 0 0}
+.psd-review details{max-height:14vh;overflow:auto}
+.psd-review summary{cursor:pointer}
+.psd-review footer span{flex:1}
+.psd-review button{color:#e1edf4;border:1px solid #425872;background:#243647;padding:6px 13px;border-radius:5px}
+.psd-review .apply{background:#76e0ca;color:#0f222b}
+.psd-review button:disabled{opacity:.55}
+@media(max-width:730px){.psd-work{grid-template-columns:30% 1fr}.psd-row{grid-template-columns:18px 34px 34px 1fr;gap:5px}.psd-row img{width:34px;height:42px}}
+

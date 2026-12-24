@@ -1,7 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { type ActivitySource, activityEntries, clearActivity, markActivitySeen } from "../activity.ts";
-import { bridgeStatus, connectBridge, disconnectBridge } from "../bridge.ts";
-import { McpConfigButton } from "./McpConfig.tsx";
 
 const SOURCE_LABEL: Record<ActivitySource, string> = { you: "You", mcp: "MCP", system: "Editor" };
 
@@ -34,24 +32,10 @@ export function ActivityPanel() {
   return (
     <div class="activity-panel">
       <div class="activity-head">
-        <span class="activity-mcp" classList={{ on: bridgeStatus() === "connected" }}>
-          <span class="dot" aria-hidden="true" />
-          {bridgeStatus() === "connected" ? "MCP connected" : bridgeStatus() === "connecting" ? "MCP connecting…" : "MCP not connected"}
-        </span>
-        <Show
-          when={bridgeStatus() === "connected"}
-          fallback={
-            <button disabled={bridgeStatus() === "connecting"} onClick={() => connectBridge()} title="Connect to a running OpenBone MCP server">
-              Connect
-            </button>
-          }
-        >
-          <button onClick={disconnectBridge}>Disconnect</button>
-        </Show>
-        <McpConfigButton />
+        <span>Rig history</span>
         <span class="spacer" />
         <div class="seg" role="tablist" aria-label="Show">
-          <For each={[["all", "All"], ["mcp", "MCP"], ["you", "You"], ["errors", "Errors"]] as const}>
+          <For each={[["all", "All"], ["you", "You"], ["errors", "Errors"]] as const}>
             {([id, label]) => (
               <button role="tab" aria-selected={filter() === id} classList={{ active: filter() === id }} onClick={() => setFilter(id)}>
                 {label}
@@ -73,7 +57,7 @@ export function ActivityPanel() {
           each={shown()}
           fallback={
             <div class="muted small activity-empty">
-              Edits you make, changes an AI agent makes over MCP, connections and errors appear here.
+              Your edits and rig errors appear here.
             </div>
           }
         >
