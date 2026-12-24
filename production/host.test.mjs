@@ -647,3 +647,44 @@ test("MCP continue freezes an evaluated pose and its held drawing, attached prop
   assert.equal(next.actors[0].cels[0].src,image)
   assert.equal(next.actors[0].cels[0].start,0)
 })
+
+test("a temporary Windows sharing error during session replacement preserves the saved project",async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),"HarborRestart-"))
+  const preload=path.join(home,"lock.cjs")
+  const session=path.join(home,"session.json")
+  const stale=JSON.stringify({pid:-1})
+  fs.writeFileSync(session,stale)
+  fs.writeFileSync(preload,`
+    const fs=require('node:fs'), rename=fs.renameSync
+    let attempts=0
+    fs.renameSync=function(src,dest,...rest){
+      if(dest.endsWith('session.json')){
+        if(fs.readFileSync(dest,'utf8')!==JSON.stringify({pid:-1}))process.exit(21)
+        if(attempts++<3)throw Object.assign(Error('sharing conflict'),{code:['EPERM','EBUSY','EACCES'][attempts-1]})
+        fs.writeFileSync(require('node:path').join(__dirname,'count'),String(attempts))
+      }
+      return rename(src,dest,...rest)
+    }
+  `)
+  const store=openStore(home)
+  const project=base()
+  const create={op:'create',project,requestId:'start',projectId:project.id,expectedRevision:0}
+  store.mutate(create,project,requestHash(create))
+  store.db.close()
+  const child=spawn(exe,['--require',preload,path.join(runtime,'host.mjs'),String(process.pid)],{env:{...process.env,HARBOR_HOME:home},windowsHide:true})
+  t.after(async()=>{
+    if(child.exitCode==null&&child.signalCode==null){const done=once(child,'close');child.kill();await done}
+    fs.rmSync(home,{recursive:true,force:true,maxRetries:5})
+  })
+  for(let i=0;i<160&&child.exitCode==null;i++){
+    const current=JSON.parse(fs.readFileSync(session))
+    if(current.pid===child.pid){
+      const response=await fetch('http://127.0.0.1:'+current.port+'/api',{method:'POST',headers:{authorization:'Bearer '+current.token},body:JSON.stringify({op:'get',projectId:project.id})})
+      assert.deepEqual((await response.json()).project.shots,project.shots)
+      assert.equal(fs.readFileSync(path.join(home,'count'),'utf8'),'4')
+      return
+    }
+    await sleep(30)
+  }
+  assert.fail("Session replacement did not recover")
+})

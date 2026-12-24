@@ -10,10 +10,10 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const runtime = path.join(process.env.LOCALAPPDATA, 'Harbor Studio', 'runtime')
 const home = process.env.HARBOR_HOME
 assert.equal(path.resolve(home), path.join(process.env.TEMP, 'HarborUITest-Installed'))
-const release = path.resolve('dist/windows/1.1.0')
+const release = path.resolve('dist/windows/1.1.1')
 const outputDir = path.join(release, 'Harbor Post')
 fs.mkdirSync(outputDir, { recursive: true })
-const client = new Client({ name: 'release-test', version: '1.1.0' })
+const client = new Client({ name: 'release-test', version: '1.1.1' })
 await client.connect(
   new StdioClientTransport({
     command: path.join(runtime, 'node.exe'),

@@ -1,6 +1,6 @@
 {
   "name": "@openbone/runtime",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "OpenBone runtime: skeletons, animation mixing, state machines, constraints and particles, renderer-agnostic",
   "keywords": [
     "openbone",

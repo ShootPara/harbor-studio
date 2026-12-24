@@ -283,7 +283,7 @@ async function home() {
         ),
       )
       .join('') || '<p>Save your first episode here. Edits are recovered automatically on this PC.</p>') +
-    '</div><footer>Harbor Studio 1.1.0 &nbsp; · &nbsp; Powered by OpenBone &nbsp; · &nbsp; Local session</footer></div>'
+    '</div><footer>Harbor Studio 1.1.1 &nbsp; · &nbsp; Powered by OpenBone &nbsp; · &nbsp; Local session</footer></div>'
   recent = list
   const s = newShot('Pier', 96)
   s.background = 'pier'
@@ -2029,7 +2029,7 @@ async function act(raw) {
     }
     case 'about':
       return modal(
-        'Harbor Studio 1.1.0',
+        'Harbor Studio 1.1.1',
         '<p>Studio host ' +
           esc(status.version) +
           ' · Session ' +

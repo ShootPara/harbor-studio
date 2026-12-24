@@ -187,7 +187,7 @@ async function dispatch(a) {
       return {sessionId}
     case "status":
       return {sessionId,projectId:null,revision:0,savedRevision:0,...(active?store.state(store.meta(active)):{}),
-        selection,openSerial,mcpSeen,jobs:jobs.map(({hash,...j})=>j),outputDir,...scratch.status(),...store.setting("mount"),version:"1.1.0",protocolVersion:1,locking:locking.has(active)}
+        selection,openSerial,mcpSeen,jobs:jobs.map(({hash,...j})=>j),outputDir,...scratch.status(),...store.setting("mount"),version:"1.1.1",protocolVersion:1,locking:locking.has(active)}
     case "scratch":
       if(current||jobs.some(live)) failure("BUSY","Finish or cancel active render jobs before switching scratch folders.")
       return scratch.select(a.path)
@@ -346,9 +346,27 @@ const server=http.createServer(async(req,res)=>{
     else res.destroy()
   }
 })
-server.listen(0,"127.0.0.1",()=>{
-  fs.writeFileSync(sessionFile+".tmp",json({port:server.address().port,token,sessionId,pid:process.pid}),{mode:0o600,flush:true})
-  fs.renameSync(sessionFile+".tmp",sessionFile)
+server.listen(0,"127.0.0.1",async()=>{
+  // Windows can briefly refuse to replace a stale session during recovery.
+  // Keep the old file intact until the complete replacement is ready.
+  const tmp=sessionFile+".tmp"
+  const data=json({port:server.address().port,token,sessionId,pid:process.pid})
+  let written=false
+  for(let attempt=0;!closing;attempt++){
+    try{
+      if(!written){fs.writeFileSync(tmp,data,{mode:0o600,flush:true});written=true}
+      fs.renameSync(tmp,sessionFile)
+      return
+    }catch(error){
+      if(!["EPERM","EACCES","EBUSY"].includes(error.code)||attempt>=12){
+        try{fs.unlinkSync(tmp)}catch{}
+        console.error("Harbor Studio could not publish the session. Check the profile's write permissions.")
+        process.exit(1)
+      }
+      await sleep(Math.min(300,20*2**attempt))
+    }
+  }
+  try{fs.unlinkSync(tmp)}catch{}
 })
 async function shutdown() {
   if(closing) return

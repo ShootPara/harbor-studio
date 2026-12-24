@@ -16,7 +16,7 @@ import uuid
 from playwright.sync_api import sync_playwright
 
 runtime = Path(os.environ['LOCALAPPDATA']) / 'Harbor Studio/runtime'
-plan = json.loads(Path('dist/windows/1.1.0/Harbor Post/Harbor Post.plan.json').read_text(encoding='utf8'))
+plan = json.loads(Path('dist/windows/1.1.1/Harbor Post/Harbor Post.plan.json').read_text(encoding='utf8'))
 def uid():
     return str(uuid.uuid4())
 

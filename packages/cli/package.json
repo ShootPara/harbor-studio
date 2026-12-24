@@ -1,6 +1,6 @@
 {
   "name": "@openbone/cli",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "OpenBone command line: validate, render, export and edit .obone files, and start the MCP server",
   "keywords": [
     "openbone",

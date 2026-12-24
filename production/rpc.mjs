@@ -158,7 +158,7 @@ export async function rpc(msg,call) {
       const requested=msg.params?.protocolVersion
       const versions=["2025-11-25","2025-06-18","2025-03-26","2024-11-05"]
       return result({protocolVersion:versions.includes(requested)?requested:versions[0],
-        capabilities:{tools:{},resources:{}},serverInfo:{name:"harbor-studio",version:"1.1.0"},
+        capabilities:{tools:{},resources:{}},serverInfo:{name:"harbor-studio",version:"1.1.1"},
         instructions:"Start with studio_status and studio_inspect. Use a fresh requestId per edit and reuse it only for an identical retry."})
     }
     case "ping":return result({})

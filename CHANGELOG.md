@@ -1,5 +1,10 @@
 # Changelog
 
+## Harbor Studio 1.1.1 · 24 December 2026
+
+- Retry transient Windows sharing failures when replacing a stale session file after restart. Keep the old session file intact until its replacement is complete. Retries are limited to local file operations.
+- Exercise the recovery path with injected sharing failures and verify the project reopens.
+
 ## Harbor Studio 1.1.0 · 24 December 2026
 
 - Drag or keyboard-trim actions and sound, preserve motion and key only edited channels.
