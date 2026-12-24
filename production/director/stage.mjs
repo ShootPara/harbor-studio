@@ -209,7 +209,7 @@ export function compileStage(input,id) {
 
 // Update only one generated performance. All art and audio links use the same
 // shot-local marker. The caller retimes linked audio before the atomic commit.
-export function reviseStage(project,{role='last',delay=8,size='large'}={}){
+export function reviseStage(project,{role='last',delay=0,size:requestedSize}={delay:8,size:'large'}){
   const p=structuredClone(project)
   const events=p.director?.contacts??[]
   const all=p.shots.flatMap(shot=>shot.actors.filter(a=>a.water).map(actor=>({shot,actor})))
@@ -221,6 +221,7 @@ export function reviseStage(project,{role='last',delay=8,size='large'}={}){
   const event=events.find(c=>c.actorId===a.id&&c.shotId===s.id)??events.find(c=>c.role===a.role)
   if(!event)bad('Refresh the contact links for '+a.name+'.','MISSING_CONTACT')
   const frame=a.water.frame,newFrame=frame+delay
+  const size=requestedSize??a.water.size
   if(!['normal','large'].includes(size))bad('Select a normal or large splash.')
   range(delay,0,s.duration,'Delay',true)
   const protectedItem=x=>x?.locked||x?.manual||x?.mode==='locked'
@@ -233,7 +234,18 @@ export function reviseStage(project,{role='last',delay=8,size='large'}={}){
      a.cels?.some(c=>c.end>frame&&c.start<rest.start+delay))
     bad('Review manual changes to '+a.name+' before delaying this entry.','MANUAL_CONFLICT')
   if(rest.start+delay>=rest.end)bad('Leave enough frames to settle before the cut.','TIMING_CONFLICT')
-  if(delay){
+  const hold=a.clips.find(c=>c.type==='idle'&&c.end===approach.start)
+  function shiftFrom(resume,firstStep){
+    for(const k of a.keys)if(k.frame>=resume)k.frame+=delay
+    for(const c of a.clips)if(c.start>=resume){c.start+=delay;if(c!==rest)c.end+=delay}
+    for(const c of p.director.steps||[])if(c.role===a.role&&c.shotId===s.id&&c.frame>=firstStep)c.frame+=delay
+  }
+  if(delay&&hold){
+    // Extend the existing bank hold. A second split would cut the short
+    // approach backwards and create overlapping holds.
+    shiftFrom(hold.end,hold.end)
+    hold.end+=delay
+  }else if(delay){
     // Both toes and the shadow must be on shore while the guest hesitates.
     // The ellipse starts at x=532. Keep the original approach speed on either side.
     const origin=a.keys[0]
@@ -242,15 +254,13 @@ export function reviseStage(project,{role='last',delay=8,size='large'}={}){
     const anchor=frame-lead
     const x=contact.x-(contact.x-origin.x)*lead/frame
     const y=contact.y-(contact.y-origin.y)*lead/frame
-    for(const k of a.keys)if(k.frame>=frame)k.frame+=delay
-    for(const c of a.clips)if(c.start>=frame){c.start+=delay;if(c!==rest)c.end+=delay}
+    shiftFrom(frame,anchor)
     approach.end=anchor
     a.keys.push(key(anchor,{x,y,head:0}),key(anchor+delay,{x,y,head:-8}),key(newFrame-1,{x:contact.x-(contact.x-x)/lead,y,head:0}))
     a.keys.sort((a,b)=>a.frame-b.frame)
     clip(a,'idle',anchor,anchor+delay,{repeat:true})
     clip(a,'walk',anchor+delay,newFrame,{repeat:true})
     a.clips.sort((a,b)=>a.start-b.start)
-    for(const c of p.director.steps||[])if(c.role===a.role&&c.shotId===s.id&&c.frame>=anchor)c.frame+=delay
   }
   for(const fx of [a.water.ripple,a.water.splash]){
     if(fx?.detached||fx?.mode==='detached')fx.frame??=frame+(fx.offset??0)

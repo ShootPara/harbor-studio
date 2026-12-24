@@ -9,6 +9,50 @@ import {applyPlan} from './plan.mjs'
 import {draw} from './visual.mjs'
 import {createCanvas} from '@napi-rs/canvas'
 const film=()=>compile({projectId:'new',brief:'Morning',spec:{show:'spring',guests:4,hosts:2,title:'BOM DIA!',music:true,effects:true,voices:false}})
+test('End card changes preserve manual titles, order, locks, remapped IDs and the embedded font',async()=>{
+ const p=await compile({projectId:'cards',brief:'Two cards',spec:{show:'harbor',duration:10,title:'END!'}})
+ const end=p.titles[0]
+ end.id='remapped'
+ const intro={...end,id:'opening',text:'TAVI',manual:true,start:10,end:40,locked:true}
+ p.titles.unshift(intro)
+ const edit=async(project,change)=>validate(await compile({project,change}),project)
+ const q=await edit(p,{title:'GOODBYE!'})
+ assert.deepEqual(q.titles,[intro,{...end,text:'GOODBYE!'}])
+ const styled=await edit(q,{titleStyle:{y:780}})
+ assert.deepEqual(styled.titles,[intro,{...q.titles[1],y:780}])
+ assert.deepEqual(review(styled),[])
+ const cleared=await edit(styled,{title:''})
+ assert.deepEqual(cleared.titles,[intro])
+ assert.deepEqual(cleared.titleTypeface,p.titleTypeface)
+ const restored=await edit(cleared,{title:'BACK!'})
+ assert.deepEqual(restored.titles[0],intro)
+ assert.equal(restored.titles[1].text,'BACK!')
+ await assert.rejects(edit(p,{titleStyle:{start:20}}),/Another title/)
+ assert.ok(review({...p,titles:[intro]}).some(i=>i.message.includes('title')))
+ await assert.rejects(edit({...p,titles:[end,{...end,id:'other'}]},{title:''}),/single visible/)
+ assert.equal(end.text,'END!')
+})
+test('Repeated bank delays add up, while independent size and timing edits preserve each other',async()=>{
+ const p=await compile({projectId:'delay',brief:'Two guests',spec:{show:'spring',guests:2,hosts:0,duration:16,effects:true}})
+ const edit=async(project,change)=>validate(await compile({project,change:{role:'last',...change}}),project)
+ const first=await edit(p,{delay:8})
+ assert.equal(first.director.contacts.at(-1).size,'normal')
+ const twice=await edit(first,{delay:8})
+ const once=await edit(p,{delay:16})
+ const guest=q=>q.shots[1].actors.find(a=>a.role==='guest-b')
+ assert.deepEqual(guest(twice).keys,guest(once).keys)
+ const ranges=q=>guest(q).clips.map(c=>[c.type,c.start,c.end])
+ assert.deepEqual(ranges(twice),ranges(once))
+ assert.deepEqual(twice.director.steps,once.director.steps)
+ assert.deepEqual(twice.audio,once.audio)
+ const large=await edit(twice,{size:'large'})
+ assert.deepEqual(guest(large).clips,guest(twice).clips)
+ assert.equal(guest(large).water.frame,guest(p).water.frame+16)
+ const later=await edit(large,{delay:2})
+ assert.equal(guest(later).water.size,'large')
+ assert.equal(guest(later).water.frame,guest(p).water.frame+18)
+ assert.deepEqual(review(later),[])
+})
 test('A change targets the last role, preserving camera, global music, other actors and linked offsets',async()=>{
  const p=await film()
  p.shots[0].camera.keys[0].y+=17

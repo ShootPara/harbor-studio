@@ -27,15 +27,27 @@ export function catalogue(){
 }
 const frames=p=>p.shots.reduce((t,s)=>t+s.duration,0)
 function title(p,settings){
-  const t=p.titles?.[0], end=frames(p)
+  const titles=(p.titles??=[]), end=frames(p)
+  // A saved sequence can have remapped IDs and manual cards before the ending.
+  const endings=titles.filter(card=>card.end===end)
+  if(endings.length>1||endings[0]?.hidden)throw Error('Choose a single visible end title in the editor before revising it.')
+  const t=endings[0]
   if(t?.locked) throw Error('Unlock the title before revising it.')
   const text=(settings.title??t?.text??'').normalize('NFC')
   if(!supported(text))throw Error('The title font needs a supported Latin character.')
   const props=settings.titleStyle||{}
-  const newTitle={id:'end-title',x:960,y:210,color:'#fff8dc',size:150,start:end-72,end,...t,...props,text}
-  p.titles=text?[newTitle]:[]
-  if(text)p.titleTypeface={name:'Lilita One',src:'data:font/ttf;base64,'+read('shows/LilitaOne-Regular.ttf').toString('base64'),license:read('shows/OFL.txt').toString()}
-  else delete p.titleTypeface
+  if(text){
+    let id=t?.id??'end-title'
+    if(!t)for(let i=2;titles.some(card=>card.id===id);i++)id='end-title-'+i
+    const card={x:960,y:210,color:'#fff8dc',size:150,start:end-72,end,...t,...props,id,text}
+    if(card.end!==end)throw Error('Keep the end title visible through the final frame.')
+    if(titles.some(other=>other!==t&&other.start<card.end&&other.end>card.start))
+      throw Error('Another title uses this range. Shorten the end title or move the earlier card.')
+    if(t)titles[titles.indexOf(t)]=card
+    else titles.push(card)
+    p.titleTypeface??={name:'Lilita One',src:'data:font/ttf;base64,'+read('shows/LilitaOne-Regular.ttf').toString('base64'),license:read('shows/OFL.txt').toString()}
+  }else if(t)titles.splice(titles.indexOf(t),1)
+  if(!titles.length)delete p.titleTypeface
   p.director.spec.title=text
 }
 function cue(id,bus,sample,start,duration,gain,extra={}){
@@ -126,7 +138,7 @@ export function review(p){
   const error=(message,extra={})=>issues.push({severity:'error',message,...extra})
   if(!p.director)return issues
   const {spec,contacts}=p.director
-  if(spec.title&&!p.titles?.some(t=>t.manual)&&(!p.titles?.some(t=>!t.hidden&&t.text===spec.title&&t.end===frames(p))))error('Check exact final title and hold.')
+  if(spec.title&&!p.titles?.some(t=>!t.hidden&&t.text===spec.title&&t.end===frames(p)))error('Check exact final title and hold.')
   for(const t of p.titles||[])if(titleLayout(t).scale<.045)error('Move the title toward the center or shorten it.')
   const active=bus=>p.audio.some(a=>a.bus===bus&&!a.muted&&a.gain>0&&!p.mix[bus]?.muted)
   if(spec.music!==active('music'))error('Check the music requirement.')

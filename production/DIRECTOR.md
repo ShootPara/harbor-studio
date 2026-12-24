@@ -28,6 +28,8 @@ Use show spring or harbor, optional name and duration in seconds (8–60, defaul
 
 For a revision, change may include title, titleStyle, or role (last or one guest), delay in frames and size normal or large. Keep the character's settled hold long enough. The clip, water and attached splash cues change together. A protected actor, conflicting lock, missing place or unavailable role requires a correction to the direction. Do not remove manual work to make the command pass.
 
+Delays add to the existing pause. Two changes of eight frames each add sixteen frames. A delay alone keeps the splash size. Changing size alone keeps the timing. To edit a final card, use `{"title":"GOODBYE!"}` for the change, or `{"title":""}` to remove it. A title revision targets the card that ends at the last frame boundary, preserving earlier cards and their font. Resolve overlapping ranges, hidden endings or multiple endings in the editor before retrying.
+
 ### Example from PowerShell
 
 ```powershell
