@@ -2,7 +2,7 @@
 
 ## Open the installed application
 
-**1.2.0, 24 December 2026 · local Windows candidate.** [Release checks and known limits](STATUS.md). Use **Resume** to return to your last project. Keep original artwork and recordings independently. Users still on 0.6.2 should update before locking dialogue.
+**1.2.0, 24 December 2026 · installed local Windows build.** [Release checks and known limits](STATUS.md). Use **Resume** to return to your last project. Keep original artwork and recordings independently. Users still on 0.6.2 should update before locking dialogue.
 
 Use **Start → Harbor Studio** or run `%LOCALAPPDATA%\Harbor Studio\HarborStudio.exe`. The unsigned setup is at `dist/windows/1.2.0/Harbor Studio_1.2.0_x64-setup.exe`. The published 1.1.3 release is the previous build. The executable, sample and private runtime live together. Moving the EXE alone breaks the installation.
 

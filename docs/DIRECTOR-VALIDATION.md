@@ -2,7 +2,29 @@
 
 [Operating guide](DIRECTOR-CHECKS.md) · [Structured calls](../production/DIRECTOR.md) · [Build](BUILD-WINDOWS.md)
 
-## Scope
+## Application qualification · passed for the prepared workflows
+
+On 24 December the owner prioritized software capability and protection of editable work over polishing the demonstration films. This decision covers the Windows application and its source on main. The separate creative consistency scorecard remains open. The films, their scores and the previous candidate's evidence are preserved below.
+
+**Current build.** Source `963b518c6be6aa2d235129410f3455dd57f066fe`, unsigned 1.2.0 x64 installer SHA-256 `b5fabacbc1c3dcb0f01e740740233146eb5cfb0ed9753d80df177110d293bac2`. This supersedes the earlier local installer of the same version. Check the digest to distinguish them. All 86 installed runtime files matched staging. The prior installer and project database were backed up before updating. The working database hash was unchanged afterward.
+
+An independent code review reproduced two editing defects. The supervisor changed the shared compiler and added [regression tests](../production/director-integration.test.mjs).
+
+| User action | Correction and evidence |
+| --- | --- |
+| Revise, restyle or remove the end card | The old compiler replaced the entire title track. The new compiler resolves the unique visible ending by its frame range even after template IDs change. Earlier titles, locks, order and embedded font survive. Ambiguous endings and conflicting ranges fail before applying a change. |
+| Delay an arrival twice or change its splash | Repeated delays now extend the generated pause. Two eight-frame adjustments matched one sixteen-frame change in keys, clip ranges, footsteps and audio. A size-only edit kept the contact frame and a delay-only edit kept the current size. |
+
+**Checks on the corrected source and installation**
+
+- The version check matched 41 files. Type checking and 830 editor tests in 113 files passed. An initial ZIP test invoked the Windows Python alias. Selecting the interpreter in the Windows guide resolved it without changing the test.
+- All 75 production tests passed with the installed host paths selected. These include interruption and retry, stale candidates, cancellation, selection preservation, locked edits and staged media recovery. The Director UI driver checked a rejected over-capacity request, storyboard and pause, review playback loading, two commits, a manual camera edit, Undo and Redo, accented title persistence and optional speech. The parity driver matched UI, MCP and plan edits, including unsaved work.
+- One isolated desktop instance launched through the installed CLI with both shows. The release driver checked the 43-tool catalogue, preflight, restore under a distinct ID, plan replay, final MP4 and VEGAS handoff. The desktop closed afterward. This checks export files without opening VEGAS. A separate rollback check read the previous project from a matching backup and confirmed that the older reader rejected the newer format.
+- Replaying the 12 saved specs and two changes against their saved camera baselines through the installed compiler, storage validation, Director review and episode preflight reproduced the full project objects in the 14 original ZIPs, including embedded media. This compatibility check reused the existing decisions. It did not repeat the live creative trials or change those films. Local evidence is under `Checks/Director-Mode/qualification` in the parent workspace.
+
+**Remaining limits.** The original viewer review and fresh two-batch requirement for a changed build still apply to formal creative qualification. Separate machines, physical removable drives and paid provider calls were outside this application check. No new model, unfamiliar cast generator or Level 3 work was introduced.
+
+## Scope of the earlier film trials
 
 The Level 2 brief workflow directs two prepared shows. The editor compiles and renders ordinary editable episodes. Codex chooses the show, action and sound settings and reviews the result. All production trials used regular Codex sessions with a separate Windows profile for each film. Each revision reused the intended project after a manual camera change. No level-three generation, public release, or production-model default was enabled. The new app has no dependency on a hosted planner API. The prepared sound library was produced in advance.
 
@@ -68,7 +90,7 @@ Edge played all 4,584 frames at 1×, 1920 × 1080, 24 fps, with 4,584 frame call
 
 Visible weaknesses include a brief lead of the forefeet over the pool before spray in B1, a sharp point in D and a ripple crossing the foreground guest's back in E1 around 10.4 seconds. The E1 overlap is a drawing-order defect. Both guests remain distinct with separate seats. In R1 spray extends above the bank near 11.4 seconds. Maintain the contact and use current body depth to occlude the far ripple if revising this renderer. A new build would need a new qualifying pair.
 
-### Decision
+### Earlier film review decision
 
 Independent Astra High reviewers gave one 8, eleven 9s and two 10s, with no zero in any dimension. Both original requests and both revisions scored 9. E1 scored 8 for the ripple overlap and the long quiet tail. The independent reports are `critic1.md` and `critic2.md` in the evidence folder. Reviewers saw no disqualifying defect in the portions examined. The supervisor checked E1 frame 249 and R1 frame 273 directly and retained the finish caveat.
 

@@ -20,6 +20,8 @@ To direct manually, open **Make a short** from Home, then choose a show, cast, l
 
 For a follow-up, select the last arrival in a spring episode and open **Brief → Current episode**. Set a delay and a large splash. The preview should retain your camera and other actors. Apply, undo, redo and reopen the episode. To change an end card, click its title track. A locked dependency or a stale revision should stop the change. Keep the original ZIP before handing a copy to another editor.
 
+For a second correction, another delay adds to the pause already there. In a structured change, omit size to keep the existing splash or omit delay to leave its timing alone. Changing the ending preserves earlier title cards. Resolve competing end cards in the editor before retrying.
+
 ## Verify an installation
 
 Run from the studio root after following the Windows toolchain instructions. Use a matched frontend build. The regression drivers allocate disposable profiles. Do not use a personal session for a test. Run browser checks individually because they share a local server port.

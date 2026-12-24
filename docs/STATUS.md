@@ -1,4 +1,4 @@
-# Harbor Studio 1.2.0 · Windows x64 · Installed local candidate
+# Harbor Studio 1.2.0 · Windows x64 · Installed and tested locally
 
 24 December 2026 · [Make a short](DIRECTOR-CHECKS.md) · [Trial results and open review](DIRECTOR-VALIDATION.md) · [Install and recover](BUILD-WINDOWS.md)
 
@@ -6,7 +6,9 @@ Use **Home → Make a short** for manual direction. In Codex, request Harbor Dir
 
 The unsigned setup is at `dist/windows/1.2.0/Harbor Studio_1.2.0_x64-setup.exe`. Open `Director` beside it for the guide, skill, shows, example movies and editable ZIPs. Use **File → Import ZIP** to bring an example into a new project. Keep an independent 1.1.3 profile backup for rollback. Reconnect an old MCP session to discover the two additional tools.
 
-Both six-film trials and two targeted revisions have technical deliveries. All fourteen restored and reproduced matching picture and sound. Full real-time viewer acceptance remains open. The trial report records visible weaknesses and the limits of the review. This build is local. No new GitHub release was published. Level 3 remains deferred.
+**Application qualification passed for the prepared shows.** The installed rebuild at `963b518` protects earlier title cards during end-card edits and preserves splash timing and size across repeated revisions. The editor suite passed 830 tests and the production suite passed 75. Installed UI, MCP, restoration, rollback and final MP4 and VEGAS export checks passed.
+
+The corrected compiler reproduced all 14 earlier projects exactly from their saved directions. Those films retain their original review scores and limitations. Continuous synchronized viewing of the films remains unverified. No GitHub release was created for this build. Level 3 remains deferred.
 
 ---
 
