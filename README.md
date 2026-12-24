@@ -3,11 +3,19 @@
 <p align="center"><strong>A Windows animation studio for directing 2D episodes, from the first pose to the final cut.</strong></p>
 <p align="center"><a href="https://github.com/ShootPara/harbor-studio/releases/latest">Download for Windows</a> · <a href="docs/BUILD-WINDOWS.md">Getting started</a> · <a href="docs/STATUS.md">Release notes</a> · <a href="production/HOST.md">MCP guide</a></p>
 
-![Directing Tavi on the pier with the shot list, actor inspector and episode timeline](docs/screenshots/direct.png)
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/bom-dia-still.webp">
+    <img src="docs/screenshots/bom-dia.webp" width="704" alt="BOM DIA! Four capybaras walk out of the jungle and join two friends in a steaming hot spring.">
+  </picture>
+</p>
+<p align="center"><strong>BOM DIA!</strong> · Made in Harbor Studio · <a href="https://github.com/ShootPara/harbor-studio/releases/download/v1.2.0/BOM-DIA.mp4">Download with sound</a> (16 seconds, 1080p MP4)</p>
 
 ## Direct a short from a brief
 
 [Download the Windows x64 installer](https://github.com/ShootPara/harbor-studio/releases/download/v1.2.0/Harbor-Studio-1.2.0-x64-setup.exe) for Harbor Studio 1.2.0. After installation, choose **Make a short** or ask Codex to direct a film. Try “Have two capybaras walk to the dry lookout. Close in on the smaller one. Footsteps only.” Open the result and adjust the camera by hand. [Director workflow and client skill](production/DIRECTOR.md) · [Windows setup](docs/BUILD-WINDOWS.md) · [Verification](docs/STATUS.md)
+
+![Directing Tavi on the pier with the shot list, actor inspector and episode timeline](docs/screenshots/direct.png)
 
 ## Make your first cut
 
