@@ -5,6 +5,10 @@
 
 ![Directing Tavi on the pier with the shot list, actor inspector and episode timeline](docs/screenshots/direct.png)
 
+## Direct a short from a brief
+
+On Windows with the local 1.2.0 build, choose **Make a short** or ask Codex to direct a film. Try “Have two capybaras walk to the dry lookout. Close in on the smaller one. Footsteps only.” Open the result and adjust the camera by hand. [Director workflow and client skill](production/DIRECTOR.md) · [Windows setup](docs/BUILD-WINDOWS.md) · [Verification](docs/STATUS.md)
+
 ## Make your first cut
 
 Install the Windows x64 setup and choose **Create practice copy**. Harbor Post is a ten-second film with three shots, a spoken line, music and a fog signal. The practice copy is yours to change.

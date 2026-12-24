@@ -94,7 +94,7 @@ export function parseSheetTable(input,fps,id=fresh) {
 
 const children=["actors","clips","cels"]
 const timed=["start","end","duration"]
-const tracks=["shots","actors","clips","cels","actions","audio","sheet","notes","keys","bridgeKeys","attach","mouth","acting","overrides","starterActions"]
+const tracks=["titles","shots","actors","clips","cels","actions","audio","sheet","notes","keys","bridgeKeys","attach","mouth","acting","overrides","starterActions"]
 const metadata=new Set(["frame","curve","ease","locked","manual","remove","acceptManual","generated","id"])
 const channels=k=>Object.keys(k).filter(c=>!metadata.has(c))
 const same=(a,b)=>JSON.stringify(a,stable)===JSON.stringify(b,stable)
@@ -306,7 +306,7 @@ export function applyPlan(project,plan,before=project) {
   if(plan?.version!==1) fail("version","Expected a version 1 plan.")
   if(plan.fps!=null&&plan.fps!==project.fps) fail("fps","Plan and project frame rates differ.")
   const p=structuredClone(project)
-  for(const k of ["shots","audio","notes","sheet","actions"]) if(plan[k]!=null) p[k]=merge(p[k],plan[k],k,plan.replace===true)
+  for(const k of ["shots","audio","notes","sheet","actions","titles"]) if(plan[k]!=null) p[k]=merge(p[k],plan[k],k,plan.replace===true)
   if(plan.mix) p.mix={...p.mix,...plan.mix}
   for(const k of ["sheetDuration","sheetInterval"]) if(plan[k]!=null) {
     if(!validFrame(plan[k])||!plan[k]) fail(k,"Use a positive frame count.")

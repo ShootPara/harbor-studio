@@ -28,11 +28,11 @@ The libraries are on Maven Central under the `io.openbone` group (the Java/Kotli
 repositories { mavenCentral() }
 
 dependencies {
-  implementation("io.openbone:openbone-runtime:1.1.3")   // the runtime, no dependencies
-  implementation("io.openbone:openbone-scripting:1.1.3") // state machine scripts (QuickJS)
-  implementation("io.openbone:openbone-gdx:1.1.3")       // libGDX renderer (brings openbone-runtime)
-  implementation("io.openbone:openbone-android:1.1.3")   // Android OpenBoneView AAR (brings runtime + scripting)
-  implementation("io.openbone:openbone-compose:1.1.3")   // Jetpack Compose composable (brings openbone-android)
+  implementation("io.openbone:openbone-runtime:1.2.0")   // the runtime, no dependencies
+  implementation("io.openbone:openbone-scripting:1.2.0") // state machine scripts (QuickJS)
+  implementation("io.openbone:openbone-gdx:1.2.0")       // libGDX renderer (brings openbone-runtime)
+  implementation("io.openbone:openbone-android:1.2.0")   // Android OpenBoneView AAR (brings runtime + scripting)
+  implementation("io.openbone:openbone-compose:1.2.0")   // Jetpack Compose composable (brings openbone-android)
 }
 ```
 

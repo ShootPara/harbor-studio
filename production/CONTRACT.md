@@ -1,5 +1,7 @@
 # Studio v1
 
+Harbor 1.2 adds [Director v1](DIRECTOR.md), including director metadata, titles, embedded typeface, capybara actors, jungle, spring and lookout sets, and contact-linked cues. The editor preserves ordinary projects and reads archive v1. Director projects require archive v2. Keep a separate copy of the prior profile for rollback. Jobs, paths, request receipts and review notes stay outside portable content.
+
 Use JSON. Coordinates are 1920 × 1080, feet anchored, Y down, clockwise degrees. Ranges are zero-based, end exclusive. Use stable string IDs. Additional editorial fields survive updates.
 
 - Project {id,name,width,height,fps,shots,audio,mix,notes?,sheet?,actions?}
@@ -17,4 +19,4 @@ The database and protocol remain v1. Existing projects do not need conversion. B
 - Action keys may have multiple rows at one local frame when they describe different channels. Each retains its curve and lock. A plan with repeated values for the same channel at the same frame is rejected. A clip containing only id, actionId, start and end obtains the referenced project action’s settings and a local copy of its keys. For example, if action point has a single arm key of 102° at frame 0, placing it over [0,10) gives that arm value at frame 5. An unknown reference without local animation is rejected.
 - **studio_continue** creates new actor identities, keeps the evaluated camera and placement, and holds active drawings in the new shot. The first frame carries the prior frame's appearance without replaying its action offset. Use the new IDs from **studio_inspect** for subsequent edits.
 - Imported PNGs are checked for valid dimensions, chunks and decoded pixels by decode.mjs before admission. Keep the original bytes and any embedded metadata. An invalid source is an error. Change the source before reapplying.
-- Dialogue-only lock uses the local editor API with dialogueOnly true. A cueId targets a single line. The prior whole-project lock shape remains accepted for older callers. The returned lastLock contains revision, at, cueIds, retired and shared. pendingCleanup is a separate count at the top level of the response. Inspect studio_status after restart. The MCP registry remains at 41 tools.
+- Dialogue-only lock uses the local editor API with dialogueOnly true. A cueId targets a single line. The prior whole-project lock shape remains accepted for older callers. The returned lastLock contains revision, at, cueIds, retired and shared. pendingCleanup is a separate count at the top level of the response. Inspect studio_status after restart. Harbor 1.2 adds studio_launch and studio_director for 43 tools.

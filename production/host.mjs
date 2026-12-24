@@ -9,6 +9,8 @@ import { DatabaseSync } from "node:sqlite"
 import { setTimeout as sleep } from "node:timers/promises"
 import { openStore, library, validate, requestHash, exportZip, importZip, failure, json } from "./storage.mjs"
 import { capture, resolve } from "./commands.mjs"
+import {directorJobs} from "./director/jobs.mjs"
+import {instantiateTemplate} from "./director/templates.mjs"
 import { openScratch } from "./scratch.mjs"
 
 const home=path.resolve(process.env.HARBOR_HOME || path.join(process.env.LOCALAPPDATA||os.homedir(),"HarborStudio"))
@@ -49,6 +51,8 @@ function persist() {store.set("jobs",jobs)}
 for(const job of jobs) {
   if(live(job)) Object.assign(job,{state:"failed",message:"Export was interrupted. Check the output before retrying."})
 }
+const director=directorJobs({store,outputDir,jobs,enqueue,stopJob,locking})
+director.recover()
 persist()
 function stopJob(job) {
   if(job.state==="queued") {
@@ -72,14 +76,16 @@ async function pump() {
   let task
   try {
     const mod=await import("./media.mjs")
-    const project={...store.read(job.projectId,args.version),revision:job.revision}
+    const project={...(job.runId?director.input(job):store.read(job.projectId,args.version)),revision:job.revision}
     task=scratch.begin(job.id)
     const result=await mod.render(project,{preset:job.preset,shotId:job.shotId,frame:job.frame,start:job.start,end:job.end,
-      outputDir:args.outputDir||outputDir,scratchDir:task.dir,verifyScratch:task.verify},p=>job.progress=p,current.signal)
-    Object.assign(job,{state:"completed",progress:1,result})
+      outputDir:job.runId?task.dir:(args.outputDir||outputDir),scratchDir:task.dir,verifyScratch:task.verify},p=>job.progress=p,current.signal)
+    if(job.runId) current.signal.throwIfAborted()
+    Object.assign(job,{state:"completed",progress:1,result:job.runId?director.publish(job,result,task):result})
   } catch(e) {
     const stopped=current.signal.aborted
     Object.assign(job,{state:stopped?"cancelled":"failed",message:stopped?"Cancelled":e.message})
+    if(job.runId)director.failureResult(job,job.message)
   } finally {
     if(task&&!task.close()) job.cleanupPending=true
     current=null
@@ -87,7 +93,7 @@ async function pump() {
     setImmediate(pump)
   }
 }
-function enqueue(a,m) {
+function enqueue(a,m,run) {
   if(!["review","final","vegas","frame"].includes(a.preset)) failure("INVALID_INPUT","Select review, final, vegas or frame.")
   if(a.outputDir && !path.isAbsolute(a.outputDir)) failure("INVALID_INPUT","Choose an absolute output folder.")
   const hash=requestHash(a)
@@ -103,9 +109,13 @@ function enqueue(a,m) {
   const job={id:randomUUID(),projectId:m.id,revision:m.revision,preset:a.preset,requestId:a.requestId,hash,
     shotId:a.shotId,frame:a.frame,start:a.start,end:a.end,
     progress:0,state:"queued",created:new Date().toISOString()}
+  if(run)Object.assign(job,{runId:run.id,digest:run.digest})
   pending.set(job.id,{version:m.work,shotId:a.shotId,frame:a.frame,outputDir:a.outputDir})
   jobs.unshift(job)
-  jobs.splice(100)
+  if(jobs.length>100){
+    const i=jobs.findLastIndex(j=>!live(j))
+    if(i>=0)jobs.splice(i,1)
+  }
   persist()
   setImmediate(pump)
   return {job,jobId:job.id}
@@ -185,9 +195,11 @@ async function dispatch(a) {
     case "attachParent":
       if(Number.isSafeInteger(a.pid) && a.pid>0) parents.add(a.pid)
       return {sessionId}
+    case "director":return director.dispatch(a)
+    case "directorBusy":return director.busy(a)
     case "status":
-      return {sessionId,projectId:null,revision:0,savedRevision:0,...(active?store.state(store.meta(active)):{}),
-        selection,openSerial,mcpSeen,jobs:jobs.map(({hash,...j})=>j),outputDir,...scratch.status(),...store.setting("mount"),version:"1.1.3",protocolVersion:1,locking:locking.has(active)}
+      return {sessionId,directorVersion:1,directorRuns:director.summaries(),projectId:null,revision:0,savedRevision:0,...(active?store.state(store.meta(active)):{}),
+        selection,openSerial,mcpSeen,jobs:jobs.map(({hash,...j})=>j),outputDir,...scratch.status(),...store.setting("mount"),version:"1.2.0",protocolVersion:1,locking:locking.has(active)}
     case "scratch":
       if(current||jobs.some(live)) failure("BUSY","Finish or cancel active render jobs before switching scratch folders.")
       return scratch.select(a.path)
@@ -214,6 +226,7 @@ async function dispatch(a) {
       const job=jobs.find(j=>j.id===a.jobId)
       if(!job) failure("JOB_NOT_FOUND","Choose an existing render job.")
       stopJob(job)
+      if(job.runId&&job.state==="cancelled")director.failureResult(job,"Preview cancelled. Resume or cancel the run.")
       return {job}
     }
   }
@@ -227,7 +240,7 @@ async function dispatch(a) {
     if(op==="fromTemplate") {
       const {asset,ref}=resolve(catalogue,a)
       if(!asset.template) failure("INCOMPATIBLE_ASSET","Select a project template.")
-      p=validate({...asset.template,id:a.id,name:a.name,templateRef:ref})
+      p=validate({...instantiateTemplate(asset.template),id:a.id,name:a.name,templateRef:ref})
     } else p=op==="create"?validate(a.project):importZip(a.path)
     if(op==="unzip") {
       if(a.asNew) p.id=randomUUID()

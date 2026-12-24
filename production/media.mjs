@@ -34,7 +34,7 @@ const getBinary = name => {
 
 // Always use a fixed argument vector. Decoders read project bytes on stdin, with no URL
 // or filesystem access from container metadata. The encoder is allowed its own staged WAV.
-async function run(name, args, {signal, input, onData} = {}) {
+export async function run(name, args, {signal, input, onData} = {}) {
   signal?.throwIfAborted()
   const proc = spawn(getBinary(name), ['-v','error',...args], {windowsHide:true, signal})
   let stderr = '', cause
@@ -470,6 +470,7 @@ async function encode(p, range, painter, filename, audio, report, signal) {
   const frames = range.end-range.start
   const refs = new Map()
   const checkpoints = new Set([range.start,range.end-1])
+  for(const t of p.titles||[])for(const f of [t.start-1,t.start,t.end-1,t.end])checkpoints.add(f)
   for (const [index,{start}] of schedule(p).shots.entries()) {
     checkpoints.add(start-1)
     checkpoints.add(start)

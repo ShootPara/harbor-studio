@@ -1,6 +1,6 @@
 {
   "name": "@openbone/scripting",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "description": "Sandboxed scripting for OpenBone state machines, powered by QuickJS (WebAssembly)",
   "keywords": [
     "openbone",

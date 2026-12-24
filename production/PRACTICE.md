@@ -1,6 +1,6 @@
 # Harbor Post · Offline practice assets
 
-Harbor Studio 1.1.3. Select **Create practice copy** to create an independent episode. The three cuts last 96, 72 and 72 frames at 24 fps. In the first shot, drag Tavi or choose an action. In shot 2, open Record to inspect the selected take and correct a mouth interval. Use Timing to compare the scene against your save, then choose Export. Use File to save a template or collect a ZIP. Start first lesson opens a blank project.
+Harbor Studio 1.2.0. Select **Create practice copy** to create an independent episode. The three cuts last 96, 72 and 72 frames at 24 fps. In the first shot, drag Tavi or choose an action. In shot 2, open Record to inspect the selected take and correct a mouth interval. Use Timing to compare the scene against your save, then choose Export. Use File to save a template or collect a ZIP. Start first lesson opens a blank project.
 
 The only packaged practice recordings are line.wav (There it is!), sfx.wav (fog signal) and bed.wav (instrumental underscore). These clips were created for this project using Sound. All three are locally playable PCM at 24 kHz. The character, sets and motion in visual.mjs are original procedural artwork. The sample contains no external rig, imported music, provider secret or upstream demonstration assets.
 

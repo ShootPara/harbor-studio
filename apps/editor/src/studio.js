@@ -1,10 +1,12 @@
 import { api } from './connect.js'
 import { placement, audioPatch } from './timeline-trim.mjs'
+import { templateFor, instantiateTemplate } from '../../../production/director/templates.mjs'
 import {
   draw,
   prepare,
   pose,
   actorPose,
+  performancePose,
   actorControls,
   camera,
   basePosition,
@@ -14,6 +16,7 @@ import {
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { open } from '@tauri-apps/plugin-dialog'
 import './harbor.css'
+import './director/brief.css'
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)],
   uid = () => crypto.randomUUID(),
@@ -263,11 +266,12 @@ async function home() {
     '</div></section>' +
     row(
       b('＋ New project', 'new', 'primary'),
+      b('Director Mode · Brief', 'brief', 'active'),
       b('Import ZIP', 'unzip'),
       b('Library', 'catalog'),
       b('Learn', 'course'),
     ) +
-    '<h2>Recent projects</h2><div class="stack">' +
+    '<section id="director-home" hidden></section><h2>Recent projects</h2><div class="stack">' +
     (list
       .map((v, i) =>
         row(
@@ -283,8 +287,9 @@ async function home() {
         ),
       )
       .join('') || '<p>Save your first episode here. Edits are recovered automatically on this PC.</p>') +
-    '</div><footer>Harbor Studio 1.1.3 &nbsp; · &nbsp; Powered by OpenBone &nbsp; · &nbsp; Local session</footer></div>'
+    '</div><footer>Harbor Studio ' + esc(status.version) + ' &nbsp; · &nbsp; Powered by OpenBone &nbsp; · &nbsp; Local session</footer></div>'
   recent = list
+  directorHome()
   const s = newShot('Pier', 96)
   s.background = 'pier'
   s.actors = [
@@ -359,6 +364,7 @@ function render() {
     ' <small>' +
     (saved === rev ? 'Saved' : 'Auto · r' + rev) +
     '</small></span>' +
+    b('Brief', 'brief', p.director ? 'active' : '') +
     b('Sheet', 'sheet') +
     b('Review', 'review') +
     b('Learn', 'learn', guide ? 'active' : '') +
@@ -534,6 +540,8 @@ function timeline() {
     at += s.duration
   }
   if(timeScope==='episode')lane('Shots', ruler, 'sheet')
+  if (p.titles?.length)
+    lane('Titles', p.titles.map((t,i)=>bar(t.start,t.end-t.start,t.text,'titletrack:'+i,'titletrack')).join(''), 'titletrack')
   if(timeScope==='shot'||inspector==='Camera'||shot().camera?.keys?.length)
     lane('Camera',bar(offset(),shot().duration, shot().cameraLocked?'Locked':'Framing','camera','camtrack')+
       (shot().camera?.keys||[]).map(k=>keyButton(k.frame,'camera',shot().cameraLocked||k.locked)).join(''),'camera')
@@ -685,7 +693,17 @@ const lessons = [
     'export',
     () => status.jobs?.some((j) => j.projectId === p.id && j.preset === 'vegas' && j.state === 'completed'),
   ],
+  [
+    'Make a short from a brief',
+    'In Brief, choose New film, set the cast and create a storyboard. Render the review, watch and listen, then apply and open it. In the timeline, edit the title or select a bather to revise an entry. Use Undo, save and reopen.',
+    'brief',
+    () => !!p.director?.spec && !!p.shots.length,
+  ],
 ]
+function stageOrder(s) {
+  return s.actors.map((a,i)=>({a,i,k:performancePose(p,s,a,frame,offset(s)+frame)}))
+    .sort((l,r)=>(r.k.z??r.i)-(l.k.z??l.i)||r.i-l.i)
+}
 let guide = false
 function inspect(s, a) {
   if (inspector === 'Learn') {
@@ -721,6 +739,7 @@ function inspect(s, a) {
           'blank',
           'pier',
           'tower',
+          ...(['jungle','spring','lookout'].includes(s.background)?[s.background]:[]),
           'artwork',
         ]),
       ) +
@@ -730,9 +749,8 @@ function inspect(s, a) {
       row(b('From this frame', 'continue'), b('Duplicate','duplicate')) +
       b('Publish set', 'publishset') +
       '<h3>Actors · front first</h3>' +
-      s.actors
-        .map((a, i) => b(a.name, 'actor:' + i))
-        .reverse()
+      stageOrder(s)
+        .map(({a,i}) => b(a.name, 'actor:' + i))
         .join('') + '<hr>' + b('Delete shot…', 'deleteshot', 'warm')
     )
   if (!a)
@@ -747,6 +765,7 @@ function inspect(s, a) {
   return (
     row('<h2 class="grow">' + esc(a.name) + '</h2>', b(a.locked ? 'Unlock' : 'Lock', 'lockactor')) +
     '<small class="asset-type">'+esc(caps.label)+'</small>'+
+    (p.director?.contacts?.some(c=>c.role===a.role) ? b('Adjust entry and splash','adjustentry','active') : '') +
     row(b('＋ Action', 'action', 'primary'), b('Pose', 'poses','','Save a reusable pose'), b('Rig', 'rig')) +
     (a.kind==='image' ? b('Build cutout','cutout') : '') +
     (caps.expressions.length>1 ? select('Expression','expression', k.expression,caps.expressions)
@@ -1393,6 +1412,8 @@ function editEvent(c) {
   modal(
     c.name,
     field('Name', 'eventname', c.name) +
+      (c.link ? row(select('Contact · '+c.link.role,'cuefollow',c.link.mode==='detached'?'Detached':'Follow',['Follow','Detached']),
+        b(c.locked?'Unlock sound':'Lock sound','protectsound',c.locked?'warm':'')) : '') +
       row(num('Start frame', 'begin', c.start), num('Duration', 'span', c.duration)) +
       row(
         num('Trim seconds', 'trim', c.trim, 0.01),
@@ -1405,6 +1426,11 @@ function editEvent(c) {
         b('Replace from file or path', 'replaceaudio:' + p.audio.indexOf(c)),
       ),
   )
+  if (c.link) $('[data-do="protectsound"]').onclick=async ()=>{
+    c.locked=!c.locked
+    close()
+    await commit('Change sound protection')
+  }
   $('[data-do="timing"]').onclick = async () => {
     if (c.locked) fail('Unlock this audio event first.')
     if (
@@ -1420,6 +1446,12 @@ function editEvent(c) {
     const meta = await api('analyze', { src: c.src, fps: p.fps, trim: n('trim'), speed: n('speed') })
     const { mergeMouth } = await import('./dialogue.js')
     meta.mouth = mergeMouth(c, meta.mouth || [], Math.min(n('span'), meta.duration))
+    if(c.link) {
+      const mode = val('cuefollow')==='Detached'?'detached':'follow'
+      const contact = p.director?.contacts?.find(v=>v.role===c.link.role&&v.shotId===c.shotId)
+      const offset = contact && c.link.kind==='splash' ? n('begin')-contact.frame : (c.link.offset||0)+n('begin')-c.start
+      c.link={...c.link,mode,offset}
+    }
     Object.assign(c, meta, {
       reviewTiming:
         c.bus === 'dialogue' &&
@@ -2071,6 +2103,16 @@ async function act(raw) {
   if (busy) return
   if (playing && cmd !== 'play') stop()
   switch (cmd) {
+    case 'brief':
+    case 'adjustentry':
+    case 'directorrun':
+    case 'titletrack': {
+      const { brief } = await import('./director/brief.js')
+      return brief({ api, modal, toast, close, command, esc, uid, image, navigate, draw, prepare, mix, cache,
+        p: editing ? p : null, rev, reveal:revealItemInDir, frame:editing ? offset()+frame : 0,
+        role: cmd==='adjustentry'?a?.role:undefined, runId:cmd==='directorrun'?arg:undefined,
+        titleIndex:cmd==='titletrack'?(i||0):undefined })
+    }
     case 'close':
       return close()
     case 'home':
@@ -2159,7 +2201,7 @@ async function act(raw) {
     }
     case 'about':
       return modal(
-        'Harbor Studio 1.1.3',
+        'Harbor Studio '+status.version,
         '<p>Studio host ' +
           esc(status.version) +
           ' · Session ' +
@@ -2344,25 +2386,15 @@ async function act(raw) {
       return
     }
     case 'maketemplate': {
-      const { width, height, fps, actions = [], shots } = copy(p)
-      return publish('template', {
-        name: p.name + ' template',
-        template: {
-          width,
-          height,
-          fps,
-          actions,
-          shots,
-          audio: [],
-          notes: [],
-          mix: Object.fromEntries(['dialogue', 'music', 'sfx'].filter((k) => p.mix[k]).map((k) => [k, p.mix[k]])),
-        },
-      })
+      return modal('Save as show template',
+        '<p>Reuse just the cast and settings, or keep the performance with its music and effects. Dialogue takes stay private.</p>'+
+        row(b('Setup','templatekind:setup'),b('Animated sequence','templatekind:sequence','primary')))
     }
+    case 'templatekind':
+      return publish('template',{name:p.name+(arg==='setup'?' setup':' sequence'),template:templateFor(p,arg)})
     case 'template': {
       const v = assets[i],
-        project = copy(v.template)
-      rebuildIds(project.shots)
+        project = instantiateTemplate(v.template)
       project.id = uid()
       project.name = v.name + ' · New episode'
       project.templateRef = { assetId: v.id, revision: v.revision, libraryId: v.libraryId }
@@ -2714,6 +2746,7 @@ async function applyTrim(d,patch) {
     }finally{busy=false}
   }
   if (p!==d.project || rev!==d.revision || !d.button.isConnected) return toast('The edit changed. Please trim again.')
+  if(!d.actor&&d.item.link) patch.link={...d.item.link,offset:(d.item.link.offset||0)+patch.start-d.item.start}
   Object.assign(d.item,patch)
   if(await commit(d.actor?'Trim action':'Trim sound')){
     const replacement=$('.clip[data-do="'+d.button.dataset.do+'"]')
@@ -2810,12 +2843,11 @@ document.addEventListener('pointerdown', (e) => {
   if (e.target.id !== 'stage') return
   stop()
   const w = world(e)
-  for (const a of [...shot().actors].reverse()) {
-    const k = actorPose(shot(), a, frame, p.fps)
+  for (const {a,k} of stageOrder(shot())) {
     if (
-      !k.hidden &&
+      !k.hidden && k.opacity !== 0 && !a.decorative &&
       Math.abs(w.x - k.x) < 260 * k.scale &&
-      w.y > k.y - (a.height || 650) * k.scale &&
+      w.y > k.y - (a.kind==='capybara'?345:(a.height || 650)) * k.scale &&
       w.y < k.y + 20
     ) {
       actorId = a.id
@@ -2897,6 +2929,32 @@ let lastPick,
   range,
   solo = new Set(),
   snapTo = 1
+function directorHome() {
+  const box = $('#director-home')
+  if (!box) return
+  const runs = (status.directorRuns||[]).filter(r=>r.stage!=='cancelled').slice(0,3)
+  const key = JSON.stringify(runs.map(r=>[r.id,r.stage,r.updated]))
+  if(box.dataset.key===key)return
+  box.dataset.key=key
+  box.hidden=!runs.length
+  if(runs.length)box.innerHTML='<h2>Director jobs</h2>'+runs.map(r=>
+    row('<strong class="grow">'+esc(r.name)+'</strong>', '<span class="muted">'+esc(r.stage)+'</span>',b('Inspect','directorrun:'+r.id))).join('')
+}
+// A renewable advisory lock protects unsent editor work. Mutation requests
+// still require their revision even after the editor has released the lease.
+let lastBusy, busySince=0
+function reportPending() {
+  if(!status.directorVersion||!editing||!p)return
+  const pending=!!(busy||drag||timelineDrag||playing||(dlg.open&&!$('#director-brief'))||
+    (!dlg.open&&document.activeElement?.matches('input,textarea,select,[contenteditable]')))
+  const key=p.id+'/'+pending
+  if(key===lastBusy&&(!pending||performance.now()-busySince<4000))return
+  lastBusy=key
+  busySince=performance.now()
+  api('directorBusy',{projectId:p.id,busy:pending}).catch(()=>{lastBusy=null})
+}
+for(const event of ['pointerdown','pointerup','focusin','focusout','pointercancel','close'])
+  document.addEventListener(event,()=>queueMicrotask(reportPending),true)
 async function start() {
   try {
     status = await api('status')
@@ -2916,6 +2974,8 @@ async function start() {
   setInterval(async () => {
     try {
       status = await api('status')
+      directorHome()
+      reportPending()
       jobs()
       if (
         editing && !busy && !drag &&

@@ -5,6 +5,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { zip, unzip, sha } from "./archive.mjs"
 import { guardLocks, checkDialogue, resolveAction, validActionOffsets } from "./plan.mjs"
+import { reconcileLinks, validateDirector } from "./director/links.mjs"
 import { validateRaster } from "./decode.mjs"
 
 export const failure = (code,message,context={}) => { throw Object.assign(Error(message),{code,context}) }
@@ -41,10 +42,10 @@ function source(value,kind) {
   }
 }
 
-function connect(file) {
+function connect(file,version=1) {
   const db = new DatabaseSync(file)
   db.exec("PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON")
-  if (db.prepare("PRAGMA user_version").get().user_version > 1) {
+  if (db.prepare("PRAGMA user_version").get().user_version > version) {
     db.close()
     failure("FORMAT_NEWER","This database requires a newer studio version. The original file is unchanged.")
   }
@@ -64,7 +65,8 @@ export function transaction(db,fn) {
 // One copy per unique data URL per project. Undo and checkpoints retain
 // references to immutable media. No camera samples or binary bodies in receipts.
 function split(value,save) {
-  return json(value,(key,item)=>{
+  let expansion=0
+  const body=json(value,(key,item)=>{
     assert(!reserved.test(key),"Remove private configuration or reserved fields before saving.")
     if(key==="src") source(item)
     if(typeof item === "string") {
@@ -72,13 +74,18 @@ function split(value,save) {
       if(dataUri.test(item)) {
         const bytes = Buffer.from(item)
         const hash = sha(bytes)
+        expansion+=bytes.length-ref.length-hash.length
         save(hash,bytes)
         return ref+hash
       }
     }
     return item
   })
+  if(Buffer.byteLength(body)+expansion>256*1024*1024)
+    failure("TOO_LARGE","Expanded project exceeds 256 MiB. Reduce the embedded asset sizes before saving.")
+  return body
 }
+export function checkStorage(project) {split(project,()=>{})}
 function join(text,load) {
   const seen = new Map()
   let expanded=Buffer.byteLength(text)
@@ -101,7 +108,7 @@ function join(text,load) {
     return seen.get(hash)
   })
 }
-export function validate(p,previous) {
+export function validate(p,previous,restore=false) {
   assert(record(p)&&validId(p.id)&&typeof p.name==="string"&&p.name.trim(),"A project ID and name are required.")
   assert(Number.isInteger(p.fps) && p.fps>0 && p.fps<=240,"Set an integer frame rate from 1 to 240.")
   for(const k of ["width","height"]) assert(Number.isInteger(p[k]) && p[k]>0 && p[k]<=16384,"Invalid output "+k)
@@ -249,8 +256,15 @@ export function validate(p,previous) {
   for(const action of rows(p.actions,"action",true))animation(action)
   for(const note of rows(p.notes,"note"))if(note.frame!=null)assert(frame(note.frame),"Invalid note frame.")
   for(const row of rows(p.sheet,"sheet row",true))span(row)
+  if(previous&&!restore&&p.director)reconcileLinks(previous,p)
+  if(p.titles?.length&&!p.titleTypeface) {
+    const asset=file=>fs.readFileSync(new URL('./shows/'+file,import.meta.url))
+    p.titleTypeface={name:'Lilita One',src:'data:font/ttf;base64,'+asset('LilitaOne-Regular.ttf').toString('base64'),license:asset('OFL.txt').toString()}
+  }
+  validateDirector(p)
   return p
 }
+const directorFormat=p=>!!(p.director||p.titles)
 export function requestHash(input) {
   const exclude = new Set(["sessionId","requestId"])
   return sha(json(input,(key,v)=>{
@@ -275,7 +289,7 @@ function lookup(db,a,hash) {
 const reqTable="CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, hash TEXT NOT NULL, result TEXT NOT NULL)"
 export function openStore(home) {
   fs.mkdirSync(home,{recursive:true})
-  const db = connect(path.join(home,"projects.sqlite"))
+  const db = connect(path.join(home,"projects.sqlite"),2)
   db.exec(`
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS versions(project TEXT, n INTEGER, data TEXT NOT NULL, PRIMARY KEY(project,n));
@@ -283,9 +297,13 @@ export function openStore(home) {
     CREATE TABLE IF NOT EXISTS retirements(project TEXT, revision INTEGER, data TEXT NOT NULL, PRIMARY KEY(project,revision));
     CREATE TABLE IF NOT EXISTS pending_cleanup(project TEXT, hash TEXT, PRIMARY KEY(project,hash));
     CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS director_runs(id TEXT PRIMARY KEY, project TEXT, updated TEXT, data TEXT NOT NULL, candidate BLOB);
+    CREATE TABLE IF NOT EXISTS director_intake(id TEXT PRIMARY KEY, file TEXT NOT NULL, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS director_variants(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS director_receipts(id TEXT PRIMARY KEY, hash TEXT NOT NULL, data TEXT NOT NULL);
     ${reqTable};
-    PRAGMA user_version=1;
   `)
+  if(!db.prepare("PRAGMA user_version").get().user_version)db.exec("PRAGMA user_version=1")
   const setting = k => JSON.parse(db.prepare("SELECT data FROM settings WHERE k=?").get(k)?.data || "null")
   const set = (k,value)=>db.prepare("INSERT OR REPLACE INTO settings VALUES(?,?)").run(k,json(value))
   const meta = id => {
@@ -302,6 +320,7 @@ export function openStore(home) {
     return join(row.data,hash=>get.get(id,hash)?.bytes)
   }
   function writeVersion(p,rev) {
+    if(directorFormat(p))db.exec("PRAGMA user_version=2")
     const save = db.prepare("INSERT OR IGNORE INTO media VALUES(?,?,?)")
     const body = split(p,(key,bytes)=>save.run(p.id,key,bytes))
     db.prepare("INSERT OR REPLACE INTO versions VALUES(?,?,?)").run(p.id,rev,body)
@@ -349,6 +368,8 @@ export function openStore(home) {
     // Rewrite snapshots using content references only. Never load an obsolete
     // raw recording into the recovery snapshot or into an audit entry.
     const id=m.id
+    // A staged copy could otherwise retain takes retired by final audio lock.
+    db.prepare("UPDATE director_runs SET candidate=NULL WHERE project=?").run(id)
     const final=JSON.parse(body)
     const selected=final.audio.filter(c=>targeted(a,c))
     const replacements=new Map(selected.map(c=>[c.id,c]))
@@ -444,7 +465,7 @@ export function openStore(home) {
     return pending(id)
   }
   for(const {project} of db.prepare("SELECT DISTINCT project FROM pending_cleanup").all()) cleanup(project)
-  function mutate(a,p,hash,extra={}) {
+  function mutate(a,p,hash,extra={},director) {
     return transaction(db,()=>{
       const creating = a.op==="create"
       const id = creating ? p.id : a.projectId
@@ -466,7 +487,7 @@ export function openStore(home) {
         if(op==="restore") p=preview(m,a.checkpointId)
         if(op==="applyPlan") checkpoint(m,"Before plan "+time())
         const previous=creating?undefined:read(id,m.work)
-        assert(validate(p,previous).id===id,"Edit cannot replace the current project ID.")
+        assert(validate(p,previous,op==="restore").id===id,"Edit cannot replace the current project ID.")
         if(previous&&!isLock&&op!=="restore")guardLocks(previous,p,(field,message)=>failure("LOCKED",message,{field}))
         if(!creating&&!isLock) m.undo.push(m.work)
         if(!isLock) m.redo=[]
@@ -476,7 +497,7 @@ export function openStore(home) {
         if(isLock) rebase(m,a,body)
       }
       const project = read(id,m.work)
-      if(creating || isLock || op==="save" || oldWork!==m.work && m.saved===m.work) {
+      if(director && op==="applyPlan" || creating || isLock || op==="save" || oldWork!==m.work && m.saved===m.work) {
         m.saved=m.work
         m.savedRevision=m.revision
         m.usage=references(project)
@@ -486,9 +507,10 @@ export function openStore(home) {
       m.updated=time()
       m.label=a.label || op
       db.prepare("INSERT OR REPLACE INTO projects VALUES(?,?)").run(id,json(m))
-      if(creating) set("active",id)
+      if(creating&&!director) set("active",id)
       const summary = {...state(m),...out,committed:true}
       receipt(db,a,hash,{...summary,version:m.work})
+      director?.(m,project)
       return {...summary,project}
     })
   }
@@ -585,7 +607,8 @@ export function library(store,home) {
       const projects=store.all()
       for(const p of projects) if(p.savedAt) index.run(p.id,p.savedAt,json({id:p.id,name:p.name,usage:p.usage}))
       const manifests=db.prepare("SELECT * FROM manifests").all()
-      const all=db.prepare("SELECT * FROM assets ORDER BY revision").all().map(decode)
+      // Index lightweight references first. Only matching results hydrate their media.
+      const all=db.prepare("SELECT data FROM assets ORDER BY revision").all().map(row=>JSON.parse(row.data))
       const byId=new Map(), parents=new Map(), usage=new Map()
       for(const asset of all) {
         if(!byId.has(asset.id)) byId.set(asset.id,new Map())
@@ -620,7 +643,9 @@ export function library(store,home) {
         return !a.query || [item.id,item.name,item.type,item.kind,item.description,item.tags,item.collection,item.collections].join(" ").toLowerCase().includes(a.query.toLowerCase())
       }).map(item=>{
         const usedIn=[...(usage.get(item.id)?.values()||[])]
-        return {...item,usedIn,projectCount:usedIn.length,usedBy:[...(parents.get(item.id)||[])]}
+        const selected=a.includeMedia===false||a.source==="mcp"&&!a.includeMedia ? JSON.parse(json(item,(k,v)=>
+          typeof v==="string"&&v.startsWith(ref)?undefined:v)) : decode({data:json(item)})
+        return {...selected,usedIn,projectCount:usedIn.length,usedBy:[...(parents.get(item.id)||[])]}
       })
       return {assets,indexedProjects:manifests.length,libraryRoot,libraryId}
     })
@@ -631,7 +656,7 @@ export function library(store,home) {
 function unpack(data) {
   const entries=unzip(data)
   const info=JSON.parse(entries.get("manifest.json").toString())
-  assert(info.format==="harbor-project/1" && info.files && Object.keys(info.files).length===entries.size-1,"Unrecognized package format.")
+  assert(["harbor-project/1","harbor-project/2"].includes(info.format) && info.files && Object.keys(info.files).length===entries.size-1,"Unrecognized package format.")
   for(const [file,hash] of Object.entries(info.files)) {
     assert(file==="project.json" || file==="media/"+hash,"Unrecognized project entry.")
     assert(entries.has(file) && sha(entries.get(file))===hash,"Project checksum failed for "+file)
@@ -646,7 +671,8 @@ export function exportZip(p,revision,dir,task) {
   const body=split(p,(hash,bytes)=>entries.set("media/"+hash,bytes))
   entries.set("project.json",Buffer.from(body))
   const files=Object.fromEntries([...entries].map(([name,data])=>[name,sha(data)]))
-  entries.set("manifest.json",Buffer.from(json({format:"harbor-project/1",projectId:p.id,revision,files})))
+  const format=directorFormat(p)?"harbor-project/2":"harbor-project/1"
+  entries.set("manifest.json",Buffer.from(json({format,projectId:p.id,revision,files})))
   const bytes=zip(entries)
   fs.mkdirSync(dir,{recursive:true})
   const name=p.name.replace(/[^a-zA-Z0-9-_ ]/g,"").slice(0,50).trim()||"Project"

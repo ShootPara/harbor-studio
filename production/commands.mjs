@@ -1,3 +1,4 @@
+import { templateFor } from "./director/templates.mjs"
 import { acting, keepGesture } from "./acting.mjs"
 import { applyPlan, guardLocks } from "./plan.mjs"
 import { failure } from "./storage.mjs"
@@ -31,15 +32,14 @@ export function resolve(catalogue,a) {
 export function capture(p,a) {
   const asset={id:a.id,name:a.name,type:a.type,revision:a.revision,tags:a.tags||[],collections:a.collections||[]}
   if(a.type==="template") {
-    // Templates carry sets, casting, controls and timings without private
-    // takes, per-episode direction, approvals or review notes.
-    const shots=p.shots.map(s=>({...s,approved:false,actors:s.actors.map(actor=>({...actor,keys:[],clips:[],cels:[],attach:[]}))}))
-    asset.template={shots,width:p.width,height:p.height,fps:p.fps,audio:[],mix:p.mix,actions:p.actions||[],notes:[]}
+    asset.template=templateFor(p,a.mode)
     return asset
   }
   const shot=find(p.shots,a.shotId,"shot")
   if(a.type==="set") {
     asset.background=shot.background
+    asset.camera=structuredClone(shot.camera)
+    asset.steam=shot.steam
     asset.actors=shot.actors.filter(actor=>actor.kind==="prop")
     return asset
   }
@@ -59,8 +59,11 @@ export function capture(p,a) {
     const start=a.start??0,end=a.end??shot.duration
     ensureRange({start,end},shot.duration)
     const keys=(actor.keys||[]).filter(k=>k.frame>=start&&k.frame<end).map(k=>({...k,frame:k.frame-start}))
-    if(!keys.length) failure("NO_KEYS","Capture a range containing at least one actor pose key.")
-    asset.action={id:a.id,name:a.name,kind:actor.kind,duration:end-start,keys}
+    const cels=(actor.cels||[]).filter(c=>c.start<end&&c.end>start).map(c=>({...c,start:Math.max(c.start-start,0),end:Math.min(c.end,end)-start}))
+    const whole=actor.clips?.find(c=>c.start===start&&c.end===end)
+    if(!keys.length&&!cels.length&&!whole) failure("NO_KEYS","Choose a whole action or a range with pose keys or drawings.")
+    const {start:from,end:to,...motion}=whole??{}
+    asset.action={...motion,id:a.id,name:a.name,kind:actor.kind,duration:end-start,keys:keys.length?keys:motion.keys||[],cels:[...motion.cels||[],...cels]}
   } else failure("INVALID_INPUT","Select an asset type supported by capture.")
   return asset
 }
@@ -177,6 +180,8 @@ async function apply(p,a,catalogue) {
         attach:(actor.attach||[]).map(k=>({...k,parentId:ids.get(k.parentId)||null}))}))
       if(shot.actors.some(actor=>actor.setInstance===a.id)) failure("ID_IN_USE","Choose a fresh set instance ID.")
       shot.background=asset.background||"blank"
+      if(asset.camera)shot.camera=structuredClone(asset.camera)
+      if(asset.steam!=null)shot.steam=asset.steam
       shot.backgroundRef={...ref,id:a.id}
       shot.actors.push(...placed)
     } else if(asset.pose || asset.cel) {

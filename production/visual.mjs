@@ -3,6 +3,8 @@
  * Scene units are 1920 × 1080 (Y down); actors pivot at the feet. All angles are degrees.
  * UI and export pass the same project snapshot, integer episode frame and prepared media.
  */
+import {paintTitle} from './director/titles.mjs'
+import {drawGarden,drawFront,drawCapy} from './director/art.mjs'
 const rad = Math.PI / 180;
 const tau = 2 * Math.PI;
 const clamp = (x, low, high) => Math.max(low, Math.min(x, high));
@@ -31,6 +33,8 @@ export function setCutouts(actor,groups){
   else delete actor.cutouts;
 }
 export function actorControls(actor,view=actor.view||'right'){
+  if(actor.kind==='capybara')return {label:'Capybara',views:['right','left'],expressions:['neutral','happy','sad','angry','surprised','blink'],
+    arm:false,rearArm:false,leg:false,head:true,mouth:false,point:false,mapped:true};
   const native=actor.kind==='tavi'&&!actor.src;
   const part=cutoutAt(actor,view);
   const art=view==='back'?null:actor.views?.[view];
@@ -53,6 +57,8 @@ export function registerActions(actor,fps=24){
   const views=Object.keys(actor.views||{}).filter(k=>sourceOf(actor.views[k]));
   if((bake||actor.src)&&!views.includes(base))views.unshift(base);
   const bird=actor.kind==='tavi'&&!actor.src;
+  const capy=actor.kind==='capybara';
+  if(capy)views.push('right','left');
   if(bird)for(const v of ['front','right','profile','back'])if(!views.includes(v))views.push(v);
   const duration=Math.max(4,Math.round(fps));
   const generated=[],gaps=[];
@@ -65,7 +71,9 @@ export function registerActions(actor,fps=24){
   };
   if(bird||views.length){
     add('hold','Hold pose','custom',fixed);
-    if(bird){
+    if(capy){
+      for(const type of ['idle','walk','sit','rest','nod'])add(type,type[0].toUpperCase()+type.slice(1),type,[],type==='walk'?{stride:106,travel:212*(actor.scale||1)}:{});
+    }else if(bird){
       for(const type of ['idle','wave','walk','sit','stand','point','nod'])add(type,type[0].toUpperCase()+type.slice(1),type);
     }else{
       const mid=Math.floor(duration/2);
@@ -103,7 +111,7 @@ export function registerActions(actor,fps=24){
   const custom=(actor.starterActions||[]).filter(({generatedSpec,id,...item})=>
     !generatedSpec||generatedSpec!==JSON.stringify(item));
   actor.starterActions=[...custom,...generated.filter(a=>!custom.some(c=>c.id===a.id||c.recipe===a.recipe))];
-  actor.actionReadiness={views,bakedFrames:bake,articulated:bird,confidence:bird||moving?'verified motion':views.length?'registered art':'missing art',gaps};
+  actor.actionReadiness={views,bakedFrames:bake,articulated:bird||capy,confidence:bird||moving||capy?'verified motion':views.length?'registered art':'missing art',gaps};
   return actor;
 }
 function sample(source, keys, frame, useBase = true) {
@@ -420,7 +428,7 @@ function place(ctx,x,y,s,fn) {
   ctx.save(); ctx.translate(x,y); ctx.scale(s,s); fn(); ctx.restore();
 }
 
-function scenery(ctx, tower, seconds, offset) {
+function scenery(ctx, tower, seconds, offset, finitePier=false) {
   const {path,line,oval,rect,grad} = pens(ctx);
   const pink = '#ffb991';
   const cream = '#fff2ce';
@@ -512,6 +520,7 @@ function scenery(ctx, tower, seconds, offset) {
     ctx.scale(1.53,1.53);
     ctx.translate(-1432,-568);
   }
+  if(finitePier&&!tower)ctx.translate(258,0);
   // Basalt promontory, keeper's cottage, and an alternating coral / ivory daymark
   path('M1084 590 L1150 565 L1212 539 L1240 503 L1326 500 L1359 474 L1541 481 L1581 500 L1669 516 L1704 557 L1766 586 Z','#467980');
   path('M1084 590 L1150 565 L1192 557 L1216 582 L1275 561 L1314 575 L1364 538 L1448 521 L1476 554 L1518 530 L1590 535 L1611 573 L1660 543 L1766 586 Z','#2c5767');
@@ -552,6 +561,12 @@ function scenery(ctx, tower, seconds, offset) {
   for(let i=0;i<10;i++) oval(1450+(hash(i+164)-.5)*216,610+i*4,20+hash(i+47)*89,2,'#1469854a');
   ctx.restore();
   if (tower) return;
+  if(finitePier){
+    path('M1480 778 L1510 778 L1760 1320 L1720 1320 Z','#874738','#633e36',6);
+    ctx.save();
+    ctx.beginPath();ctx.moveTo(-2500,400);ctx.lineTo(1330,400);
+    ctx.lineTo(2296,2680);ctx.lineTo(-2500,2680);ctx.closePath();ctx.clip();
+  }
   // Weathered teak pier boards with perspective seams.
   rect(-2500,776,7500,2700,grad(776,1110,'#f6bb78','#d48759'));
   line('M-2500 778 L4500 778','#804933',8);
@@ -569,6 +584,13 @@ function scenery(ctx, tower, seconds, offset) {
       oval(x+147+(y-780)*slope,y,5,3,'#825047');
     }
   }
+  if(finitePier){
+    ctx.restore()
+    line('M1490 778 L1720 1320','#fff0b0',7)
+    ctx.save()
+    ctx.scale(.844,1)
+    ctx.beginPath();ctx.rect(-2500,0,4288,1200);ctx.clip()
+  }
   line('M-15 622 Q245 827 614 651 Q932 832 1157 652 Q1440 821 1739 614 Q1870 726 2097 615','#794737',14);
   line('M-15 619 Q245 824 614 648 Q932 829 1157 649 Q1440 818 1739 611 Q1870 723 2097 612','#f8cd8b',8);
   for(const [x,y,s] of [[50,558,1.06],[614,604,.84],[1157,604,.84],[1739,555,1.06]]) {
@@ -584,6 +606,7 @@ function scenery(ctx, tower, seconds, offset) {
       oval(3,2,19,4,'#c4864a');
     });
   }
+  if(finitePier)ctx.restore();
 }
 
 
@@ -814,7 +837,7 @@ function drawActor(ctx,actor,p,frame,cache,fps=24) {
   ctx.translate(p.x,p.y); ctx.rotate(rad*p.rotation);
   ctx.scale((p.flip?-1:1)*p.scale,p.scale);
   const layers=activeDrawings(actor,frame,fps);
-  paintLayers(ctx,actor,p,frame,cache,layers);
+  paintLayers(ctx,actor,p,frame,cache,layers,fps);
   } finally {ctx.restore();}
 }
 
@@ -849,12 +872,14 @@ export function continuationActor(project,shot,actor,frame,newId,duration){
   return structuredClone({...actor,...evaluated,id:newId,offsetX:0,offsetY:0,tilt:0,keys:[],clips:[],attach:[],cels});
 }
 
-function paintLayers(ctx,actor,p,frame,cache,layers){
+function paintLayers(ctx,actor,p,frame,cache,layers,fps){
   const {oval,rect}=pens(ctx);
   if(!layers.has('actor')) {
     const view=actor.views?.[p.view];
     faceArt(view,p,layers);
-    if(actor.kind==='tavi' && !sourceOf(view)){
+    if(actor.kind==='capybara'){
+      drawCapy(ctx,pens(ctx),actor,p,frame,fps,layers);
+    }else if(actor.kind==='tavi' && !sourceOf(view)){
       oval(0,-4,172,21,'#4c364c4f');
       oval(4,-6,123,12,'#622d344c');
       bird(ctx,p,target=>layers.has(target));
@@ -946,8 +971,11 @@ export function draw(ctx,p,episodeFrame,cache = new Map()) {
     ctx.scale(cam.zoom,cam.zoom);
     ctx.translate(-960-cam.x,-540-cam.y);
     const bg=shot.background || 'blank';
-    if(['pier','harbor','tower','lighthouse'].includes(bg)) {
-      scenery(ctx,bg==='tower' || bg==='lighthouse',episodeFrame/p.fps,shot.parallax ? cam.x*.22 :0);
+    const garden=['jungle','spring','lookout'].includes(bg);
+    if(garden){
+      drawGarden(ctx,pens(ctx),shot,episodeFrame/p.fps);
+    }else if(['pier','harbor','tower','lighthouse'].includes(bg)) {
+      scenery(ctx,bg==='tower' || bg==='lighthouse',episodeFrame/p.fps,shot.parallax ? cam.x*.22 :0,shot.finitePier===true);
     } else if(cache.has(bg)) {
       const image=cache.get(bg);
       const scale=Math.max(1920/image.width,1080/image.height);
@@ -960,5 +988,7 @@ export function draw(ctx,p,episodeFrame,cache = new Map()) {
     const actors=(shot.actors||[]).map((a,i)=>({a,i,transform:performancePose(p,shot,a,frame,episodeFrame)}));
     actors.sort((a,b)=>(a.transform.z??a.i)-(b.transform.z??b.i));
     for(const {a,transform} of actors)drawActor(ctx,a,transform,frame,cache,p.fps);
+    if(garden)drawFront(ctx,pens(ctx),shot,episodeFrame/p.fps);
   } finally {ctx.restore();}
+  paintTitle(ctx,p,episodeFrame);
 }

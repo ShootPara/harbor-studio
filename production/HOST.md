@@ -1,10 +1,12 @@
-# Harbor Studio 1.0 • Protocol v1 • Editor and MCP quickstart
+# Harbor Studio 1.2 • Protocol v1 • Editor and MCP quickstart
 
 Launch **Harbor Studio** and open the practice episode or another project. In a compatible MCP client, add a stdio server with the absolute path to the installation's `runtime/node.exe` as command and a single argument, the absolute path to `runtime/mcp.mjs`. No working-directory setting is needed. Use the same Windows account as the editor. FFmpeg and ffprobe must be in the installed runtime's bin folder, on PATH, or in the system FFmpeg bin folder for media analysis and movie renders.
 
 Ask the client to run **studio_status**, then **studio_inspect**. Confirm the session ID, project ID, revision and selected shot before editing. Every bridge follows the one live editor. Use the optional sessionId on commands to reject a different session after restart. A missing editor returns EDITOR_OFFLINE. Running a bridge by itself does not start a hidden project. Discover the complete schemas with MCP tools/list, or read **studio_guide** or the resource `harbor://guide`.
 
-This guide covers build 1.1.3. Within a session, openSerial advances when a client explicitly opens, restores from ZIP or creates a project. selection.serial advances on an explicit MCP selection. UI navigation updates the selected IDs and frame without advancing the serial. Movement of the playhead alone does not advance the project revision.
+For a film from a brief, **studio_launch** connects to or starts the installed editor. **studio_director** stages, previews, commits and delivers a project in the background. Read [Director Mode](DIRECTOR.md) for the workflow, supported choices, review requirements and recovery. Existing projects remain open until an explicit handoff.
+
+This guide covers build 1.2.0. Within a session, openSerial advances when a client explicitly opens, restores from ZIP or creates a project. selection.serial advances on an explicit MCP selection. UI navigation updates the selected IDs and frame without advancing the serial. Movement of the playhead alone does not advance the project revision.
 
 **studio_scratch** accepts an absolute existing parent folder as path, or an empty string to restore local scratch. Finish active jobs first. Harbor creates its own HarborStudio-Scratch child. The status fields scratchPath, scratchDir, scratchAvailable and scratchPending report the selected parent, managed job root, availability and journaled jobs. Never remove the ownership markers. If a drive moves, select its new parent. Reconnect the original drive on SCRATCH_MISMATCH. Startup and reselection recover journaled work with matching markers. Unknown files and older unmarked directories are left intact.
 

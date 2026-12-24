@@ -10,10 +10,10 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const runtime = path.join(process.env.LOCALAPPDATA, 'Harbor Studio', 'runtime')
 const home = process.env.HARBOR_HOME
 assert.equal(path.resolve(home), path.join(process.env.TEMP, 'HarborUITest-Installed'))
-const release = path.resolve('dist/windows/1.1.3')
+const release = path.resolve('dist/windows/1.2.0')
 const outputDir = path.join(release, 'Harbor Post')
 fs.mkdirSync(outputDir, { recursive: true })
-const client = new Client({ name: 'release-test', version: '1.1.3' })
+const client = new Client({ name: 'release-test', version: '1.2.0' })
 await client.connect(
   new StdioClientTransport({
     command: path.join(runtime, 'node.exe'),
@@ -27,7 +27,9 @@ const call = async (op, args = {}) => {
   return r
 }
 const tools = (await client.listTools()).tools
-assert.equal(tools.length, 41)
+const expected = JSON.parse(fs.readFileSync(path.join(runtime,'tools-v1.json'))).tools
+assert.deepEqual(tools.map(t=>t.name),expected.map(t=>t.name))
+for(const name of ['studio_plan','studio_create','studio_status','studio_director','studio_launch'])assert.ok(tools.some(t=>t.name===name))
 const result = { toolCount: tools.length, checks: [] }
 const report = (msg) => {
   console.log(msg)

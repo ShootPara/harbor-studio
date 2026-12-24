@@ -13,7 +13,7 @@ const fields={id:str,name:str,width:pos,height:pos,fps:pos,shots:items,audio:ite
 const project=obj(fields,Object.keys(fields),true)
 const plan=obj({version:{type:"integer",const:1},fps:pos,shots:items,audio:items,mix:free,
   sheet:list(obj({id:str,start:frame,end:pos,direction:{type:"string"},dialogue:{type:"string"},sound:{type:"string"}},["id"],true)),
-  sheetDuration:pos,sheetInterval:pos,actions:items,notes:items,replace:bool},["version"])
+  sheetDuration:pos,sheetInterval:pos,titles:items,actions:items,notes:items,replace:bool},["version"])
 const target={projectId:str,expectedRevision:pos,requestId:str}
 const object={shotId:str,actorId:str}
 const shape=one("A","B","C","D","E","F","X")
@@ -82,7 +82,7 @@ tool("mount","Reconnect an existing catalogue by its stable library ID at an abs
 tool("scratch","Choose an existing parent for studio-owned temporary files. Pass an empty path to restore local scratch. Finish active jobs first.","scratch",{path:{type:"string"}},["path"])
 tool("capture","Save a library revision from the working editor. Use shotId for sets, shotId and actorId for performances. Template capture excludes episode audio.",
   "capture",{...target,libraryId:str,id:str,name:str,revision:pos,type:one("character","set","action","pose","expression","cel","template"),
-    ...object,frame,celId:str,start:frame,end:pos,tags:list(str),collections:list(str)},[...Object.keys(target),"libraryId","id","name","revision","type"])
+    ...object,mode:one("setup","sequence"),frame,celId:str,start:frame,end:pos,tags:list(str),collections:list(str)},[...Object.keys(target),"libraryId","id","name","revision","type"])
 tool("from_template","Create a fresh episode from a pinned library template.",
   "fromTemplate",{requestId:str,id:str,name:str,libraryId:str,assetId:str,assetRevision:pos},["requestId","id","name","libraryId","assetId","assetRevision"])
 tool("publish","Publish the next immutable revision of an actor or action with tags and collections.","publish",
@@ -96,6 +96,21 @@ tool("zip","Verify and export the saved project to a fresh ZIP. Supply an absolu
   "zip",{projectId:str,expectedRevision:pos,outputDir:str},["projectId","expectedRevision"])
 tool("unzip","Restore a project ZIP. Set asNew to fork into a new project ID.","unzip",{requestId:str,path:str,asNew:bool},["requestId","path"])
 
+const titleStyle=obj({x:num,y:num,size:num,color:str,start:frame,end:pos})
+const showSpec=obj({
+  show:one("spring","harbor"),name:str,revision:pos,duration:num,title:{type:"string"},titleStyle,
+  music:bool,effects:bool,dialogue:bool,voices:bool,signal:bool,lighthouse:bool,pierAction:one("point","wave","nod","idle"),
+  guests:pos,hosts:frame,roles:list(str),enterOrder:list(str),sitOrder:list(str),destination:one("lookout","spring"),
+  path:one("bank","ridge"),pause:str,closeup:str,phase:num,spacing:num,zoom:num,seats:free,steam:bool
+})
+const revisionSpec=obj({role:str,delay:frame,size:one("large","normal"),title:{type:"string"},titleStyle})
+tool("director","Director v1. Read catalogue then stage one original brief and resolved spec, or change a project at expectedRevision. Use get to inspect. Preview a review movie, inspect actual motion and sound, commit and deliver with the candidate digest. Poll get until delivered. Every write requires its own requestId.","director",{
+ name:str,path:str,mediaId:str,variantId:str,id:str,bus:one("music","sfx"),x:num,y:num,duration:pos,
+ action:one("import","adopt","discard","register","catalogue","list","get","stage","preview","commit","deliver","pause","resume","cancel"),runId:str,digest:str,
+ requestId:str,projectId:str,expectedRevision:pos,brief:str,mode:one("finish","storyboard","collaborate"),spec:showSpec,change:revisionSpec,
+ dryRun:bool,preset:one("review","frame"),frame,start:frame,end:pos,shotId:str,outputDir:str,review:obj({picture:bool,sound:bool,notes:str},["picture","sound","notes"])
+},["action"])
+tool("launch","Start the installed Harbor Studio desktop if offline. Returns session status. Does not change the active project.","launch",{})
 function check(schema,x,field="arguments") {
   function bad(reason) {throw Error(field+" "+reason)}
   if(schema.anyOf){
@@ -117,7 +132,7 @@ function check(schema,x,field="arguments") {
   if(schema.minLength && !x.trim()) bad("must not be blank")
   if(schema.const!=null && x!==schema.const || schema.enum && !schema.enum.includes(x)) bad("has an unsupported value")
 }
-const guide=()=>["HOST.md","CONTRACT.md"].map(file=>fs.readFileSync(new URL("./"+file,import.meta.url),"utf8")).join("\n")
+const guide=()=>["HOST.md","CONTRACT.md","DIRECTOR.md"].map(file=>fs.readFileSync(new URL("./"+file,import.meta.url),"utf8")).join("\n")
 function compact(data,includeMedia) {
   if(includeMedia) return data
   return JSON.parse(JSON.stringify(data,(k,v)=>typeof v==="string" && /^data:[^,]*;base64,/i.test(v)?undefined:v))
@@ -141,7 +156,7 @@ async function invoke({name,arguments:a={}},call) {
     if(a.cueId) p.audio=p.audio.filter(c=>c.id===a.cueId)
     else if(a.actorId) p.audio=p.audio.filter(c=>c.actorId===a.actorId)
     if(!p.shots.length || a.cueId && !p.audio.length) return error("OBJECT_NOT_FOUND","Inspect the project without filters to find stable IDs.")
-  } else if(data.project && op!=="preview" && !a.dryRun) {
+  } else if(data.project && op!=="director" && op!=="preview" && !a.dryRun) {
     data.name=data.project.name
     delete data.project
   }
@@ -158,7 +173,7 @@ export async function rpc(msg,call) {
       const requested=msg.params?.protocolVersion
       const versions=["2025-11-25","2025-06-18","2025-03-26","2024-11-05"]
       return result({protocolVersion:versions.includes(requested)?requested:versions[0],
-        capabilities:{tools:{},resources:{}},serverInfo:{name:"harbor-studio",version:"1.1.3"},
+        capabilities:{tools:{},resources:{}},serverInfo:{name:"harbor-studio",version:"1.2.0"},
         instructions:"Start with studio_status and studio_inspect. Use a fresh requestId per edit and reuse it only for an identical retry."})
     }
     case "ping":return result({})
