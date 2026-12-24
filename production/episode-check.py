@@ -23,7 +23,7 @@ def run(bridge,session):
         return call(op,projectId=state['projectId'],expectedRevision=state['revision'],requestId=uid(),**args)
     def current():
         return call('inspect',includeMedia=True)['project']
-    assert call('status')['version']=='1.1.1'
+    assert call('status')['version']=='1.1.2'
     with sync_playwright() as w:
         browser=w.chromium.launch(channel='msedge',headless=True)
         page=browser.new_page(viewport={'width':1366,'height':768})

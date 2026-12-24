@@ -20,6 +20,10 @@ The editor, practice film, timeline and local audio analysis work offline. Movie
 | [![Action timing and preview](docs/screenshots/action.png)](production/TIMELINE.md) | [![Waveform and editable mouth holds](docs/screenshots/performance.png)](production/MEDIA.md) |
 | [Trim clips without restarting their motion](production/TIMELINE.md) | [Record a take and adjust dialogue](production/MEDIA.md) |
 
+## Compare a voice conversion
+
+Select the middle shot of Harbor Post and choose **+ Sound → Voice tools**. Pick an unlocked line and a voice. Compare the two recordings, check the frame count and decide whether to keep the conversion. [See the review screen and six model results](docs/VOICE-CHECK.md).
+
 ## Bring your own character
 
 Import a transparent pose, register additional views and give each view its own moving parts. Mark a shoulder pivot, test the turn and try a generated wave. For detailed work, open the built-in OpenBone editor. You can review changed PSD layers before replacing bound artwork. [Character and rig guide](production/VISUAL.md)

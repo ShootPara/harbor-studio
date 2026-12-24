@@ -1,5 +1,12 @@
 # Changelog
 
+## Harbor Studio 1.1.2 · 24 December 2026
+
+- Compare the source and converted reading in one panel. Download the full result or trim playback explicitly when it runs past the available space.
+- Check for overlapping dialogue before sending a paid draft. Keep a returned take available after a failed edit so acceptance can be retried locally.
+- Preserve authored gestures from older projects and imported plans on retakes in the editor and via MCP.
+- [Voice comparison, screenshot and offline checks](docs/VOICE-CHECK.md)
+
 ## Harbor Studio 1.1.1 · 24 December 2026
 
 - Retry transient Windows sharing failures when replacing a stale session file after restart. Keep the old session file intact until its replacement is complete. Retries are limited to local file operations.

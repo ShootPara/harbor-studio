@@ -214,7 +214,7 @@ def main():
             bridge = subprocess.Popen([NODE, RUNTIME/'mcp.mjs'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             try:
                 rpc = Bridge(bridge)
-                rpc.request('initialize', dict(protocolVersion='2025-06-18', capabilities={}, clientInfo=dict(name='harbor-routes', version='1.1.1')))
+                rpc.request('initialize', dict(protocolVersion='2025-06-18', capabilities={}, clientInfo=dict(name='harbor-routes', version='1.1.2')))
                 rpc.request('notifications/initialized', {}, True)
                 print('Isolated host', rpc.call('status')['version'], flush=True)
                 result = run_editor(rpc, session)

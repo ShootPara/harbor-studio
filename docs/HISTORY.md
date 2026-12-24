@@ -56,7 +56,7 @@ The following 0.6.2 and earlier procedures, paths, warnings and test totals desc
 
 ## Earlier baseline
 
-The branch `studio/main` starts at OpenBone `dbaec30ac5a7193b2c17cb81d38e9b36e1074ff6`. Retain the working changes. The local setup configures PowerShell for this machine. The following commands ran from this working tree with Node 24.24.0, pnpm 10.34.10 and stable Rust/Cargo 1.100.1 for x64 MSVC.
+The original branch `studio/main`, now `main`, starts at OpenBone `dbaec30ac5a7193b2c17cb81d38e9b36e1074ff6`. Retain the working changes. The local setup configures PowerShell for this machine. The following commands ran from this working tree with Node 24.24.0, pnpm 10.34.10 and stable Rust/Cargo 1.100.1 for x64 MSVC.
 
 | Check | Result |
 | --- | --- |

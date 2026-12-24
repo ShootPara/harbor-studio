@@ -1,6 +1,9 @@
 // One pure proposal function for both the director and command clients.
 // Time is cue-local. Only generated keys wholly inside the selection can move.
 const defaults=["blink","brow","nod"]
+// Early practice files and imported plans can contain authored gestures
+// without ownership flags. Only explicitly generated events are disposable.
+export const keepGesture = e => !!(e.locked || e.manual || e.generated !== true)
 export function acting(cue,fps,options={}) {
   const {channels=defaults,seed=0,frequency=1,amount=1,start=0,end=cue.duration,
     blinkFrames=Math.max(1,Math.round(.13*fps))}=options
@@ -9,7 +12,7 @@ export function acting(cue,fps,options={}) {
     !Number.isInteger(blinkFrames) || blinkFrames<1 || !Number.isInteger(fps) || fps<1 ||
     !Number.isFinite(frequency) || frequency<0 || frequency>5 || !Number.isFinite(amount) || amount<0 || amount>3)
     throw Error("Use cue-local acting frames and valid channel, frequency and amount settings.")
-  const keep=(cue.acting||[]).filter(e=>e.locked || e.manual || e.start<start || e.end>end ||
+  const keep=(cue.acting||[]).filter(e=>keepGesture(e) || e.start<start || e.end>end ||
     channels.length && !channels.includes(e.type))
   const out=[...keep]
   const wave=cue.waveform||[]

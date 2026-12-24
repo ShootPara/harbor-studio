@@ -283,7 +283,7 @@ async function home() {
         ),
       )
       .join('') || '<p>Save your first episode here. Edits are recovered automatically on this PC.</p>') +
-    '</div><footer>Harbor Studio 1.1.1 &nbsp; · &nbsp; Powered by OpenBone &nbsp; · &nbsp; Local session</footer></div>'
+    '</div><footer>Harbor Studio 1.1.2 &nbsp; · &nbsp; Powered by OpenBone &nbsp; · &nbsp; Local session</footer></div>'
   recent = list
   const s = newShot('Pier', 96)
   s.background = 'pier'
@@ -1540,22 +1540,53 @@ function provider() {
       close();await commit('Save casting')
     }catch(e){status(e.message)}
   }
+  // A paid result stays bound to the actor, shot, line and revision that requested it.
+  const owner=shotId, at=frame
+  const guard=e=>{
+    if(!btn.isConnected||!btn.disabled)return
+    e.preventDefault()
+    e.stopPropagation()
+    toast(get('candidate').children.length?'Accept or discard the take before closing.':'Waiting for the voice request to finish.')
+  }
+  dlg.addEventListener('cancel',guard)
+  dlg.addEventListener('close',()=>dlg.removeEventListener('cancel',guard),{once:true})
+  dlg.querySelector('header button').addEventListener('click',guard)
+  function freeze(on){
+    for(const el of panel.querySelectorAll('input,textarea,select,button')){
+      if(el.closest('#candidate'))continue
+      if(on){el.dataset.prior=String(el.disabled);el.disabled=true}
+      else if(el.dataset.prior!==undefined){el.disabled=el.dataset.prior==='true';delete el.dataset.prior}
+    }
+  }
   btn.onclick=async()=>{
-    if(btn.disabled)return
-    btn.disabled=true
-    btn.textContent='Request in progress…'
+    if(btn.disabled||loading)return
     try{
       const profile=chosen(),provider=service,kind=op,voiceId=profile.id,model=profile[kind],label=profile.name
       const cue=kind==='convert'?cues[get('sourceCue').selectedIndex-1]:null
-      const text=cue?.text||val('prompt').trim()
+      const text=cue?(cue.text||cue.name||'Voice conversion'):val('prompt').trim()
       if(kind==='convert'&&!cue)fail('Select an unlocked performed recording.')
       if(kind==='tts'&&!text)fail('Enter a line for draft speech.')
+      const start=cue?.start??at
+      let end=Math.min(shot().duration,cue?start+(cue.reserved||cue.duration):Infinity)
+      for(const line of p.audio){
+        if(line.bus!=='dialogue'||line.shotId!==owner||line.actorId!==a.id||line.id===cue?.id)continue
+        if(line.start<=start&&line.start+line.duration>start)
+          fail('This speaker already has dialogue here. Move to a free frame before generating a draft.')
+        if(line.start>start)end=Math.min(end,line.start)
+      }
+      const room=end-start
+      if(room<1)fail('Choose a frame with room for dialogue.')
       const sourceId=cue?.takeId,settings=profile[kind+'Settings']
       const current=async()=>{
         const live=await api('status')
-        if(!dlg.open||!btn.isConnected||p.id!==original||rev!==revision||cue?.takeId!==sourceId||
-           live.projectId!==original||live.revision!==revision)fail('The project changed. Reopen this panel.')
+        const line=cue&&p.audio.find(c=>c.id===cue.id)
+        if(!dlg.open||!btn.isConnected||p.id!==original||rev!==revision||owner!==shotId||
+           actor()?.id!==a.id||live.projectId!==original||live.revision!==revision||
+           (cue&&(!line||line.locked||line.takeId!==sourceId||line.src!==cue.src)))
+          fail('The target changed. Download the result before reopening casting.')
       }
+      freeze(true)
+      btn.textContent='Request in progress…'
       await current()
       status('')
       const r=await api('generate',{kind,provider,model,voiceId,consent:true,fps:p.fps,
@@ -1564,20 +1595,61 @@ function provider() {
       if(!btn.isConnected||!dlg.open)return
       const voiceName=r.voiceName===voiceId&&label?label:r.voiceName
       const candidate=get('candidate')
-      candidate.innerHTML='<strong>'+esc([voiceName||voiceId,model,kind==='convert'?'Conversion':'Draft',r.seconds?r.seconds.toFixed(2)+' s':'',r.characterCost!=null?r.characterCost+' credits':''].filter(Boolean).join(' · '))+'</strong><audio controls></audio>'+b('Accept result','usegen')
-      candidate.querySelector('audio').src=r.src
-      button('usegen').onclick=async event=>{
-        const use=event.currentTarget
-        use.disabled=true
-        try{
-          await current()
-          await audioAdd(r.src,text||'Voice conversion','dialogue',kind==='tts',cue,
-            {provider:r.provider,model:r.model,voiceId:r.voiceId,voiceName,voiceSettings:r.settings,
-            origin:cue?'conversion':'synthetic',text,placeholder:!cue})
-        }catch(e){status(e.message);use.disabled=false}
+      const target=cue?'Replace “'+cue.name+'”':'Draft for '+a.name
+      candidate.innerHTML='<strong>'+esc([target+' · F '+start,voiceName||voiceId,model,
+        r.seconds?r.seconds.toFixed(2)+' s':'',r.characterCost!=null?r.characterCost+' credits':''].filter(Boolean).join(' · '))+
+        '</strong><audio controls></audio><small id="takeFit"></small>'+
+        row('<a id="voiceCopy">Download full take</a>',b('Discard','discardgen'),b('Accept result','usegen','primary'))
+      const audio=candidate.querySelector('audio')
+      audio.src=r.src
+      get('voiceCopy').href=r.src
+      get('voiceCopy').download='Harbor-take-'+uid()+(r.src.startsWith('data:audio/wav')?'.wav':'.mp3')
+      btn.textContent='Review the take below'
+      const use=button('usegen'),discard=button('discardgen')
+      use.disabled=true
+      discard.onclick=()=>{
+        audio.pause();candidate.replaceChildren();status('');freeze(false);btn.textContent='Send and generate'
       }
-    }catch(e){status(e.message)}
-    finally{btn.disabled=false;btn.textContent='Send and generate'}
+      const measurement=await api('analyze',{src:r.src,fps:p.fps})
+      if(!use.isConnected)return
+      const duration=Math.min(measurement.duration,room)
+      const trim=measurement.duration-duration
+      get('takeFit').textContent=trim?
+        'The take runs '+trim+' frame'+(trim===1?'':'s')+' over. Trim playback to '+duration+' frames and keep the full source.':
+        duration+' frames · ends at F '+(start+duration-1)
+      if(trim)use.textContent='Trim and accept'
+      use.disabled=false
+      candidate.scrollIntoView({block:'nearest'})
+      use.onclick=async()=>{
+        if(use.disabled)return
+        use.disabled=discard.disabled=true
+        try{
+          const {adoptTake}=await import('./dialogue.js')
+          await current()
+          const next=structuredClone(p)
+          const meta={...measurement,duration,mouth:measurement.mouth.filter(k=>k.frame<duration)}
+          const info={provider:r.provider,model:r.model,voiceId:r.voiceId,voiceName,voiceSettings:r.settings,
+            origin:cue?'conversion':'synthetic',text,placeholder:!cue}
+          if(cue){
+            const line=next.audio.find(c=>c.id===cue.id)
+            adoptTake(line,r.src,meta,next.fps,info)
+            line.reviewTiming=!!(line.reviewTiming||trim)
+          }else{
+            next.audio.push({...meta,...info,id:uid(),takeId:uid(),name:text,src:r.src,bus:'dialogue',
+              shotId:owner,actorId:a.id,start,gain:1,speed:1,trim:0})
+          }
+          if(!await command('edit',{project:next,label:cue?'Replace take':'Add draft speech'}))
+            fail('Could not save. The result is still available. Retry acceptance or download it.')
+          audio.pause()
+          close()
+        }catch(e){status(e.message);use.disabled=discard.disabled=false}
+      }
+    }catch(e){
+      status(e.message)
+      if(btn.isConnected&&!get('candidate').children.length){
+        freeze(false);btn.textContent='Send and generate'
+      }
+    }
   }
   refresh()
 }
@@ -2029,7 +2101,7 @@ async function act(raw) {
     }
     case 'about':
       return modal(
-        'Harbor Studio 1.1.1',
+        'Harbor Studio 1.1.2',
         '<p>Studio host ' +
           esc(status.version) +
           ' · Session ' +

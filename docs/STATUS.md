@@ -1,10 +1,12 @@
-# Harbor Studio 1.1.1 · Windows x64
+# Harbor Studio 1.1.2 · Windows x64
 
-24 December 2026 · [Download](https://github.com/ShootPara/harbor-studio/releases/tag/v1.1.1) · [Install and recover](BUILD-WINDOWS.md) · [Practice episode](../production/PRACTICE.md)
+24 December 2026 · [Download](https://github.com/ShootPara/harbor-studio/releases/tag/v1.1.2) · [Install and recover](BUILD-WINDOWS.md) · [Practice episode](../production/PRACTICE.md)
 
-The per-user setup is unsigned. The installed program opened from its desktop shortcut and the live MCP service reported 1.1.1. The release executable matched the build with its NSIS marker and all 67 runtime files matched staging. The earlier working profile was backed up before installation.
+The per-user setup is unsigned. The installed program opened from its desktop shortcut and the live MCP service reported 1.1.2 and reopened the same Harbor Post project at saved revision 1. The release executable matched the build with its NSIS marker and all 67 runtime files matched staging. The earlier working profile was backed up before installation.
 
 ## Changes
+
+- **Take review in 1.1.2** — Compare both readings, download the full take, trim playback explicitly or retry a failed edit without another generation. A draft that starts on existing dialogue for the speaker is blocked before submission. Retakes keep unmarked authored gestures in both the editor and MCP. [Screenshot and comparison](VOICE-CHECK.md)
 
 - **Restart recovery** — A clean source checkout exposed an intermittent Windows sharing error during the 1.1.0 restart test. Version 1.1.1 keeps the previous session file intact and retries the local file operation for about 2.7 seconds before reporting a persistent error. A regression injects three sharing failures, checks the replacement and reopens the saved project.
 - **Timeline** — Trim action and sound clips by dragging their edges or using the keyboard. Zoom into a shot without changing the dock height. Sparse pose edits leave unaffected motion channels alone. [Controls and examples](../production/TIMELINE.md)
@@ -27,7 +29,7 @@ The per-user setup is unsigned. The installed program opened from its desktop sh
 
 ## Limits and next checks
 
-The live ElevenLabs API rejected both text to speech and voice conversion for missing permissions. Directory and credit reads were also restricted. Tests with simulated responses cover successful conversion handling and failures. No paid voice result, remaining balance or preferred speech model was established. The optional integration needs a key with the relevant permissions to complete the live comparison.
+ElevenLabs voice and model lookup, three draft readings and three conversions succeeded with the updated permissions. The [six requests](VOICE-CHECK.md) reported 205 credits in total. One short line cannot establish a general model preference or remaining balance. The installed 1.1.2 host and built editor passed with replayed MP3s in an isolated Edge profile. Native WebView2 download handling and a provider request initiated from a native window remain unverified.
 
 A studio actor can have multiple articulated views and one active baked rig view. A rig bake is limited to two seconds and 32 MiB. Separately import new PSD layers that have no existing binding. Keep an independent copy of source artwork and audio before final dialogue lock.
 

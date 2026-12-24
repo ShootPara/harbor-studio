@@ -1,5 +1,5 @@
 import './dialogue.css'
-import { acting } from '../../../production/acting.mjs'
+import { acting, keepGesture } from '../../../production/acting.mjs'
 import { prepare, draw } from '../../../production/visual.mjs'
 
 const id = () => crypto.randomUUID()
@@ -36,7 +36,7 @@ export function adoptTake(cue,src,meta,fps,options={}) {
   if(cue.src)takes.unshift(snapshot(cue))
   const {duration,seconds,waveform,analysis,analyzer}=meta
   const next={...cue,src,takes,duration,seconds,waveform,analysis,analyzer,trim:0,speed:1,
-    mouth:mergeMouth(cue,meta.mouth||[],duration),acting:(cue.acting||[]).filter(e=>e.manual||e.locked),
+    mouth:mergeMouth(cue,meta.mouth||[],duration),acting:(cue.acting||[]).filter(keepGesture),
     reviewTiming:!!(cue.src && (cue.duration!==duration || cue.overrides?.length)),
     takeId:id(),origin:options.origin||'import',placeholder:!!options.placeholder}
   for(const field of ['model','provider','voiceId','voiceName','voiceSettings','transcript','final']) {

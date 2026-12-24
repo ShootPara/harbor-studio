@@ -1,4 +1,4 @@
-import { acting } from "./acting.mjs"
+import { acting, keepGesture } from "./acting.mjs"
 import { applyPlan, guardLocks } from "./plan.mjs"
 import { failure } from "./storage.mjs"
 import { analyze } from "./media.mjs"
@@ -91,7 +91,7 @@ async function take(project,a) {
     cue.mouth=[...kept,...result.mouth.filter(k=>k.frame<cue.duration&&!kept.some(prev=>prev.frame===k.frame))]
       .sort((a,b)=>a.frame-b.frame)
     cue.reviewTiming=!!(prior.src&&(cue.duration!==prior.duration||cue.overrides?.length))
-    cue.acting=(prior.acting||[]).filter(e=>e.manual||e.locked)
+    cue.acting=(prior.acting||[]).filter(keepGesture)
     if(cue.actingSettings?.channels?.length) {
       const {start,end,...recipe}=cue.actingSettings
       cue.acting=acting(cue,project.fps,recipe)

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 const runtime = path.join(process.env.LOCALAPPDATA, 'Harbor Studio', 'runtime')
 if (!process.env.HARBOR_HOME?.includes('HarborUITest-Installed')) throw Error('Isolated profile required.')
-const client = new Client({ name: 'harbor-desktop-tests', version: '1.1.1' })
+const client = new Client({ name: 'harbor-desktop-tests', version: '1.1.2' })
 await client.connect(
   new StdioClientTransport({
     command: path.join(runtime, 'node.exe'),

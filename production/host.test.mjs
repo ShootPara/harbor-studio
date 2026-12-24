@@ -388,7 +388,7 @@ test("MCP retake keeps manual mouth, locked acting and holds, release stays in w
   const manual=[{frame:1,shape:"X",manual:true},{frame:6,shape:"A",locked:true}]
   const holds=[{start:0,end:5,shape:"D"}]
   const eye={start:1,end:6,type:"blink",locked:true}
-  Object.assign(cue,{mouth:manual,acting:[eye,{type:"nod",start:3,end:6}],overrides:holds})
+  Object.assign(cue,{mouth:manual,acting:[eye,{type:"nod",start:3,end:6,generated:true},{type:"brow",start:6,end:12}],overrides:holds})
   const prop={id:"parcel",x:0,y:0,kind:"prop",attach:[{frame:0,parentId:actor.id,x:12,y:31}]}
   p.shots[1].actors.push(prop)
   const {projectId}=await api("create",{project:p})
@@ -404,7 +404,7 @@ test("MCP retake keeps manual mouth, locked acting and holds, release stays in w
   assert.equal(line.reviewTiming,true)
   assert.deepEqual(line.overrides,holds)
   assert.deepEqual(line.mouth.filter(k=>[1,6].includes(k.frame)),manual)
-  assert.deepEqual(line.acting,[eye])
+  assert.deepEqual(line.acting,[eye,{type:"brow",start:6,end:12}])
 })
 test("portable scratch selection refuses live jobs, wrong drives and unowned directories",async t=>{
   const {api,connect,home,start}=await setup(t)
